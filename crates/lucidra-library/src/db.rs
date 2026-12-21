@@ -482,6 +482,20 @@ pub struct Writer {
     _lock: File,
 }
 
+/// Makes the pass re-read and rewrite the sidecar of `asset_id` (size and mtime no longer match what
+/// the pass stored; `written_hash` stays, so a foreign edit is still told from our own write).
+fn stale_sidecars_of(conn: &Connection, asset_id: &str) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE sidecars SET size = -1, mtime = -1 \
+         WHERE name = 0 AND EXISTS (\
+             SELECT 1 FROM asset_paths p \
+             WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path \
+             AND p.asset_id = ?1)",
+    )?
+    .execute(params![asset_id])?;
+    Ok(())
+}
+
 /// A JSON string literal of `s` (the change log's payloads; no serde_json in the binary).
 fn js(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -721,18 +735,20 @@ impl Writer {
             }
             let burst_changed = crate::categories::bursts::update(&tx, rows)?;
             search::fts::reindex_all(&tx, &burst_changed)?;
-            if !burst_changed.is_empty() {
-                let mut stale_by_asset = tx.prepare_cached(
-                    "UPDATE sidecars SET size = -1, mtime = -1 \
-                     WHERE name = 0 AND EXISTS (\
-                         SELECT 1 FROM asset_paths p \
-                         WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path \
-                         AND p.asset_id = ?1)",
-                )?;
-                for id in &burst_changed {
-                    stale_by_asset.execute(params![id])?;
-                }
+            for id in &burst_changed {
+                stale_sidecars_of(&tx, id)?;
             }
+        }
+        tx.commit()
+    }
+
+    /// The tags of these items changed (model, user, burst, rule): their sidecars are rewritten by
+    /// the next XMP pass. The one place every tag writer calls (docs/research/2026-12-18-breaker-review.md:
+    /// an edit after the first write never reached the `.xmp`).
+    pub fn mark_tags_changed(&mut self, asset_ids: &[String]) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in asset_ids {
+            stale_sidecars_of(&tx, id)?;
         }
         tx.commit()
     }

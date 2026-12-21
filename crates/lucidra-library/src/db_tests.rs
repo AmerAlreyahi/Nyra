@@ -308,3 +308,46 @@ fn review_a_second_writer_on_the_same_catalog_is_refused() {
 fn js_escapes() {
     assert_eq!(js("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
 }
+
+/// AC-TAG-14 (tag edit after the first write): `mark_tags_changed` makes the item's written
+/// sidecar stale so the next pass rewrites it; another item's stays.
+#[test]
+fn ac_tag_14_a_tag_change_marks_the_items_sidecar_for_rewrite() {
+    let dir = temp("tagstale");
+    let (mut w, _) = open(&dir, Duration::from_millis(100)).unwrap();
+    let c = w.conn();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    for (asset, rel) in [("a", b"a.jpg"), ("b", b"b.jpg")] {
+        c.execute(
+            "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) VALUES(?1, 1, ?2, 0, 0)",
+            params![asset, rel.as_slice()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO sidecars(root_id, rel_path, name, size, mtime, written_hash) VALUES(1, ?1, 0, 100, 200, x'00')",
+            params![rel.as_slice()],
+        )
+        .unwrap();
+    }
+    w.mark_tags_changed(&["a".to_string()]).unwrap();
+    let stat = |rel: &[u8]| -> (i64, i64) {
+        w.conn()
+            .query_row(
+                "SELECT size, mtime FROM sidecars WHERE rel_path = ?1",
+                params![rel],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(stat(b"a.jpg"), (-1, -1));
+    assert_eq!(stat(b"b.jpg"), (100, 200));
+    let hash: Vec<u8> = w
+        .conn()
+        .query_row(
+            "SELECT written_hash FROM sidecars WHERE rel_path = x'612e6a7067'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hash, vec![0], "written_hash is kept");
+}
