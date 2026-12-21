@@ -349,11 +349,23 @@ fn perf_guard_search_sorts_on_the_stored_date_index() {
         assert_eq!(bad, 0, "sort_date out of step with the date expression");
     };
     check(&c);
-    w.conn().execute("UPDATE asset_paths SET mtime = 5000 WHERE rel_path = CAST('b.mp4' AS BLOB)", []).unwrap();
+    w.conn()
+        .execute(
+            "UPDATE asset_paths SET mtime = 5000 WHERE rel_path = CAST('b.mp4' AS BLOB)",
+            [],
+        )
+        .unwrap();
     check(&c);
-    w.conn().execute("UPDATE assets SET taken_at = 77 WHERE taken_at = 300", []).unwrap();
+    w.conn()
+        .execute("UPDATE assets SET taken_at = 77 WHERE taken_at = 300", [])
+        .unwrap();
     check(&c);
-    w.conn().execute("DELETE FROM asset_paths WHERE rel_path = CAST('c/b-copy.mp4' AS BLOB)", []).unwrap();
+    w.conn()
+        .execute(
+            "DELETE FROM asset_paths WHERE rel_path = CAST('c/b-copy.mp4' AS BLOB)",
+            [],
+        )
+        .unwrap();
     check(&c);
     let plan: Vec<String> = c
         .prepare(&format!(

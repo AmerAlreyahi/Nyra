@@ -70,7 +70,9 @@ fn ac_mig_a_catalog_from_main_s_schema_opens_to_the_newest_in_order() {
         assert_eq!(fav, 1);
         // (schema 10 dated the old row from its path: no taken_at, path mtime 5 ms -> 0 s)
         let d: Option<i64> = c
-            .query_row("SELECT sort_date FROM assets WHERE id = 'aa'", [], |r| r.get(0))
+            .query_row("SELECT sort_date FROM assets WHERE id = 'aa'", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(d, Some(0));
         let rekey: i64 = c
