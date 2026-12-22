@@ -68,9 +68,7 @@ pub fn fetch(j: &Job) -> Result<PathBuf, Error> {
             .map_err(Error::Offline)?;
         let append = match (reply.status, have) {
             (200, _) => false,
-            (206, n) if lucidra_update::download::starts_at(reply.content_range.as_deref(), n) => {
-                true
-            }
+            (206, n) if starts_at(reply.content_range.as_deref(), n) => true,
             (416, n) if n > 0 => {
                 let _ = fs::remove_file(&part);
                 have = 0;
@@ -144,3 +142,14 @@ pub fn fetch(j: &Job) -> Result<PathBuf, Error> {
 #[cfg(test)]
 #[path = "download_tests.rs"]
 mod tests;
+
+// ponytail: the same check as the updater's `download::starts_at`, kept here: the updater crate
+// depends on no other crate, and the app's one-model guard keeps it out of the model download.
+/// `Content-Range: bytes <from>-<last>/<total>` starts at `from`.
+fn starts_at(range: Option<&str>, from: u64) -> bool {
+    range
+        .and_then(|r| r.strip_prefix("bytes "))
+        .and_then(|r| r.split(['-', '/']).next())
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        == Some(from)
+}

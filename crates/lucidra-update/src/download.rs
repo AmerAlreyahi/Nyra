@@ -181,8 +181,8 @@ impl Said {
     }
 }
 
-/// `Content-Range: bytes <from>-<last>/<total>` starts at `from` (the model download uses it too).
-pub fn starts_at(range: Option<&str>, from: u64) -> bool {
+/// `Content-Range: bytes <from>-<last>/<total>` starts at `from`.
+fn starts_at(range: Option<&str>, from: u64) -> bool {
     range
         .and_then(|r| r.strip_prefix("bytes "))
         .and_then(|r| r.split(['-', '/']).next())
