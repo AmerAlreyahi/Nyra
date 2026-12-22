@@ -44,6 +44,9 @@ enum Outcome {
     Later,
     /// No picture from this film at this slot.
     Failed,
+    /// The slot is too far past a keyframe to decode in time: not asked again, and the card keeps
+    /// the nearest picture made.
+    TooSlow,
     /// No libmpv or no helper: nothing more is tried this film.
     NoLibrary,
 }
@@ -67,6 +70,9 @@ pub struct SeekThumbs {
     queue: VecDeque<u32>,
     /// The slot being made and the flag that stops it.
     flying: Option<(u32, Arc<AtomicBool>)>,
+    /// The slot under the pointer, and whether the one being made was only made ahead of it.
+    pointer: u32,
+    ahead: bool,
     ready: Vec<Ready>,
     clock: u64,
     failed: HashSet<u32>,
@@ -92,6 +98,8 @@ impl Default for SeekThumbs {
             id: None,
             queue: VecDeque::new(),
             flying: None,
+            pointer: 0,
+            ahead: false,
             ready: Vec::new(),
             clock: 0,
             failed: HashSet::new(),
@@ -185,9 +193,14 @@ impl Video {
             .into_iter()
             .filter(|n| !s.failed.contains(n) && !s.ready.iter().any(|r| r.slot == *n))
             .collect();
-        // a grab that is no longer near the pointer stops; the rest of the queue is replaced
+        s.pointer = slot;
+        // a grab that is no longer near the pointer stops, and so does one made ahead when the
+        // pointer asks for a picture not made yet (an exact grab can take a while: the hover
+        // goes first); one asked by the pointer finishes, so a moving pointer still gets
+        // pictures. The rest of the queue is replaced
+        let asked = wanted.first() == Some(&slot);
         if let Some((n, flag)) = &s.flying
-            && !wanted.contains(n)
+            && (!wanted.contains(n) || (s.ahead && asked && *n != slot))
         {
             flag.store(true, Ordering::Relaxed);
         }
@@ -218,11 +231,9 @@ impl Video {
         }
         let flag = Arc::new(AtomicBool::new(false));
         s.flying = Some((slot, flag.clone()));
+        s.ahead = slot != s.pointer;
         let (token, id, source) = (s.token, s.id, s.source);
         let secs = seek::time_of(slot, duration);
-        // ponytail: the seek is to the nearest keyframe, so a film with a long GOP can show a frame
-        // up to a GOP (more than a slot) off the slot's middle; exact seeks (`absolute+exact`) cost
-        // a GOP of decoding per preview: switch if a number says the picture matters more.
         Task::future(async move {
             // (a thread that could not start, or died: a failure, never a grab in flight for ever)
             let made = crate::jobs::blocking("lucidra-seek-thumb", move || {
@@ -247,7 +258,12 @@ impl Video {
                 s.keep(made.slot, handle, aspect);
             }
             Outcome::Later => {}
-            Outcome::Failed => {
+            // (strikes only while the film has given nothing: a long gap between keyframes
+            // must not end the previews of the places near one)
+            Outcome::TooSlow if !s.ready.is_empty() => {
+                s.failed.insert(made.slot);
+            }
+            Outcome::Failed | Outcome::TooSlow => {
                 s.failed.insert(made.slot);
                 s.strikes += 1;
                 if s.strikes >= STRIKES {
@@ -297,8 +313,6 @@ pub fn make(
         id,
         outcome,
     };
-    // ponytail: the cache key is the film's quick id (size plus three sampled 64 KiB chunks), so an
-    // edit that keeps the size and those chunks shows stale previews; `full_hash` would fix it.
     let id = match id.map(Ok).unwrap_or_else(|| seek::film_id(film)) {
         Ok(id) => id,
         Err(_) => return done(None, Outcome::Failed),
@@ -310,7 +324,7 @@ pub fn make(
             aspect,
         )
     };
-    if let Some(rgba) = seek::read(cache, &id, slot) {
+    if let Some(rgba) = seek::read(cache, &id, secs) {
         return done(Some(id), ready(rgba));
     }
     let cancelled = || stop.load(Ordering::Relaxed);
@@ -318,13 +332,14 @@ pub fn make(
         Ok(jpeg) => jpeg,
         Err(Fail::Cancelled | Fail::Stuck) => return done(Some(id), Outcome::Later),
         Err(Fail::NoLibrary) => return done(Some(id), Outcome::NoLibrary),
+        Err(Fail::Timeout) => return done(Some(id), Outcome::TooSlow),
         Err(_) => return done(Some(id), Outcome::Failed),
     };
     let Some((rgba, bytes)) = seek::make(jpeg) else {
         return done(Some(id), Outcome::Failed);
     };
     // (not kept on a full disk: the preview is still shown)
-    let _ = seek::store(cache, &id, slot, &bytes);
+    let _ = seek::store(cache, &id, secs, &bytes);
     done(Some(id), ready(rgba))
 }
 

@@ -1223,11 +1223,25 @@ Linux, libmpv 0.37 software decoding, release. Budget: first preview <= 250 ms.
 | 1080p H.264 ultrafast, 120 s (ffmpeg testsrc2, GOP 250) | 64 ms | 17 ms | 0.2 ms |
 | **1080p H.264 medium crf 22, 130 s, 784 MB (ffmpeg mandelbrot: a heavy, high-bitrate worst case), GOP 240**, 3 runs | **162-165 ms** | **127-136 ms** | **0.24-0.26 ms** |
 
-Both are inside the 250 ms budget; the cold figure includes starting the helper and loading libmpv (~70 ms of it). The seek
-goes to the nearest keyframe (one decoded frame, not a GOP). Hovering costs the UI thread a message, a <= 11-slot queue
+Both are inside the 250 ms budget; the cold figure includes starting the helper and loading libmpv (~70 ms of it). (Then: a keyframe seek; see below.) Hovering costs the UI thread a message, a <= 11-slot queue
 rebuild and a texture upload of 160 x 90 px; at most 64 textures (about 3.7 MB) are kept; no hover, no work (nothing is
 started, no timer). The grab helper's idle exit (30 s) frees libmpv as for thumbnails. Not measured here: a real
 GPU / Windows / macOS machine (the owner's runs: set `LUCIDRA_SEEK_FILM=<a film of 2 min or more>`).
+
+### Exact seek previews (2026-12-22)
+
+The seek is now exact (decoded from the keyframe before, one decoder thread per core for previews). Warm helper, one
+grab by `frame_at` (median of 5), release, libmpv 0.37 software, 20 threads with other builds running (load ~12);
+`testsrc2` H.264 veryfast. "+n s" is the distance from the keyframe.
+
+| Film | Before (keyframe) | After +0.1 s | +5 s | +9.9 s | Cold first grab, before -> after |
+|---|---|---|---|---|---|
+| 1080p, GOP 10 s | 34-43 ms | 33 ms | 75 ms | 107 ms | 148 -> 172 ms |
+| 4K, GOP 10 s | 128-157 ms | 102 ms | 219 ms | 334 ms | 212 -> 456 ms |
+| 3840x1080, GOP 2 s (OpenCircle's shape) | 56-72 ms | 58-75 ms over the whole GOP | | | 133 -> 232 ms |
+
+With one decoder thread (the thumbnails' setting) the 1080p / 4K worst cases were 507 / 1895 ms. `vd-lavc-skiploopfilter`,
+`vd-lavc-fast` and a `scale` filter (thumbfast's options) gave no gain here. A preview has 3 s in all.
 
 ## Music page views over 10,000 songs (AC-MV-6, branch `claude/music-views`, 2026-12-15)
 

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use lucidra_core::helper::client::{Failure, Hub, Request, Spec};
 
-use super::super::{Fail, Limits};
+use super::super::{Fail, Limits, PREVIEW_TIMEOUT};
 use super::codec;
 
 /// Helpers grabbing at once: the three thumbnail threads of the library.
@@ -104,14 +104,17 @@ pub fn frames_within(
 }
 
 /// One frame of the film at `secs` as JPEG bytes (the scrubber's seek preview), by the same
-/// helpers, limits and failures as [`frames`].
+/// helpers and failures as [`frames`], within [`PREVIEW_TIMEOUT`].
 pub fn frame_at(
     path: &Path,
     scratch: &Path,
     secs: f64,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Fail> {
-    let limits = Limits::default();
+    let limits = Limits {
+        timeout: PREVIEW_TIMEOUT,
+        ..Limits::default()
+    };
     let mut got = None;
     let mut take = |jpeg: &[u8]| {
         got = Some(jpeg.to_vec());

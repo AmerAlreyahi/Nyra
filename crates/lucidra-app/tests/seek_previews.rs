@@ -119,7 +119,7 @@ fn ac_sp_5_the_first_preview_of_a_1080p_film_is_fast_and_cached_for_the_next_ses
     assert!(cached.as_millis() < 100, "{cached:?}");
     // owner-only files, one folder per film
     let id = seek::film_id(&film).unwrap();
-    assert!(seek::file(&cache, &id, 6).is_file());
+    assert!(seek::file(&cache, &id, secs(6)).is_file());
     shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -149,6 +149,44 @@ fn ac_sp_4_a_hostile_film_gives_no_thumbs() {
     }
     // and the helper is still good for a real film
     assert!(seek_job(&cache, &film, 1, None, 0, 5.0, frame_at, &stop).is_ready());
+    shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AC-SP-1: the preview at 2.5 s of a short recording with one keyframe is the picture of second 2
+/// (the owner's bug: it was the picture of another part of the film).
+#[test]
+fn ac_sp_1_the_preview_shows_what_the_film_shows_at_that_time() {
+    helper();
+    let dir = support::temp_dir("seek-exact");
+    let film = dir.join("colours.mp4");
+    if !support::need_ffmpeg() {
+        return;
+    }
+    assert!(support::colour_seconds_film(&film), "ffmpeg made the film");
+    let cache = dir.join("cache");
+    if !libmpv_here(&film, &lucidra_library::thumbs::scratch(&cache)) {
+        return;
+    }
+    let stop = AtomicBool::new(false);
+    let id = seek::film_id(&film).unwrap();
+    // (at, the colour of that second: blue, red, white)
+    for (at, want) in [
+        (2.5, [false, false, true]),
+        (0.2, [true, false, false]),
+        (4.9, [true, true, true]),
+    ] {
+        let slot = seek::slot_at(at, 5.0);
+        let secs = seek::time_of(slot, 5.0);
+        assert!(seek_job(&cache, &film, 1, None, slot, secs, frame_at, &stop).is_ready());
+        let shown = seek::read(&cache, &id, secs).unwrap();
+        let px = &shown.pixels[shown.pixels.len() / 2..][..3];
+        assert_eq!(
+            [px[0] > 128, px[1] > 128, px[2] > 128],
+            want,
+            "the preview at {at} s: {px:?}"
+        );
+    }
     shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
