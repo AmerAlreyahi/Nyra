@@ -324,7 +324,7 @@ impl Library {
             Event::SmartRoots(off) => self.smart.set_roots_off(off),
             // (the Activity model's: `activity::feed`)
             Event::Unreadable { .. } => {}
-            // ponytail: the People pages read the catalog when they open; live refresh comes with them.
+            // (the People pages read the catalog when they open, and again here)
             Event::People(counts) => {
                 self.smart.face_counts = counts;
                 // (the People page and the sidebar's count read again: on a thread of their own)

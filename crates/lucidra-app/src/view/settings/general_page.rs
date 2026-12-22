@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The General page (`SettingsGeneral-v02`, docs/specs/settings-v02.md AC-SET2-1): Start-up &
 //! windows, Language, Files, Updates, Help and Reset, built from `settings_order::GENERAL`.
-//! ponytail: Battery (Saver mode) and Help's "Show the welcome guide again" are not drawn until
-//! SAVER and ONBOARD merge.
 
 use super::*;
 use crate::prefs::Msg as Prefs;

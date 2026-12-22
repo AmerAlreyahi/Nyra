@@ -367,10 +367,8 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 rows.push(Row::on(UseAsPhoto));
                 rows.push(Row::on(NotThisPerson));
             }
-            // ponytail: a tile's Move to Trash and Rename (the Viewer's are built, TR; the grid's
-            // need the selection and the grid's own Undo, owner 2026-12-12), Info, tags and rating
-            // are hidden until SEL, INFO-LIB, TAG and RATE land (owner 2026-12-07: hidden, not
-            // dimmed).
+            // ponytail: a tile's Rename, Info, tags and rating are hidden until INFO-LIB, TAG and
+            // RATE land (owner 2026-12-07: hidden, not dimmed).
             rows
         }
         Place::Folder { dir, .. } => {
