@@ -101,6 +101,17 @@ pub const SPIN: Duration = Duration::from_millis(1200);
 pub const SCROLLBAR_HOLD: Duration = Duration::from_millis(900);
 pub const SCROLLBAR_FADE: Duration = Duration::from_millis(300);
 
+// --- The sidebar's card <-> rail (`EXPAND`): what shows in which part of its openness
+/// (0 = rail, 1 = card). Words fade out before the width reaches them; counts and the storage
+/// figures, at the line's end, sooner; what only the rail has (its rules, the storage glyph)
+/// comes in as the words go.
+pub const SIDE_WORDS: (f32, f32) = (0.6, 1.0);
+pub const SIDE_COUNTS: (f32, f32) = (0.75, 1.0);
+pub const SIDE_RAIL: (f32, f32) = (0.0, 0.5);
+/// The storage glyph takes over from the figures: it starts before the rules, so the box it
+/// sits in is not left empty between the two.
+pub const SIDE_GLYPH: (f32, f32) = (0.25, 0.75);
+
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);

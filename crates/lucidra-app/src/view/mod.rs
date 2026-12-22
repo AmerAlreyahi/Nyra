@@ -47,6 +47,7 @@ use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
+use lucidra_kit::motion::Moving;
 use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar};
 use lucidra_kit::text;
 use lucidra_kit::themes::{self, c};
@@ -937,7 +938,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 on_menu: None,
             },
             collapsed,
-            toggle_label: match collapsed {
+            // (while it moves the row keeps the card's word as it fades: "Expand" is the rail's)
+            toggle_label: match collapsed && !state.side.moving(state.now) {
                 false => s.side_collapse,
                 true => s.side_expand,
             },
