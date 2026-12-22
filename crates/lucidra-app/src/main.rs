@@ -46,7 +46,7 @@ const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(15
 const _: () =
     assert!(lucidra_platform::instance::SERVE_DEADLINE.as_millis() < FORWARD_TIMEOUT.as_millis());
 
-const HELP: &str = "usage: nyra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
+const HELP: &str = "usage: nyra [--version] [--measure-startup] [--tiny-skia] [--no-settings] [--check-library]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
 fn main() -> ExitCode {
     // Hidden RAW helper subcommand (ADR 0017): enter before iced, wgpu, mpv, or single-instance
@@ -116,6 +116,7 @@ fn main() -> ExitCode {
                 };
                 return self_test_audio(std::path::Path::new(&file));
             }
+            "--check-library" => return check_library(),
             "--version" | "-V" => {
                 println!("{} {}", lucidra_core::APP_NAME, env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
@@ -445,3 +446,35 @@ fn near_end(duration: Option<f64>) -> Option<f64> {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+/// `--check-library`: opens the catalog read-only and loads it as the app does, then says what it
+/// found or the exact error, on stdout and in `<data>/check-library.txt` (a Windows release build
+/// has no console). For support: an empty library with no message.
+fn check_library() -> ExitCode {
+    let Some(dir) = lucidra_core::paths::data_dir() else {
+        eprintln!("nyra: no data folder");
+        return ExitCode::FAILURE;
+    };
+    let report = match lucidra_library::db::open_reader(&dir) {
+        Err(e) => format!("open_reader failed: {e:?}"),
+        Ok(c) => match lucidra_library::catalog::load(&c) {
+            Ok(cat) => format!(
+                "ok: items {} timeline {} images {} videos {} audio {} folders {}",
+                cat.items.len(),
+                cat.timeline.len(),
+                cat.images,
+                cat.videos,
+                cat.audio,
+                cat.dirs.len()
+            ),
+            Err(e) => format!("catalog::load failed: {e:?}"),
+        },
+    };
+    println!("{report}");
+    let _ = std::fs::write(dir.join("check-library.txt"), format!("{report}\n"));
+    if report.starts_with("ok") {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

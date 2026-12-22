@@ -827,3 +827,29 @@ fn ac_act_5b_unreadable_files_are_reported_per_root() {
     );
     std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o644)).unwrap();
 }
+
+/// Owner, 2026-12-22 (v0.1.0 test build showed an empty Timeline with no word): a catalog the
+/// reader cannot load says so (`Refused(Failed("reading the catalog: …"))`) instead of nothing.
+#[test]
+fn owner_2026_12_22_a_catalog_that_cannot_be_read_says_so() {
+    let base = temp("unreadable-catalog");
+    let pics = base.join("p");
+    media(&pics, 3);
+    let data = base.join("data");
+    let mut h = Harness::start(&data, false);
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(3);
+    // the reader's query now fails (as a damaged or foreign-shaped catalog would)
+    rusqlite_conn(&data)
+        .execute_batch("ALTER TABLE asset_paths RENAME TO asset_paths_gone;")
+        .unwrap();
+    h.refused.clear();
+    h.lib.send(Cmd::Rescan(None));
+    h.until("the reader's word", |h| {
+        h.refused.iter().any(|r| {
+            matches!(r, lucidra_library::Refusal::Failed(w) if w.starts_with("reading the catalog"))
+        })
+    });
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}

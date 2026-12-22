@@ -711,16 +711,29 @@ impl Core {
                 while rx.recv().is_ok() {
                     while rx.try_recv().is_ok() {}
                     if conn.is_none() {
-                        conn = db::open_reader(&data).ok();
+                        match db::open_reader(&data) {
+                            Ok(c) => conn = Some(c),
+                            Err(e) => {
+                                // (never silent: an empty library with no word is the worst answer)
+                                events(Event::Refused(Refusal::Failed(format!(
+                                    "reading the catalog: {e}"
+                                ))));
+                                continue;
+                            }
+                        }
                     }
                     let t = Instant::now();
-                    if let Some(c) = &conn
-                        && let Ok(cat) = catalog::load(c)
-                    {
-                        load_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
-                        let tagged = catalog::tagged_photos(c);
-                        events(Event::Catalog(Arc::new(cat)));
-                        events(Event::TaggedPhotos(tagged));
+                    let Some(c) = &conn else { continue };
+                    match catalog::load(c) {
+                        Ok(cat) => {
+                            load_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
+                            let tagged = catalog::tagged_photos(c);
+                            events(Event::Catalog(Arc::new(cat)));
+                            events(Event::TaggedPhotos(tagged));
+                        }
+                        Err(e) => events(Event::Refused(Refusal::Failed(format!(
+                            "reading the catalog: {e}"
+                        )))),
                     }
                 }
             });
