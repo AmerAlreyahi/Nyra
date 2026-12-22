@@ -199,7 +199,13 @@ fn ac_tag_2_a_tag_and_is_tokens() {
     assert_eq!(f("tag:cat"), Filter::Tag("cat".into()));
     assert_eq!(f("tag:Cat"), Filter::Tag("cat".into()));
     assert_eq!(f("tag:قطة"), Filter::Tag("cat".into()));
-    assert_eq!(f("tag:ultrawide"), Filter::Ratio(cmp(Op::Ge, 2.2)));
+    assert_eq!(
+        parse("tag:ultrawide").expr,
+        Some(Expr::And(vec![
+            Expr::Filter(Filter::Ratio(cmp(Op::Ge, 2.2))),
+            Expr::Filter(Filter::Ratio(cmp(Op::Lt, 3.4))),
+        ]))
+    );
     assert_eq!(
         parse("tag:screenshot").expr,
         Some(Expr::Or(vec![

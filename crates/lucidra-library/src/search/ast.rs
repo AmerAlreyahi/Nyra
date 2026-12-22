@@ -59,7 +59,13 @@ pub enum Orient {
 }
 
 /// The long-edge classes of `res:` (name, pixels), smallest first.
-pub const CLASSES: [(&str, u32); 4] = [("720p", 1280), ("1080p", 1920), ("4k", 3840), ("8k", 7680)];
+pub const CLASSES: [(&str, u32); 5] = [
+    ("720p", 1280),
+    ("1080p", 1920),
+    ("2k", 2560),
+    ("4k", 3840),
+    ("8k", 7680),
+];
 
 /// What `is:` names besides the shapes: a flag of the asset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

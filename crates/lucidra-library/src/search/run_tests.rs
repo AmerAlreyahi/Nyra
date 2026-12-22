@@ -263,7 +263,8 @@ fn ac_sr_3_res_w_h_size_duration() {
     assert_eq!(sorted(found(&f, "res:>=4k")), [1, 2, 5, 7, 9, 10, 11]);
     assert_eq!(found(&f, "res:8k"), [10]);
     assert_eq!(sorted(found(&f, "res:4k")), [1, 2, 5, 7, 9, 11]);
-    assert_eq!(found(&f, "res:1080p"), [3]);
+    assert_eq!(found(&f, "res:2k"), [3]);
+    assert!(found(&f, "res:1080p").is_empty());
     assert_eq!(sorted(found(&f, "w:>=3440")), [1, 3, 5, 7, 9, 10, 11]);
     assert_eq!(found(&f, "w:3440"), [3]);
     assert_eq!(sorted(found(&f, "h:>=4000")), [2, 7]);

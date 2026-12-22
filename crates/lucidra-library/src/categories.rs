@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Smart category registry and index-time rule evaluators (`docs/specs/tagging.md` TAG-RULES).
 //!
-//! One source of truth for all 84 categories (4 rule-only, 2 shared rule+model, 78 model-only),
+//! One source of truth for all 92 categories (12 rule-only, 2 shared rule+model, 78 model-only),
 //! their English and Arabic names, and their search query expressions.
 pub mod bursts;
 pub mod screens;
+pub mod summary;
 
 use crate::kind::Kind;
-use crate::search::ast::{Cmp, Expr, Filter, Flag, Op, Type};
+use crate::search::ast::{CLASSES, Cmp, Expr, Filter, Flag, Op, Orient, Type};
 
 /// How a category is populated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,9 @@ pub enum Source {
     Both,
     /// Computed by the on-device tagging model.
     Model,
+    /// A question about catalog facts, answered when asked (sizes and shapes): never stored, and
+    /// never a sidecar keyword (a user's own "Square" must not be taken for Nyra's).
+    Query,
 }
 
 /// One smart category in the registry.
@@ -38,17 +42,31 @@ impl Category {
     /// Search query `Expr` for this category (`OR` of its rule and/or model filters).
     pub fn expr(self) -> Expr {
         match self.id {
-            "ultrawide" => Expr::Filter(Filter::Ratio(Cmp {
-                op: Op::Ge,
-                value: 2.2,
-            })),
+            // (3.4 and wider is a panorama)
+            "ultrawide" => Expr::And(vec![ratio(Op::Ge, 2.2), ratio(Op::Lt, PANORAMA)]),
             "panorama" => Expr::Filter(Filter::Is(Flag::Panorama)),
-            "video_4k" => Expr::And(vec![
-                Expr::Filter(Filter::Type(vec![Type::Video])),
-                Expr::Filter(Filter::Res(Cmp {
-                    op: Op::Ge,
-                    value: 3840.0,
-                })),
+            // the long side's bands, photos and videos, none overlapping
+            "res_8k" => band("8k", None),
+            "res_4k" => band("4k", Some("8k")),
+            "res_2k" => band("2k", Some("4k")),
+            "res_fhd" => band("1080p", Some("2k")),
+            "vertical" => image(vec![Expr::Filter(Filter::Orient(Orient::Portrait))]),
+            "horizontal" => image(vec![Expr::Filter(Filter::Orient(Orient::Landscape))]),
+            "square" => image(vec![ratio(Op::Ge, 0.97), ratio(Op::Le, 1.03)]),
+            "wallpaper_desktop" => image(vec![
+                not_screenshot(),
+                Expr::Filter(Filter::Orient(Orient::Landscape)),
+                Expr::Filter(Filter::Width(cmp(Op::Ge, 1920.0))),
+                ratio(Op::Ge, 1.55),
+                ratio(Op::Le, 2.4),
+            ]),
+            "wallpaper_phone" => image(vec![
+                not_screenshot(),
+                Expr::Filter(Filter::Orient(Orient::Portrait)),
+                Expr::Filter(Filter::Width(cmp(Op::Ge, 1080.0))),
+                Expr::Filter(Filter::Height(cmp(Op::Ge, 1920.0))),
+                ratio(Op::Ge, 0.42),
+                ratio(Op::Le, 0.62),
             ]),
             "screenshot" => Expr::Or(vec![
                 Expr::Filter(Filter::Is(Flag::Screenshot)),
@@ -64,7 +82,47 @@ impl Category {
     }
 }
 
-/// All 84 categories (6 rule/shared + 78 model-only from `pe-core-categories-v1.json`).
+/// Width over height at which a picture is a panorama, not an ultrawide.
+const PANORAMA: f64 = 3.4;
+
+fn cmp(op: Op, value: f64) -> Cmp {
+    Cmp { op, value }
+}
+
+fn ratio(op: Op, value: f64) -> Expr {
+    Expr::Filter(Filter::Ratio(cmp(op, value)))
+}
+
+/// `list`, of images only.
+fn image(mut list: Vec<Expr>) -> Expr {
+    list.insert(0, Expr::Filter(Filter::Type(vec![Type::Image])));
+    Expr::And(list)
+}
+
+fn not_screenshot() -> Expr {
+    Expr::Not(Box::new(Expr::Or(vec![
+        Expr::Filter(Filter::Is(Flag::Screenshot)),
+        Expr::Filter(Filter::Tag("screenshot".into())),
+    ])))
+}
+
+/// The long side of a class (`res:`'s names).
+fn class(name: &str) -> u32 {
+    CLASSES.iter().find(|c| c.0 == name).map_or(0, |c| c.1)
+}
+
+/// Photos and videos whose long side is in `from` (inclusive) up to `to` (exclusive).
+fn band(from: &str, to: Option<&str>) -> Expr {
+    let res = |op, px: u32| Expr::Filter(Filter::Res(cmp(op, f64::from(px))));
+    let mut list = vec![
+        Expr::Filter(Filter::Type(vec![Type::Image, Type::Video])),
+        res(Op::Ge, class(from)),
+    ];
+    list.extend(to.map(|t| res(Op::Lt, class(t))));
+    Expr::And(list)
+}
+
+/// All 92 categories (14 rule/shared + 78 model-only from `pe-core-categories-v1.json`).
 pub const ALL: &[Category] = &[
     // Rule and shared categories
     Category {
@@ -80,10 +138,10 @@ pub const ALL: &[Category] = &[
         source: Source::Rule,
     },
     Category {
-        id: "video_4k",
-        en: "4K video",
-        ar: "فيديو 4K",
-        source: Source::Rule,
+        id: "res_4k",
+        en: "4K",
+        ar: "4K",
+        source: Source::Query,
     },
     Category {
         id: "screenshot",
@@ -102,6 +160,54 @@ pub const ALL: &[Category] = &[
         en: "Bursts",
         ar: "صور متتابعة",
         source: Source::Rule,
+    },
+    Category {
+        id: "res_8k",
+        en: "8K",
+        ar: "8K",
+        source: Source::Query,
+    },
+    Category {
+        id: "res_2k",
+        en: "2K",
+        ar: "2K",
+        source: Source::Query,
+    },
+    Category {
+        id: "res_fhd",
+        en: "Full HD",
+        ar: "دقة كاملة",
+        source: Source::Query,
+    },
+    Category {
+        id: "vertical",
+        en: "Vertical",
+        ar: "عمودية",
+        source: Source::Query,
+    },
+    Category {
+        id: "horizontal",
+        en: "Horizontal",
+        ar: "أفقية",
+        source: Source::Query,
+    },
+    Category {
+        id: "square",
+        en: "Square",
+        ar: "مربعة",
+        source: Source::Query,
+    },
+    Category {
+        id: "wallpaper_desktop",
+        en: "Desktop wallpapers",
+        ar: "خلفيات سطح المكتب",
+        source: Source::Query,
+    },
+    Category {
+        id: "wallpaper_phone",
+        en: "Phone wallpapers",
+        ar: "خلفيات الهاتف",
+        source: Source::Query,
     },
     // Model categories (from pe-core-categories-v1.json)
     Category {
@@ -699,14 +805,19 @@ pub fn rule_categories_for(
         && h > 0
     {
         let (wf, hf) = (f64::from(w), f64::from(h));
-        if matches!(kind, Kind::Image | Kind::Video) && wf / hf >= 2.2 {
+        if matches!(kind, Kind::Image | Kind::Video) && wf / hf >= 2.2 && wf / hf < PANORAMA {
             out.push(&ALL[0]); // ultrawide
         }
-        if kind == Kind::Image && (wf >= 3.4 * hf || hf >= 3.4 * wf) {
+        if kind == Kind::Image && (wf >= PANORAMA * hf || hf >= PANORAMA * wf) {
             out.push(&ALL[1]); // panorama
         }
-        if kind == Kind::Video && w.max(h) >= 3840 {
-            out.push(&ALL[2]); // video_4k
+        // (a film's size is a search word too: `4K`, `8K`; photos are asked, not stored)
+        if kind == Kind::Video && w.max(h) >= class("4k") {
+            out.extend(by_id(if w.max(h) >= class("8k") {
+                "res_8k"
+            } else {
+                "res_4k"
+            }));
         }
     }
     if kind == Kind::Image && is_screenshot_flag {
