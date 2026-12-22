@@ -37,6 +37,22 @@ pub fn register(report: Report) -> Option<Registration> {
     Some(Registration)
 }
 
+/// A system battery (a laptop): a `power_supply` of type Battery that powers the system (scope is
+/// not "Device": a mouse or headset battery does not make a laptop).
+pub fn has_battery() -> Option<bool> {
+    Some(battery_in(std::path::Path::new("/sys/class/power_supply")))
+}
+
+pub(super) fn battery_in(dir: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let read = |f: &str| std::fs::read_to_string(e.path().join(f)).unwrap_or_default();
+        read("type").trim() == "Battery" && read("scope").trim() != "Device"
+    })
+}
+
 /// Linux has no cheap local read: the watcher thread's first report is the first value.
 pub fn now() -> Option<bool> {
     None

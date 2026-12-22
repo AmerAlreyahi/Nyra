@@ -49,6 +49,11 @@ pub fn now() -> Option<bool> {
     os::now()
 }
 
+/// Whether this machine runs on a system battery (a laptop): `None` where it cannot be told.
+pub fn has_battery() -> Option<bool> {
+    os::has_battery()
+}
+
 /// Hands a value to the caller's callback only when it is new, so a burst of identical OS
 /// notifications is one change (and an idle machine makes no calls at all).
 pub(crate) struct Report {

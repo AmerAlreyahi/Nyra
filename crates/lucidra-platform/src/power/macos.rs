@@ -32,6 +32,11 @@ pub fn now() -> Option<bool> {
     Some(NSProcessInfo::processInfo().isLowPowerModeEnabled())
 }
 
+/// macOS chooses the GPU itself (automatic graphics switching): nothing to decide here.
+pub fn has_battery() -> Option<bool> {
+    None
+}
+
 pub fn register(report: Report) -> Option<Registration> {
     if let Some(on) = now() {
         report.push(on);
