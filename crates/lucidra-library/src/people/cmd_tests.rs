@@ -196,7 +196,7 @@ fn ac_people_7_8_9_commands_answer_with_their_undo() {
         &mut w,
         PeopleCmd::NotThisPerson {
             person: a,
-            asset: asset.clone(),
+            assets: vec![asset.clone()],
         },
     )
     .unwrap();
@@ -219,5 +219,28 @@ fn ac_people_7_8_9_commands_answer_with_their_undo() {
         run(&mut w, PeopleCmd::Merge { keep: a, other: b }).unwrap(),
         PeopleDone::Merged { .. }
     ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AC-SEL-5: "Not this person" on several selected photos is one batch with one Undo.
+#[test]
+fn ac_sel_5_not_this_person_takes_a_batch_and_one_undo_returns_it() {
+    let (mut w, dir, a, _) = rig("batch");
+    let photos = |dir: &Path| {
+        list_people(&open_reader(dir).unwrap(), false)
+            .unwrap()
+            .iter()
+            .find(|p| p.id.0 == a)
+            .map_or(0, |p| p.photo_count)
+    };
+    let assets = vec![ident::hex(&[1; 32]), ident::hex(&[2; 32])];
+    let done = run(&mut w, PeopleCmd::NotThisPerson { person: a, assets }).unwrap();
+    let PeopleDone::Rejected { undo, .. } = done else {
+        panic!("{done:?}")
+    };
+    assert_eq!(undo.len(), 2);
+    assert!(photos(&dir) < 3);
+    run(&mut w, PeopleCmd::UndoReject(undo)).unwrap();
+    assert_eq!(photos(&dir), 3);
     let _ = std::fs::remove_dir_all(&dir);
 }

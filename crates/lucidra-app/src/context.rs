@@ -332,6 +332,18 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 false => vec![Row::on(ShowInFolder), Row::on(Rename), Row::on(MoveToTrash)],
             }
         }
+        // several selected: only what makes sense for all of them (the file-manager rule)
+        Place::Tile { .. } if picked(place, state) > 1 => {
+            let mut rows = vec![
+                Row::on(Copy),
+                Row::on(favorite_action(state.selection_all_favorite())),
+                Row::on(MoveToTrash),
+            ];
+            if matches!(state.route(), Route::Person(_)) {
+                rows.push(Row::on(NotThisPerson));
+            }
+            rows
+        }
         Place::Tile { item, .. } => {
             let lib = &state.library;
             let kind = lib
@@ -349,8 +361,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::when(Copy, !offline));
             rows.push(Row::when(ShowInFolder, !offline));
             rows.push(Row::when(OpenWith, !offline));
-            // (the selection: Select starts or toggles it; Move to Trash acts on the selection
-            // when the tile is part of one, else on this tile alone: AC-SEL-5)
+            // (Select starts or toggles the selection)
             rows.push(Row::on(Select));
             rows.push(Row::on(MoveToTrash));
             // (a song has its own heart in the Player, not here)
@@ -437,6 +448,33 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     // the fixed group order (stable: the order within a group is the place's)
     rows.sort_by_key(|r| vocab(r.action, s).group);
     rows
+}
+
+/// How many tiles a tile's menu acts on: the whole selection when the tile is part of it, else
+/// the tile alone. O(1): a menu refreshes after every message.
+pub fn picked(place: &Place, state: &State) -> usize {
+    match place {
+        Place::Tile { id, file, .. } => {
+            let key = crate::select::Key {
+                asset: *id,
+                file: *file,
+            };
+            match state.select.has(&key) {
+                true => state.select.len(),
+                false => 1,
+            }
+        }
+        _ => 1,
+    }
+}
+
+/// The Trash row's words for several tiles (`None`: its usual label).
+fn counted(place: &Place, state: &State) -> Option<String> {
+    let n = picked(place, state);
+    (n > 1).then(|| {
+        let n = crate::view::library::group(n as u64);
+        crate::i18n::fmt(crate::i18n::s().m_move_n_trash, &[&n])
+    })
 }
 
 /// The row that toggles ♥: what it does now (AC-FAV-1).
@@ -641,6 +679,8 @@ pub struct Menu {
     /// The keyboard's row (`None` until a key moves it; a keyboard opening starts on the first).
     pub focus: Option<usize>,
     pub sub: Option<SubMenu>,
+    /// "Move 12 to Trash": the Trash row's words when the menu acts on several tiles.
+    counted: Option<String>,
     typed: String,
     typed_at: Option<Instant>,
 }
@@ -658,6 +698,7 @@ impl Menu {
         if rows.is_empty() {
             return false;
         }
+        self.counted = counted(&place, state);
         self.place = place;
         if rows != self.rows {
             self.focus = self.focus.map(|f| f.min(rows.len() - 1));
@@ -678,8 +719,23 @@ impl Menu {
             rows,
             focus,
             sub: None,
+            counted: None,
             typed: String::new(),
             typed_at: None,
+        }
+    }
+
+    /// The menu with its words for what `state` has selected.
+    pub fn counted(mut self, state: &State) -> Menu {
+        self.counted = counted(&self.place, state);
+        self
+    }
+
+    /// A row's words.
+    pub fn label(&self, action: Action, s: &'static Strings) -> &str {
+        match (&self.counted, action) {
+            (Some(n), Action::MoveToTrash) => n,
+            _ => vocab(action, s).label,
         }
     }
 
