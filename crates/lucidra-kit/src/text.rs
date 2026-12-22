@@ -180,9 +180,22 @@ pub fn cut(s: &str, size: f32, font: Font, room: f32) -> String {
 /// at the reading start. The cut is cached per (text, size, font, room): a frame that changes
 /// nothing shapes nothing.
 pub fn line<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Element<'a, M> {
+    placed_line(role, s, colour, super::dir::start())
+}
+
+/// [`line`] in the middle of its room (a caption under a round picture).
+pub fn line_centred<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Element<'a, M> {
+    placed_line(role, s, colour, iced::alignment::Horizontal::Center)
+}
+
+fn placed_line<'a, M: 'a>(
+    role: Role,
+    s: &str,
+    colour: iced::Color,
+    at: iced::alignment::Horizontal,
+) -> iced::Element<'a, M> {
     let full = based(s.into(), role.mono).into_owned();
     let (px, font) = (size(role), font(role));
-    let start = super::dir::start();
     iced::widget::responsive(move |room| {
         let shown = cut_cached(&full, px, font, room.width);
         iced::widget::container(
@@ -193,7 +206,7 @@ pub fn line<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Elemen
                 .wrapping(iced::widget::text::Wrapping::None),
         )
         .width(iced::Fill)
-        .align_x(start)
+        .align_x(at)
         .into()
     })
     .width(iced::Fill)
