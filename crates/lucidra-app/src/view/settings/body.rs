@@ -24,22 +24,6 @@ pub(super) fn body<'a>(
         .into()
 }
 
-/// The dialog's close button (owner 2026-12-22: on the frame's top end corner, outside the
-/// scrolling page, so a section never sits under it; the dialog's last Tab stop).
-pub(super) fn close_button<'a>(s: &'static Strings) -> Element<'a, Message> {
-    lucidra_kit::tooltip::hint_for(
-        Icon::Close,
-        icon_button::icon_button(
-            Icon::Close.glyph(),
-            icon_button::State::default(),
-            Some(Message::CloseModal),
-        ),
-        s.close,
-        Why::Keys("Esc"),
-        iced::widget::tooltip::Position::Bottom,
-    )
-}
-
 /// One page of the dialog: its head and its sections, scrolled.
 pub(super) fn page_content<'a>(
     state: &'a State,

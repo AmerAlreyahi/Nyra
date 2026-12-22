@@ -20,7 +20,6 @@ use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
-use lucidra_kit::icon_button;
 use lucidra_kit::scroll::scroll;
 use lucidra_kit::segmented;
 use lucidra_kit::setting_row;
@@ -119,28 +118,9 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
         .max_width(FRAME.0)
         .max_height(FRAME.1)
         .style(|_| frame_style());
-    // (the close button sits on the frame's top end corner, its centre on the corner: the frame
-    // is inset by half the button so the button stays inside the dialog's own box)
-    let half = CLOSE_HALF;
-    let framed = stack![
-        container(frame).padding(dir::pad(Padding {
-            top: half,
-            right: half,
-            bottom: 0.0,
-            left: 0.0,
-        })),
-        container(close_button(s)).width(Fill).align_x(dir::end()),
-    ];
-    let framed = container(framed)
-        .width(Fill)
-        .height(Fill)
-        .max_width(FRAME.0 + half)
-        .max_height(FRAME.1 + half);
-    // (only the frame takes presses: one on the dim round it closes the dialog)
-    container(opaque(framed))
-        .padding(MARGIN)
-        .center(Fill)
-        .into()
+    // (no close button, owner 2026-12-22: Esc or a press on the dim round the frame closes it;
+    // only the frame takes presses)
+    container(opaque(frame)).padding(MARGIN).center(Fill).into()
 }
 
 // One page of the dialog per file (ADR 0019); the children see this file's items and imports.
