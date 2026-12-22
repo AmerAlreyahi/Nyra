@@ -229,12 +229,6 @@ pub const UNDO_MIGRATION_5: &str = "
     ALTER TABLE roots DROP COLUMN volume;
     ALTER TABLE asset_paths DROP COLUMN file_key;";
 
-/// The catalog key of an item as text (an item id is 32 bytes; tags, bursts and ML state are keyed
-/// by it, and it never changes: ADR 0024).
-pub fn item_key(id: &Id) -> String {
-    ident::hex(id)
-}
-
 /// Why the catalog did not open.
 #[derive(Debug)]
 pub enum Error {

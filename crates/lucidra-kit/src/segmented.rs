@@ -171,42 +171,6 @@ pub fn filters<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     stack![thumb, super::dir::row(chips).spacing(len(CHIP_GAP))].into()
 }
 
-/// `inline` whose pills each lead with an icon and end with their key as a keycap, also in
-/// a tooltip (`marks[i]` = (icon, key) for `options[i]`, "Video · V"): a switch driven by
-/// the keyboard too (the capture widget's Picture | Video | Audio).
-pub fn inline_keyed<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
-    options: &[(T, &'a str)],
-    marks: &[(Icon, &'a str)],
-    chosen: T,
-    on: impl Fn(T) -> Message + 'a,
-) -> Element<'a, Message> {
-    let widths = keyed_widths(options);
-    track(
-        options,
-        &widths,
-        Role::CONTROL,
-        chosen,
-        chosen,
-        1.0,
-        marks,
-        on,
-    )
-}
-
-fn keyed_widths<T>(options: &[(T, &str)]) -> Vec<f32> {
-    (options.iter())
-        .map(|&(_, l)| pill_width(l) + len(MARK) + 2.0 * len(MARK_GAP) + len(KEY))
-        .collect()
-}
-
-/// The whole width of `inline_keyed`'s track (a widget that holds it needs it up front).
-pub fn keyed_width<T>(options: &[(T, &str)]) -> f32 {
-    let n = options.len() as f32;
-    keyed_widths(options).iter().sum::<f32>()
-        + len(space::TRACK_GAP) * (n - 1.0).max(0.0)
-        + 2.0 * (len(space::TRACK_PAD) + 1.0)
-}
-
 /// The full-width track (onboarding's steps, `oc-track w-full` with `flex-1`
 /// pills, 11 px): `width` across, the pills sharing it equally.
 pub fn spread<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
@@ -501,23 +465,6 @@ pub fn boolean<'a, Message: Clone + 'a>(
         .width(Fill)
         .align_x(super::dir::end());
     super::tooltip::tip(switch, named, iced::widget::tooltip::Position::Bottom)
-}
-
-/// `boolean` only as wide as its labels (the installer).
-pub fn inline_boolean<'a, Message: Clone + 'a>(
-    labels: [&'a str; 2],
-    on: bool,
-    from: bool,
-    glide: f32,
-    pick: impl Fn(bool) -> Message + 'a,
-) -> Element<'a, Message> {
-    inline(
-        &[(false, labels[0]), (true, labels[1])],
-        on,
-        from,
-        glide,
-        pick,
-    )
 }
 
 #[cfg(test)]

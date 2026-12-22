@@ -352,36 +352,6 @@ pub fn floating<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// The editing toolbar's Drag chip (`SnipDragHandle`: `.oc-btn`, 63x30, radius
-/// 12): the grip dots in `accent` and "Drag". A press starts the OS drag of the
-/// image (a button reacts on release, too late); the edge turns `accent`
-/// under the cursor.
-pub fn drag_out<'a, Message: Clone + 'a>(on_down: Message, word: &'a str) -> Element<'a, Message> {
-    use iced::widget::{hover, mouse_area};
-    let look = |edge: Color, ink: Color| {
-        let dots = text(super::icon::Icon::Grip.glyph())
-            .font(super::icon::FONT)
-            .size(14)
-            .color(c().accent);
-        let label = text(word).size(11).font(weight(Weight::Medium)).color(ink);
-        container(row![dots, label].spacing(space::GAP).align_y(Center))
-            .center_x(63)
-            .center_y(30)
-            .style(move |_| container::Style {
-                background: Some(c().elevated.into()),
-                border: Border::default().rounded(12).width(1).color(edge),
-                ..container::Style::default()
-            })
-    };
-    mouse_area(hover(
-        look(c().elevated_border, c().text_sub),
-        look(c().accent, c().text),
-    ))
-    .on_press(on_down) // mouse only: drags the picture out
-    .interaction(iced::mouse::Interaction::Grab)
-    .into()
-}
-
 /// A readout's height (Snip's size chip; the toolbar's is the same).
 pub const READOUT_H: f32 = 26.0;
 
@@ -482,11 +452,6 @@ pub fn size_pill<'a, Message: Clone + 'a>(
     on_down: Message,
 ) -> Element<'a, Message> {
     grab(label, live, on_down)
-}
-
-/// `size_pill` at rest, no drag (OS drag-out unavailable, or capturing).
-pub fn size_pill_static<'a, Message: 'a>(label: String, live: bool) -> Element<'a, Message> {
-    size_face(&label, live, false).into()
 }
 
 fn grab<'a, Message: Clone + 'a>(

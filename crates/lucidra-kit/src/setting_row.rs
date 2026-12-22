@@ -232,20 +232,6 @@ pub fn cancel<'a, Message: Clone + 'a>(label: &'a str, on_press: Message) -> Ele
         .into()
 }
 
-/// A row control of a field and its buttons on one line, within the
-/// control column (the field takes what the buttons leave): every "field +
-/// buttons" control (the save folder, a key), so its row keeps the normal
-/// height.
-pub fn field_with<'a, Message: 'a>(
-    field: impl Into<Element<'a, Message>>,
-    buttons: impl IntoIterator<Item = Element<'a, Message>>,
-) -> super::dir::DirRow<'a, Message> {
-    let field: Element<'a, Message> = container(field).width(Fill).into();
-    super::dir::row(std::iter::once(field).chain(buttons))
-        .spacing(super::tokens::space::GAP)
-        .align_y(iced::Center)
-}
-
 /// A block of cards (`py-2.5 space-y-2`): the text, then `content` across
 /// the row under it.
 pub fn block<'a, Message: 'a>(

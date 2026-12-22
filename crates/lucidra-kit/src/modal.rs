@@ -70,21 +70,6 @@ pub fn card_style(radius: f32) -> container::Style {
     }
 }
 
-/// `over`, rising (see `over_rising`).
-pub fn over_lifted<'a, Message: Clone + 'a>(
-    base: Element<'a, Message>,
-    content: impl Into<Element<'a, Message>>,
-    width: f32,
-    close: Message,
-    rise: f32,
-) -> Element<'a, Message> {
-    let card = container(content)
-        .style(|_| card_style(radius::CARD))
-        .width(Length::Fixed(width))
-        .max_width(width);
-    over_rising(base, card, close, rise)
-}
-
 /// A dialog's option buttons, centred across the card (owner, 2026-11-27): the one row every
 /// dialog uses, in reading order (from the right in RTL).
 pub fn buttons<'a, Message: 'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {

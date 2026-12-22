@@ -34,8 +34,6 @@ lucidra-media = { path = "../lucidra-media", default-features = false }
 lucidra-player = { path = "../lucidra-player" }
 lucidra-library = { path = "../lucidra-library" }
 lucidra-platform = { path = "../lucidra-platform" }
-lucidra-sources = { path = "../lucidra-sources" }
-lucidra-ext = { path = "../lucidra-ext" }
 # The automatic updater (ADR 0026): feed, signature checks, download, per-installer apply.
 lucidra-update = { path = "../lucidra-update" }
 # The tagging helper's client (ADR 0022): the helper itself is its own executable, `nyra-tag`

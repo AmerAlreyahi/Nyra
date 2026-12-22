@@ -111,12 +111,6 @@ impl Join {
 /// The corner radius on a joined edge: small, so two trays read as one piece.
 pub const JOIN_RADIUS: f32 = 8.0;
 
-/// The tray's vertical padding that centres `inner` (a raised segment) in a bar `bar_h` tall:
-/// the table's bar heights (44 / 52 / 60 / 68) are round(52 x f), the parts' sum can be 1 px off.
-pub fn centred_pad_y(bar_h: f32, inner: f32) -> f32 {
-    ((bar_h - inner) / 2.0).max(0.0)
-}
-
 /// Style E floating-widget tray (`track`, `rim` or `accent` while `held`); its `join` edge is
 /// nearly square, to sit flush against its neighbour.
 pub fn tray<'a, Message: 'a>(
@@ -207,33 +201,6 @@ pub fn panel<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Conta
 pub fn hint<'a, Message: 'a>(label: impl IntoFragment<'a>) -> Container<'a, Message> {
     let line = super::text::text(Role::NOTE, label);
     tray(false, radius::FULL, Join::None, line).padding(hint_pad())
-}
-
-/// Style E live pin frame (`.pinw`): `content` with a `widget_e::PIN_BORDER` ring
-/// in `color` (the Active Look's) drawn over its edges, rounded to `corner`
-/// (the window itself is cut to the same corner, `windows::floating`).
-pub fn pin_frame<'a, Message: 'a>(
-    corner: f32,
-    color: iced::Color,
-    content: impl Into<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    let ring = container(iced::widget::Space::new())
-        .width(iced::Fill)
-        .height(iced::Fill)
-        .style(move |_| container::Style {
-            border: Border::default()
-                .rounded(corner)
-                .width(widget_e::PIN_BORDER)
-                .color(color),
-            ..container::Style::default()
-        });
-    iced::widget::stack![
-        container(content).width(iced::Fill).height(iced::Fill),
-        ring
-    ]
-    .width(iced::Fill)
-    .height(iced::Fill)
-    .into()
 }
 
 /// A tooltip's pill (`tooltip::hint`, `tooltip::cut`): the solid `widget` pill

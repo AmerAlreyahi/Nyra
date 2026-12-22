@@ -649,13 +649,6 @@ impl<'a, M: Clone + 'a> From<Rail<'a, M>> for Element<'a, M> {
     }
 }
 
-/// Room the preview needs over the rail (for hosts that keep it clear of other chrome).
-pub fn preview_height(aspect: f32) -> f32 {
-    let (lo, hi) = p::PREVIEW_H;
-    let th = (p::PREVIEW_W / aspect.max(0.1)).clamp(lo, hi);
-    th + 2.0 * p::PREVIEW_FRAME + 44.0 + p::PREVIEW_GAP
-}
-
 #[cfg(test)]
 #[path = "scrubber_tests.rs"]
 mod tests;

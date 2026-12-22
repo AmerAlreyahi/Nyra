@@ -13,16 +13,13 @@
 //! closed the open list (owner, 2026-12-17). The same rebuild reset the page's scroll and focus.
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
-use iced::widget::{container, opaque, pin, stack};
+use iced::widget::{container, opaque, stack};
 use iced::{Element, Fill, Padding, Point, Rectangle, Size, mouse};
 use std::cell::Cell;
 use std::rc::Rc;
 
 use super::dir;
-use super::icon::Icon;
-use super::icon_button;
-use super::surface::{Material, surface};
-use super::tokens::{radius, space};
+use super::tokens::radius;
 
 /// Which corner of the base the card hangs from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,18 +34,20 @@ pub enum Corner {
     TopStart,
 }
 
-/// Width the close button adds to a card (its size + the gap), for the hosts' size estimates.
-pub const X_WIDTH: f32 = 36.0;
-
 /// The one card: `content` with the kit's close button at its top end (mirrored in
 /// right-to-left); the X, Esc (the host's) and an outside press all send `close`. Or (`x` false) the content alone: a part that is already a panel (the colour
 /// picker) is shown as it is in Snip, with no second container and no X (an outside press
 /// and Esc close it).
+#[cfg(test)]
 fn card_with<'a, Message: Clone + 'a>(
     content: Element<'a, Message>,
     close: Message,
     x: bool,
 ) -> Element<'a, Message> {
+    use super::icon::Icon;
+    use super::icon_button;
+    use super::surface::{Material, surface};
+    use super::tokens::space;
     if !x {
         return opaque(content);
     }
@@ -85,17 +84,7 @@ pub fn over<'a, Message: Clone + 'a>(
     over_with(base, content, corner, offset, close, true)
 }
 
-/// `over` for content that is already a panel (a menu): no card around it, no X.
-pub fn over_bare<'a, Message: Clone + 'a>(
-    base: Element<'a, Message>,
-    content: Element<'a, Message>,
-    corner: Corner,
-    offset: Padding,
-    close: Message,
-) -> Element<'a, Message> {
-    over_with(base, content, corner, offset, close, false)
-}
-
+#[cfg(test)]
 fn over_with<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     content: Element<'a, Message>,
@@ -157,8 +146,8 @@ pub struct Behind {
 }
 
 /// The one shape of a popover host, open or closed: `base`, then the `catch` and the `card`
-/// layers, each an empty `Space` when `None` (closed). Every host goes through it (`over_with`,
-/// `anchored_with`, the Music filters' `with_panels`), so the tree never changes shape.
+/// layers, each an empty `Space` when `None` (closed). Every host goes through it (the Music filters'
+/// `with_panels`), so the tree never changes shape.
 ///
 /// An open `card` is on the menus' glass (owner, 2026-12-17: "no real glass"): its layer
 /// captures what lies behind it (`glass::live` with `behind`, or `glass::snapshot` of the host's
@@ -376,78 +365,6 @@ pub fn place_in(button: Rectangle, size: Size, end: bool, free: Rectangle) -> Po
 /// (`widget::spot::inside`).
 pub fn opens_above(widget_y: f32, widget_h: f32, room: f32, bottom: f32) -> bool {
     widget_y + widget_h + room > bottom
-}
-
-/// `base` with `content` in a card hung from `button` (a `track`ed rectangle): the card
-/// is `size` big (an estimate: it is placed by it), `end`-aligned or start-aligned with the
-/// button, inside `window`. A button not drawn yet (an empty rectangle) falls back to
-/// `corner` / `offset`, as `over`.
-/// (`rise` px lower than it rests while it opens: the host lowers it to 0 over `motion::OPEN`;
-/// nothing else redraws but the popover's own place.)
-#[allow(clippy::too_many_arguments)]
-pub fn anchored_rising<'a, Message: Clone + 'a>(
-    base: Element<'a, Message>,
-    content: Element<'a, Message>,
-    button: Rectangle,
-    size: Size,
-    end: bool,
-    free: Rectangle,
-    fallback: (Corner, Padding),
-    close: Message,
-    rise: f32,
-) -> Element<'a, Message> {
-    anchored_with(
-        base, content, button, size, end, free, fallback, close, rise, true,
-    )
-}
-
-/// `anchored_rising` for content that is already a panel: no card around it, no X.
-#[allow(clippy::too_many_arguments)]
-pub fn anchored_bare<'a, Message: Clone + 'a>(
-    base: Element<'a, Message>,
-    content: Element<'a, Message>,
-    button: Rectangle,
-    size: Size,
-    end: bool,
-    free: Rectangle,
-    fallback: (Corner, Padding),
-    close: Message,
-    rise: f32,
-) -> Element<'a, Message> {
-    anchored_with(
-        base, content, button, size, end, free, fallback, close, rise, false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn anchored_with<'a, Message: Clone + 'a>(
-    base: Element<'a, Message>,
-    content: Element<'a, Message>,
-    button: Rectangle,
-    size: Size,
-    end: bool,
-    free: Rectangle,
-    fallback: (Corner, Padding),
-    close: Message,
-    rise: f32,
-    x: bool,
-) -> Element<'a, Message> {
-    if button.width <= 0.0 {
-        let lower = Padding {
-            top: fallback.1.top + rise,
-            ..fallback.1
-        };
-        return over_with(base, content, fallback.0, lower, close, x);
-    }
-    let mut at = place_in(button, size, end, free);
-    at.y += rise;
-    let card = card_with(content, close.clone(), x);
-    layers(
-        base,
-        Some(catch(close, &[])),
-        Some(pin(card).position(at).into()),
-        None,
-    )
 }
 
 #[cfg(test)]

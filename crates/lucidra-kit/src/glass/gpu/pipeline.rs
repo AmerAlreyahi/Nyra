@@ -105,19 +105,6 @@ impl Pipeline {
         }
     }
 
-    /// GPU memory the glass owns now (content texture, pyramid, the photo's copy, buffers).
-    pub fn gpu_bytes(&self) -> u64 {
-        let tex = |t: &wgpu::Texture, bpp: u64| u64::from(t.width()) * u64::from(t.height()) * bpp;
-        self.content.as_ref().map_or(0, |(t, _)| tex(t, 4))
-            + self.pyramid.as_ref().map_or(0, |p| p.bytes)
-            + self.image.as_ref().map_or(0, |(_, t, _)| tex(t, 4))
-            + self.shapes.size()
-            + self.materials.size()
-            + self.groups.size()
-            + GLOBALS_BYTES
-            + COMPOSE_BYTES
-    }
-
     /// The device runs the effect (storage buffers in fragment shaders, pipelines made).
     pub fn supported(&self) -> bool {
         self.supported

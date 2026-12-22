@@ -2668,13 +2668,11 @@ dependencies = [
  "iced_runtime",
  "lucidra-build-id",
  "lucidra-core",
- "lucidra-ext",
  "lucidra-kit",
  "lucidra-library",
  "lucidra-media",
  "lucidra-platform",
  "lucidra-player",
- "lucidra-sources",
  "lucidra-tag",
  "lucidra-update",
  "raw-window-handle",
@@ -2707,9 +2705,6 @@ dependencies = [
 [[package]]
 name = "lucidra-ext"
 version = "0.1.0"
-dependencies = [
- "lucidra-core",
-]
 
 [[package]]
 name = "lucidra-kit"
@@ -2795,9 +2790,6 @@ dependencies = [
 [[package]]
 name = "lucidra-sources"
 version = "0.1.0"
-dependencies = [
- "lucidra-core",
-]
 
 [[package]]
 name = "lucidra-tag"

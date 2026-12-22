@@ -378,23 +378,6 @@ pub fn floating_item<'a, Message: Clone + 'a>(
     menu_row(row, label, checked, hint, focused, current, Some(on_press))
 }
 
-/// A floating menu row that may be off (`on_press` `None`: dimmed, no press): the Snip area
-/// menu's rows.
-pub fn floating_item_when<'a, Message: Clone + 'a>(
-    label: &'a str,
-    hint: Option<String>,
-    focused: bool,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    let row = RowStyle {
-        height: len(widget_e::MENU_ITEM_H),
-        pad: OPENER_PAD,
-        corner: half(radius::TRACK),
-        check: len(size::ICON_SMALL),
-    };
-    menu_row(row, label, false, hint, focused, false, on_press)
-}
-
 /// A row's height, the room around the rows (edge + `p-1`)
 /// and a separator's height (1 px, `my-1`).
 pub const ITEM_H: f32 = 32.0;

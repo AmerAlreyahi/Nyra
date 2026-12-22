@@ -53,9 +53,6 @@ pub mod settings {
     /// The gap round and between the two floating cards.
     pub const GUTTER: f32 = 12.0;
     pub const CARD_RADIUS: f32 = 18.0;
-    /// The page's widest (padding included), and its padding `[top, side]`.
-    pub const CONTENT_MAX: f32 = 880.0;
-    pub const CONTENT_PAD: [f32; 2] = [28.0, 36.0];
     /// Between a page's sections.
     pub const SECTION_GAP: f32 = 18.0;
     /// The title bar's search, at its widest.
@@ -65,18 +62,9 @@ pub mod settings {
     /// The window width from which a page's clip stands in a column beside the page, that
     /// column's width and its side padding.
     pub const WIDE: f32 = 1560.0;
-    pub const CLIP_COLUMN: f32 = 380.0;
-    pub const CLIP_PAD_X: f32 = 20.0;
-    /// Gap between the page content and the wide-window preview column.
-    pub const CLIP_GAP: f32 = 24.0;
-    /// The Report a problem dialog's width, and its flag.
-    pub const REPORT_W: f32 = 420.0;
     pub const FLAG: f32 = 18.0;
     /// An empty state's glyph and its vertical padding (Extensions).
     pub const EMPTY_GLYPH: f32 = 20.0;
-    pub const EMPTY_PAD_Y: f32 = 24.0;
-    /// Bottom breathing room inside the page scroll (`r2.css` `.r2 .main .inner`).
-    pub const CONTENT_PAD_BOTTOM: f32 = 48.0;
     /// Section box corners, outer padding `[y, x]` and caption padding (`r2.css` `.r2 .sec`).
     pub const SECTION_RADIUS: f32 = 14.0;
     pub const SECTION_PAD: [f32; 2] = [4.0, 20.0];
@@ -100,59 +88,10 @@ pub mod settings {
     pub const MINI_CARD_PAD: f32 = 6.0;
     pub const MINI_CARD_PAD_BOTTOM: f32 = 8.0;
     pub const MINI_CARD_GAP: f32 = 7.0;
-    /// Demo drawer (`r2.css` `.r2 .sec.exp` / `r2.py` `drawer`).
-    pub const DEMO_W: f32 = 372.0;
-    pub const DEMO_H: f32 = 210.0;
-    pub const DEMO_GAP: f32 = 22.0;
-    pub const DEMO_PAD: f32 = 16.0;
-    pub const DEMO_MEDIA_RADIUS: f32 = 11.0;
-    /// Active / inactive pager dot sizes (`.clips i`, `.clips i.on`).
-    pub const PAGER_DOT: f32 = 6.0;
-    pub const PAGER_DOT_ON: f32 = 16.0;
-    /// Preview maximise popup (Variant A, `design-v060-preview-max/build.py`).
-    pub const PREVIEW_MAX_MARGIN: f32 = 14.0;
-    pub const PREVIEW_MAX_RADIUS: f32 = 22.0;
-    /// The maximised preview panel's widest size (ultrawide windows).
-    pub const PREVIEW_MAX_W: f32 = 1240.0;
-    pub const PREVIEW_BIGGER_BTN: f32 = 32.0;
-    pub const PREVIEW_BIGGER_INSET: f32 = 10.0;
-    pub const PREVIEW_MAX_CLOSE: f32 = 34.0;
-    pub const PREVIEW_MAX_PLAY: f32 = 44.0;
-    /// Offline model list: icon tile, progress bar width, and row spacing (`extra.css` `.mic`, `.dlp`, `.mrow2`).
-    pub const MODEL_TILE: f32 = 30.0;
-    pub const MODEL_BAR_W: f32 = 150.0;
-    pub const NOTE_TILE: f32 = 28.0;
-    /// OpenRouter connection card (Option A, r2.css .concard).
-    pub const CONCARD_RADIUS: f32 = 16.0;
-    pub const CONCARD_TILE: f32 = 48.0;
-    pub const CONCARD_TILE_RADIUS: f32 = 14.0;
-    pub const CONCARD_GAP: f32 = 18.0;
-    pub const CONCARD_PAD: [f32; 2] = [22.0, 24.0];
-    pub const CONCARD_OK_PAD: [f32; 2] = [18.0, 22.0];
-    pub const CONCARD_WAIT_MAX: f32 = 420.0;
-    pub const CONCARD_DESC_MAX: f32 = 520.0;
-    pub const CONCARD_WAIT_PAD: [f32; 2] = [12.0, 14.0];
-    pub const CONCARD_ICON: f32 = 20.0;
-    pub const CONCARD_ACTION_TOP: f32 = 4.0;
-    pub const CONCARD_SPINNER: f32 = 26.0;
-    pub const CONCARD_OK_TINT: f32 = 0.07;
-    pub const CONCARD_OK_BORDER_A: f32 = 0.32;
-    pub const CONCARD_OK_TILE_A: f32 = 0.16;
-    pub const CONCARD_OK_TILE_RIM_A: f32 = 0.30;
-    pub const CONCARD_ERR_TINT: f32 = 0.05;
-    pub const CONCARD_ERR_BORDER_A: f32 = 0.22;
-    pub const CONCARD_ERR_TILE_A: f32 = 0.12;
-    pub const CONCARD_ERR_TILE_RIM_A: f32 = 0.28;
 }
 
 /// Compact kit button sizes and tints (shared across cards and dialogs).
 pub mod button {
-    pub const COMPACT_ACCENT_H: f32 = 42.0;
-    pub const COMPACT_ACCENT_RADIUS: f32 = 11.0;
-    pub const COMPACT_ACCENT_PAD_X: f32 = 24.0;
-    pub const COMPACT_ACCENT_HOVER_MIX: f32 = 0.10;
-    pub const COMPACT_ELEVATED_H: f32 = 38.0;
-    pub const COMPACT_ELEVATED_PAD_X: f32 = 20.0;
     pub const COMPACT_PILL_H: f32 = 28.0;
     pub const COMPACT_PILL_PAD_X: f32 = 12.0;
     pub const COMPACT_DANGER_BORDER_A: f32 = 0.34;
@@ -161,7 +100,6 @@ pub mod button {
 
 /// Fixed control sizes.
 pub mod size {
-    use iced::Size;
 
     pub const ICON_BUTTON: f32 = 34.0;
     /// A toolbar's panel (Snip's group panels, More).
@@ -176,7 +114,6 @@ pub mod size {
     /// A settings row's least height inside its padding (a one-line
     /// description beside a 36 px control).
     pub const ROW_MIN: f32 = 38.0;
-    pub const SHORTCUT: Size = Size::new(CONTROL_COLUMN, 36.0);
     pub const KEYCAP_H: f32 = 24.0;
     pub const CTA_H: f32 = 44.0;
     pub const ICON: f32 = 16.0;
@@ -218,19 +155,8 @@ impl Role {
     /// Settings round 2: a choice card's title and description (`extra.css` `.chc .ct`, `.chc .cd`).
     pub const CHOICE_TITLE: Role = role(13.5, Weight::Semibold);
     pub const CHOICE_DESC: Role = role(12.0, Weight::Normal);
-    /// Settings round 2: a demo block's title (`extra.css` `.rt.big`).
-    pub const DEMO_TITLE: Role = role(15.5, Weight::Semibold);
     /// Preview maximise popup title (`build.py` `.m_ttl h2`: 21 px).
     pub const PREVIEW_MAX_TITLE: Role = role(21.0, Weight::Semibold);
-    /// OpenRouter connection card heading, connected heading, CTA label, and mono countdown.
-    pub const CONCARD_HEAD: Role = role(16.0, Weight::Semibold);
-    pub const CONCARD_OK_HEAD: Role = role(15.0, Weight::Semibold);
-    pub const CONCARD_CTA: Role = role(13.5, Weight::Semibold);
-    pub const CONCARD_COUNT: Role = Role {
-        size: 12.5,
-        weight: Weight::Normal,
-        mono: true,
-    };
     pub const ROW_TITLE: Role = role(13.0, Weight::Medium);
     pub const ROW_DESC: Role = role(11.5, Weight::Normal);
     pub const NAV: Role = role(12.5, Weight::Medium);
@@ -289,10 +215,6 @@ pub mod fixed {
         Color::from_rgb8(0xdc, 0x26, 0x26),
         Color::from_rgb8(0xf8, 0x71, 0x71),
     );
-    pub const AMBER: (Color, Color) = (
-        Color::from_rgb8(0xb4, 0x53, 0x09),
-        Color::from_rgb8(0xfb, 0xbf, 0x24),
-    );
     /// The duration chip's dark glass and the thumbnail's timer line rest colour.
     pub const GLASS: Color = Color::from_rgba8(8, 12, 24, 0.72);
     pub const GLASS_LINE: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
@@ -316,19 +238,6 @@ pub mod fixed {
         Color::from_rgb8(0x64, 0x74, 0x8b),
         Color::from_rgb8(0x9f, 0xb4, 0xd8),
     );
-    /// A swatch of a selection with mixed colours.
-    pub const MIXED_SWATCH: Color = Color::from_rgb8(128, 128, 128);
-    /// Preview demo block (dark theme) and Variant A maximised panel surfaces (`hero`).
-    pub const DEMO_DARK_BG: Color = Color::from_rgba8(5, 12, 28, 0.35);
-    pub const PREVIEW_DIM_LIGHT: Color = Color::from_rgba8(15, 23, 42, 0.34);
-    pub const PREVIEW_DIM_DARK: Color = Color::from_rgba8(3, 8, 20, 0.56);
-    pub const PREVIEW_PANEL_BG: Color = Color::from_rgb8(0x0b, 0x12, 0x26);
-    pub const PREVIEW_EYEBROW: Color = Color::from_rgb8(0x7d, 0xd3, 0xfc);
-    pub const PREVIEW_BTN_BG: Color = Color::from_rgba8(8, 14, 30, 0.46);
-    pub const PREVIEW_BTN_HOT: Color = Color::from_rgba8(8, 14, 30, 0.72);
-    pub const PREVIEW_CLOSE_BG: Color = Color::from_rgba8(8, 14, 30, 0.50);
-    pub const PREVIEW_CLOSE_HOT: Color = Color::from_rgba8(8, 14, 30, 0.78);
-    pub const PREVIEW_RM_BG: Color = Color::from_rgba8(8, 14, 30, 0.78);
     pub const PREVIEW_WHITE_12: Color = Color::from_rgba8(255, 255, 255, 0.12);
     pub const PREVIEW_WHITE_14: Color = Color::from_rgba8(255, 255, 255, 0.14);
     pub const PREVIEW_WHITE_20: Color = Color::from_rgba8(255, 255, 255, 0.20);
@@ -339,67 +248,12 @@ pub mod fixed {
     pub const PREVIEW_WHITE_78: Color = Color::from_rgba8(255, 255, 255, 0.78);
     pub const PREVIEW_WHITE_82: Color = Color::from_rgba8(255, 255, 255, 0.82);
     pub const PREVIEW_WHITE_86: Color = Color::from_rgba8(255, 255, 255, 0.86);
-    /// Simple trim player (D-07 B: same dark panel family as Settings preview popup).
-    pub const TRIM_PANEL_TOP: Color = Color::from_rgb8(0x12, 0x1b, 0x33);
-    pub const TRIM_PANEL_BOT: Color = Color::from_rgb8(0x0c, 0x13, 0x26);
-    pub const TRIM_TEXT: Color = Color::from_rgb8(0xf1, 0xf5, 0xf9);
-    pub const TRIM_SUB: Color = Color::from_rgba8(226, 232, 240, 0.72);
-    pub const TRIM_ACCENT: Color = Color::from_rgb8(0x60, 0xa5, 0xfa);
-    pub const TRIM_ACCENT_TEXT: Color = Color::from_rgb8(0x06, 0x10, 0x1f);
-    pub const TRIM_ACCENT_GLOW: Color = Color::from_rgba8(96, 165, 250, 0.55);
     pub const TRIM_LINE: Color = Color::from_rgba8(255, 255, 255, 0.10);
     pub const TRIM_RING: Color = Color::from_rgba8(255, 255, 255, 0.16);
     pub const TRIM_BORDER: Color = Color::from_rgba8(255, 255, 255, 0.08);
     pub const TRIM_WAVE_BG: Color = Color::from_rgba8(255, 255, 255, 0.04);
-    pub const TRIM_SHADE: Color = Color::from_rgba8(8, 12, 24, 0.42);
-    pub const TRIM_PLAY_OVERLAY: Color = Color::from_rgba8(8, 12, 24, 0.55);
-    pub const TRIM_PLAY_INK: Color = Color::from_rgb8(0x0b, 0x12, 0x20);
-    pub const TRIM_GRIP: Color = Color::from_rgb8(0x64, 0x74, 0x8b);
-    pub const TRIM_MEDIA_TOP: Color = Color::from_rgb8(0x1e, 0x3a, 0x8a);
-    pub const TRIM_MEDIA_BOT: Color = Color::from_rgb8(0x0f, 0x17, 0x2a);
-    pub const TRIM_SPINNER_TRACK: Color = Color::from_rgba8(96, 165, 250, 0.30);
-    /// `.oc-code-surface`: (background, text) on dark and on light themes.
-    pub const CODE_DARK: (Color, Color) = (
-        Color::from_rgba8(12, 16, 26, 0.72),
-        Color::from_rgb8(0xe2, 0xe8, 0xf0),
-    );
-    pub const CODE_LIGHT: (Color, Color) = (
-        Color::from_rgba8(15, 23, 42, 0.06),
-        Color::from_rgb8(0x0f, 0x17, 0x2a),
-    );
-    /// A code block's colours per `code_colors::Kind` (plain, keyword, string,
-    /// number, comment, function, type) on the dark and on the light surface
-    /// (each >= 4.5:1 on it: `code_kinds_read_on_their_surface`).
-    pub const CODE_DARK_KINDS: [Color; 7] = [
-        CODE_DARK.1,
-        Color::from_rgb8(0xff, 0x7b, 0x72),
-        Color::from_rgb8(0xa5, 0xd6, 0xff),
-        Color::from_rgb8(0x79, 0xc0, 0xff),
-        Color::from_rgb8(0x8b, 0x94, 0x9e),
-        Color::from_rgb8(0xd2, 0xa8, 0xff),
-        Color::from_rgb8(0xff, 0xa6, 0x57),
-    ];
-    pub const CODE_LIGHT_KINDS: [Color; 7] = [
-        CODE_LIGHT.1,
-        Color::from_rgb8(0xcf, 0x22, 0x2e),
-        Color::from_rgb8(0x0a, 0x30, 0x69),
-        Color::from_rgb8(0x05, 0x50, 0xae),
-        Color::from_rgb8(0x57, 0x60, 0x6a),
-        Color::from_rgb8(0x6f, 0x42, 0xc1),
-        Color::from_rgb8(0x95, 0x38, 0x00),
-    ];
 
-    /// The overlay's own marks over the frozen frame (the same over any
-    /// picture, so no theme): text found in select-text mode, every word and
-    /// the picked ones; a selected word (flat, like a document's selection);
-    /// a selection's handles, and the shadow under its corner brackets; the
-    /// black behind a zoomed-out frame.
-    pub const WORD: Color = Color::from_rgba8(0x9b, 0xb4, 0xff, 0.22);
-    pub const WORD_PICKED: Color = Color::from_rgba8(0x5a, 0x8c, 0xff, 0.55);
-    pub const TEXT_SELECTION: Color = Color::from_rgba8(0x8f, 0x80, 0xff, 0.35);
     pub const HANDLE: Color = Color::WHITE;
-    pub const BRACKET_SHADOW: Color = Color::from_rgba8(0, 0, 0, 0.35);
-    pub const BACKDROP: Color = Color::BLACK;
     /// The divider before a title pill's tag ("Transparent"): white 14 %.
     pub const TAG_DIVIDER: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.14);
     /// The dim over a window behind a modal dialog: black 55 %, ONE rule for all 9 themes (polish
@@ -432,14 +286,10 @@ pub mod widget_e {
     /// The bar's (36 px pills in a 56 px tray); the Snip toolbar's is 3 (34 px buttons, 52 px tray),
     /// the translate pill's 1 (34 px chips, 48 px tray).
     pub const SEGMENT_PAD_Y: f32 = 4.0;
-    pub const SEGMENT_PAD_Y_SNIP: f32 = 3.0;
-    pub const SEGMENT_PAD_Y_PILL: f32 = 1.0;
     pub const SEGMENT_GAP: f32 = 2.0;
     /// The space between two floating widgets that belong together (the Snip toolbar and its options
     /// row: two separate widgets, owner 2026-11-28), logical px, scaled with the window.
     pub const WIDGET_GAP: f32 = 8.0;
-    /// The chat composer's round send / stop button (`.send`).
-    pub const SEND: f32 = 30.0;
     /// Quiet close button (`.qx`).
     pub const QUIET_X: f32 = 28.0;
     /// Action pill height inside a segment (`.pl`).
@@ -457,37 +307,12 @@ pub mod widget_e {
     pub const MENU_W_GLOSSARY: f32 = 272.0;
     pub const MENU_W_REC: f32 = 280.0;
     pub const MENU_W_MORE: f32 = 290.0;
-    /// Settings' menu buttons (the glossary "More"): the design draws no width, today's 220 stays.
-    pub const MENU_W_BUTTON: f32 = 220.0;
-    pub const MENU_W_MORE_AR: f32 = 304.0;
     pub const MENU_SEP_H: f32 = 11.0;
     pub const MENU_ITEM_H: f32 = 34.0;
     /// Current-row start indicator bar (`.mr.cur::before`).
     pub const CURRENT_BAR_W: f32 = 3.0;
     pub const CURRENT_BAR_H: f32 = 16.0;
-    /// Steps strip (`.strip`, `.sth`, `.stp`, `.btnw`): padding/gap, header,
-    /// header quiet buttons, thumbnail height, badge inset, action buttons.
-    pub const STRIP_PAD: f32 = 8.0;
-    /// The strip's 1 px rim (design `.strip`: 112 = 94 + 2 x 8 + 2, 418 = 4 steps).
-    pub const STRIP_RIM: f32 = 1.0;
-    pub const STRIP_TOP: f32 = 24.0;
     pub const STRIP_HEAD_BTN: f32 = 22.0;
-    pub const STRIP_THUMB_W: f32 = 94.0;
-    pub const STRIP_THUMB_H: f32 = 64.0;
-    pub const STRIP_BADGE_INSET: f32 = 5.0;
-    pub const STRIP_BTN_H: f32 = 36.0;
-    pub const STRIP_BTN_RADIUS: f32 = 11.0;
-    /// Live pin frame border (`.pinw`) and hover toolbar inset (`.pinbar`).
-    pub const PIN_BORDER: f32 = 3.0;
-    pub const PIN_BAR_INSET: f32 = 10.0;
-    /// The hover bar's size (`.pinbar`: 44 high, 6 px + the rim in from its sides; 34 px buttons).
-    pub const PIN_BAR_H: f32 = 44.0;
-    pub const PIN_BAR_PAD_X: f32 = 7.0;
-
-    /// The faint click-through mark's glyph on a live pin.
-    pub const PIN_MARK: f32 = 14.0;
-    /// The live pin's corner (`.pinw`, 14 px).
-    pub const PIN_CORNER: f32 = super::radius::DROPDOWN;
 }
 // === end widgets style E ===
 
@@ -535,8 +360,6 @@ pub mod media {
     pub const CARD_RADIUS: f32 = 18.0;
     /// `SUBTITLE` (§3.4): white text, a 2 px outline of 85 % black, no box (mpv's defaults).
     pub const SUBTITLE: Color = Color::WHITE;
-    pub const SUBTITLE_OUTLINE: Color = Color::from_rgba8(0, 0, 0, 0.85);
-    pub const SUBTITLE_OUTLINE_W: f32 = 2.0;
     /// Text on `fixed::GLASS` over media (the title pill, badges: §9.3).
     pub const ON_GLASS: Color = Color::WHITE;
     /// The title pill on `GLASS` over media: padding [6, 10] (§9.3).
@@ -646,14 +469,10 @@ pub mod player {
     pub const PREVIEW_H: (f32, f32) = (68.0, 120.0);
     pub const PREVIEW_FRAME: f32 = 3.0;
     pub const PREVIEW_GAP: f32 = 10.0;
-    pub const PREVIEW_EDGE: f32 = 6.0;
     /// The mini player's thin scrubber: 3 px at rest, 6 under the pointer.
     pub const THIN: f32 = 3.0;
     pub const THIN_HOT: f32 = 6.0;
     pub const THIN_HIT: f32 = 14.0;
-    /// Mini player sizes: video default 400 × 225, audio 360 × 88; its round buttons over
-    /// video, the art of the audio body.
-    pub const MINI_VIDEO: (f32, f32) = (400.0, 225.0);
     pub const MINI_AUDIO: (f32, f32) = (360.0, 88.0);
     pub const MINI_ART: f32 = 64.0;
     pub const MINI_PAD: f32 = 12.0;
@@ -687,10 +506,6 @@ pub mod player {
     pub const WIDE: (f32, f32) = (1800.0, 1000.0);
     pub const STAGE_ROOM: f32 = 300.0;
     pub const ART_MIN: f32 = 120.0;
-    /// The queue toggle's inset in a card's top end corner, and the room kept beside it for
-    /// the card's own `⋯` (narrow window, queue shown).
-    pub const TOGGLE_INSET: f32 = 10.0;
-    pub const TOGGLE_ROOM: f32 = 52.0;
     /// The error card on the stage.
     pub const ERROR_CARD_W: f32 = 420.0;
     /// Now playing's waveform (canvas NowPlaying.dc.html: an SVG 420 × 40, 84 round-capped

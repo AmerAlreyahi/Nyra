@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, text};
 use iced::{Border, Center, Color, Element, Fill, Length};
 
 use super::dir;
-use super::themes::{c, edge, on};
+use super::themes::{c, on};
 use super::tokens::{Role, radius};
 
 /// What a Snip options row records while it is built (`scope`): every live cell in order, as the
@@ -74,8 +74,6 @@ pub const HEIGHT: f32 = 32.0;
 pub const CELL: f32 = 28.0;
 const PAD: f32 = 2.0;
 const GAP: f32 = 2.0;
-/// The gap between groups.
-pub const GROUP_GAP: f32 = 8.0;
 const HAIR_H: f32 = 20.0;
 /// A swatch dot, and the size dots' diameters (small, medium, large).
 const SWATCH: f32 = 16.0;
@@ -268,18 +266,6 @@ pub fn swatch<'a, Message: Clone + 'static>(
     )
 }
 
-/// A swatch of an RGBA colour (grey when the selection mixes colours).
-pub fn swatch_of<'a, Message: Clone + 'static>(
-    rgba: Option<[u8; 4]>,
-    picked: bool,
-    press: Option<Message>,
-) -> Element<'a, Message> {
-    let colour = rgba.map_or(super::tokens::fixed::MIXED_SWATCH, |c| {
-        Color::from_rgba8(c[0], c[1], c[2], f32::from(c[3]) / 255.0)
-    });
-    swatch(colour, picked, press)
-}
-
 /// A size dot (`DOTS[i]` px across), raised while picked.
 pub fn dot<'a, Message: Clone + 'static>(
     i: usize,
@@ -305,42 +291,6 @@ pub fn dot<'a, Message: Clone + 'static>(
 pub fn tips() -> iced::widget::tooltip::Position {
     TIPS.get()
 }
-
-pub fn set_tips(side: iced::widget::tooltip::Position) {
-    TIPS.set(side);
-}
-
-/// A cell with a small live picture of what it does (Hide's styles); its name is the tooltip, so
-/// the row stays narrow enough for a 1280 px screen.
-pub fn picture_cell<'a, Message: Clone + 'static>(
-    picture: iced::widget::image::Handle,
-    words: &'a str,
-    on_: bool,
-    press: Option<Message>,
-) -> Element<'a, Message> {
-    let shown = container(iced::widget::image(picture).content_fit(iced::ContentFit::Cover))
-        .width(len(24.0))
-        .height(len(16.0))
-        .clip(true)
-        .style(|_| container::Style {
-            border: Border::default()
-                .rounded(half(4.0))
-                .width(len(1.0))
-                .color(edge()),
-            ..container::Style::default()
-        });
-    let cell = cell(
-        container(shown).center_x(len(PICTURE_CELL)).into(),
-        Some(len(PICTURE_CELL)),
-        on_,
-        false,
-        press,
-    );
-    super::tooltip::hint(cell, words, super::tooltip::Why::Icon, tips())
-}
-
-/// A picture cell's width.
-const PICTURE_CELL: f32 = 36.0;
 
 /// A value read out (mono 11.5): not pressable.
 pub fn value<'a, Message: 'a>(words: String) -> Element<'a, Message> {

@@ -30,9 +30,6 @@ const ICON: f32 = 20.0;
 /// The heading row (the 20 px icon, the 16 px title).
 const HEADING: f32 = 24.0;
 const ICON_GAP: f32 = 10.0;
-/// Between the window's edge and the card's content (`body` wraps at the
-/// window's width less twice this).
-pub const PADDING: f32 = PAD;
 
 /// The card's height for a body `body` px tall, at most `max` (then the body scrolls).
 pub fn height(body: f32, max: f32) -> f32 {

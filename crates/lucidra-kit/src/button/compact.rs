@@ -71,21 +71,6 @@ pub fn compact_round<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// `compact` with the kit spinner (`spinner::spinner`, `turn` of the way
-/// round; `still` = reduced motion) in its glyph's place: the pill's work
-/// goes on (main mode's Copy text while the screen's text is read, #169).
-pub fn compact_spinning<'a, Message: Clone + 'a>(
-    (turn, still): (f32, bool),
-    label: Option<&'a str>,
-    width: f32,
-    state: (bool, bool),
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    let logo = crate::logo::logo(size::ICON_SMALL as u32);
-    let glyph = crate::spinner::spinner(logo, size::ICON_SMALL, turn, still);
-    compact_with(glyph, label, (width, len(COMPACT_H)), state, on_press)
-}
-
 pub(super) fn compact_with<'a, Message: Clone + 'a>(
     glyph: Element<'a, Message>,
     label: Option<&'a str>,
@@ -137,82 +122,6 @@ pub(super) fn compact_with<'a, Message: Clone + 'a>(
                 }
             }),
         half(radius::FULL),
-        on_press,
-    )
-    .into()
-}
-
-/// Compact label-sized accent CTA button (icon + label, 42 px high, 24 px side pad, 11 px corners).
-pub fn compact_accent<'a, Message: Clone + 'a>(
-    glyph_char: char,
-    txt: &'a str,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    use crate::tokens::Role;
-    use crate::tokens::button as tok;
-    use iced_button::Status;
-    let enabled = on_press.is_some();
-    let inner = crate::dir_row![
-        crate::icon::glyph(glyph_char, size::ICON_SMALL).color(themes::on_accent()),
-        text(txt)
-            .size(crate::text::size(Role::CONCARD_CTA))
-            .font(crate::text::font(Role::CONCARD_CTA))
-            .color(themes::on_accent()),
-    ]
-    .spacing(crate::tokens::space::GAP)
-    .align_y(Center);
-    crate::focus::press(
-        iced_button(container(inner).center_y(Fill))
-            .height(tok::COMPACT_ACCENT_H)
-            .padding([0.0, tok::COMPACT_ACCENT_PAD_X])
-            .style(move |_, status| {
-                let hot = matches!(status, Status::Hovered | Status::Pressed);
-                let bg = if !enabled {
-                    faded(c().accent, 0.45)
-                } else if hot {
-                    crate::colour::mix(c().accent, Color::WHITE, tok::COMPACT_ACCENT_HOVER_MIX)
-                } else {
-                    c().accent
-                };
-                iced_button::Style {
-                    background: Some(bg.into()),
-                    text_color: themes::on_accent(),
-                    border: Border::default().rounded(tok::COMPACT_ACCENT_RADIUS),
-                    ..iced_button::Style::default()
-                }
-            }),
-        tok::COMPACT_ACCENT_RADIUS,
-        on_press,
-    )
-    .into()
-}
-
-/// Compact elevated action button (38 px high, 20 px side pad, 9 px corners, 1 px rim).
-pub fn compact_elevated<'a, Message: Clone + 'a>(
-    txt: &'a str,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    use crate::tokens::button as tok;
-    use iced_button::Status;
-    let enabled = on_press.is_some();
-    crate::focus::press(
-        iced_button(container(label(txt)).center_y(Fill))
-            .height(tok::COMPACT_ELEVATED_H)
-            .padding([0.0, tok::COMPACT_ELEVATED_PAD_X])
-            .style(move |_, status| {
-                let hot = matches!(status, Status::Hovered | Status::Pressed);
-                let (bg, fg) = elevated_colours(hot, enabled);
-                iced_button::Style {
-                    background: Some(bg.into()),
-                    text_color: fg,
-                    border: Border::default()
-                        .rounded(radius::CONTROL)
-                        .width(1)
-                        .color(c().rim),
-                    ..iced_button::Style::default()
-                }
-            }),
-        radius::CONTROL,
         on_press,
     )
     .into()

@@ -170,17 +170,3 @@ pub fn choice_cards<'a, Message: Clone + 'a>(
         .map(|(i, o)| card(*o, i == chosen, tall, true, pick(i)));
     super::card::grid_spaced(options.len().clamp(1, 4), settings::CARD_GAP, cards)
 }
-
-/// `choice_cards` as a view switch (Capture's tool tabs): the same cards in one row of up to four,
-/// with no radio ring.
-pub fn choice_tabs<'a, Message: Clone + 'a>(
-    options: &[Choice<'a>],
-    chosen: usize,
-    pick: impl Fn(usize) -> Message,
-) -> Element<'a, Message> {
-    let cards = options
-        .iter()
-        .enumerate()
-        .map(|(i, o)| card(*o, i == chosen, true, false, pick(i)));
-    super::card::grid_spaced(options.len().clamp(1, 4), settings::CARD_GAP, cards)
-}

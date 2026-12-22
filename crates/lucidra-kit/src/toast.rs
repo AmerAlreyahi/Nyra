@@ -174,35 +174,9 @@ fn material<'a, Message: 'a>(
 /// an 11.5 px line, and its buttons at the end, padding 14 / 12.
 const BANNER_PAD: [f32; 2] = [12.0, 12.0];
 const BANNER_GAP: f32 = 12.0;
-const BANNER_H: f32 = 59.0;
-/// Without buttons (a status: "Updating…").
-const BANNER_LOW: f32 = 59.0;
 const LINES_GAP: f32 = 2.0;
 /// The round mark.
 pub const LEAD: f32 = 32.0;
-
-/// `banner`'s size for `title`, `line` and buttons `actions` px wide (0: none).
-pub fn banner_size(title: &str, line: &str, actions: f32) -> Size {
-    let text = width(title, super::text::size(Role::CTA), font(Role::CTA)).max(width(
-        line,
-        super::text::size(Role::ROW_DESC),
-        font(Role::ROW_DESC),
-    ));
-    let end = if actions > 0.0 {
-        len(BANNER_GAP) + actions
-    } else {
-        0.0
-    };
-    Size::new(
-        (len(BANNER_PAD[0]) + len(LEAD) + len(BANNER_GAP) + text + end + len(BANNER_PAD[1]) + 2.0)
-            .ceil(),
-        if actions > 0.0 {
-            len(BANNER_H)
-        } else {
-            len(BANNER_LOW)
-        },
-    )
-}
 
 pub fn banner<'a, Message: 'a>(
     lead: impl Into<Element<'a, Message>>,

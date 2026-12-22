@@ -231,7 +231,6 @@ struct Pyramid {
     full: wgpu::TextureView,
     mips: Vec<wgpu::TextureView>,
     chain: Vec<wgpu::BindGroup>,
-    bytes: u64,
 }
 
 impl Pyramid {
@@ -259,9 +258,6 @@ impl Pyramid {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let bytes = (0..levels)
-            .map(|i| u64::from((w0 >> i).max(1)) * u64::from((h0 >> i).max(1)) * 8)
-            .sum();
         let mips: Vec<_> = (0..levels)
             .map(|i| {
                 texture.create_view(&wgpu::TextureViewDescriptor {
@@ -281,7 +277,6 @@ impl Pyramid {
             full: texture.create_view(&wgpu::TextureViewDescriptor::default()),
             mips,
             chain,
-            bytes,
         }
     }
 

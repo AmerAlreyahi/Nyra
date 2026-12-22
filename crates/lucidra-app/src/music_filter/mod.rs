@@ -23,8 +23,6 @@ pub use state::{Msg, State, Suggest};
 pub use token::{Typed, parse_draft};
 pub use years::Span;
 
-/// The page's search box and the open checklist's own search (their widget ids).
-pub const INPUT_ID: &str = "music-filter-input";
 pub const PANEL_ID: &str = "music-filter-panel";
 
 /// What a chip filters on.

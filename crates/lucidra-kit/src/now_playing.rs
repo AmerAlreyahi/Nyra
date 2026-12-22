@@ -629,16 +629,6 @@ pub fn queue_moving<'a, M: Clone + 'a>(
     .into()
 }
 
-/// The narrow window's way to the queue (below 1100 px it is a slide-over): a round
-/// `list-music` button, `on` while the queue is open.
-pub fn queue_toggle<'a, M: Clone + 'a>(
-    open: bool,
-    words: Words,
-    on: impl Fn(Press) -> M,
-) -> Element<'a, M> {
-    ft::action(Action::new(Icon::ListMusic, words.queue, "Q", Some(on(Press::Queue))).on(open))
-}
-
 /// The two cards on the pane, `GUTTER` apart: the stage, then (wide enough) the queue, which
 /// is `QUEUE_W` wide at the end edge.
 pub fn cards<'a, M: 'a>(stage: Element<'a, M>, queue: Option<Element<'a, M>>) -> Element<'a, M> {

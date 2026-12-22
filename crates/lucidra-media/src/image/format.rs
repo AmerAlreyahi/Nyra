@@ -109,12 +109,6 @@ impl Format {
         cfg!(feature = "avif") || self != Format::Avif
     }
 
-    /// May carry transparency (the checker stage is chosen only for these, and only when a
-    /// pixel is not opaque).
-    pub fn may_have_alpha(self) -> bool {
-        !matches!(self, Format::Jpeg | Format::Raw)
-    }
-
     /// The format of `path` by its extension (case-insensitive), supported or not.
     pub fn of_path(path: &Path) -> Option<Format> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();

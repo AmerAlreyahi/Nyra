@@ -65,11 +65,6 @@ impl Update {
     pub fn moving(&self) -> bool {
         matches!(self, Update::Downloading { paused: false, .. })
     }
-
-    /// The card has a section for it (a download or a restart), as opposed to a plain line.
-    pub fn has_section(&self) -> bool {
-        matches!(self, Update::Downloading { .. } | Update::Ready { .. })
-    }
 }
 
 /// A button of the updates section or line.

@@ -112,9 +112,6 @@ pub mod tone {
     /// 2.5 % on light ones; no border.
     pub const RAISED_DARK: f32 = 0.03;
     pub const RAISED_LIGHT: f32 = 0.025;
-    /// A dialog's outer frame on a dark theme: a white 10 % edge (a dimmed dark app and a dark
-    /// card are only ~1.2:1 apart). Light themes: none (a white card on the dimmed app, 5:1).
-    pub const DIALOG_EDGE: f32 = 0.10;
 }
 
 /// The window's own tone, behind the floating cards: `track` on dark themes, `sidebar` on light

@@ -507,44 +507,6 @@ pub fn tool<'a, Message: Clone + 'a>(
     )
 }
 
-/// Style E full-width strip action button (`.btnw.acc` / `.btnw.q`): 36 px tall,
-/// 11 px corners, 14 px glyph + 12 px label in reading order (`dir_row!`).
-/// `Kind::Accent` = accent fill; `Kind::Quiet` = a borderless `hover` veil over the widget (only here: Quiet elsewhere is unchanged).
-pub fn strip_action<'a, Message: Clone + 'a>(
-    glyph: char,
-    label: impl text::IntoFragment<'a>,
-    width: f32,
-    kind: Kind,
-    focused: bool,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    use super::tokens::{Role, space};
-    let label_role = match kind {
-        Kind::Accent => Role::CTA,
-        _ => Role::CONTROL,
-    };
-    let content = crate::dir_row![
-        text(glyph)
-            .font(super::icon::FONT)
-            .size(super::scale::len(size::ICON_SMALL)),
-        text(label)
-            .size(super::text::size(Role::CONTROL))
-            .font(super::text::font(label_role))
-            .wrapping(text::Wrapping::None),
-    ]
-    .spacing(space::GAP)
-    .align_y(Center);
-    tooled_box(
-        content,
-        width,
-        (widget_e::STRIP_BTN_H, widget_e::STRIP_BTN_RADIUS),
-        kind,
-        kind == Kind::Quiet,
-        focused,
-        on_press,
-    )
-}
-
 /// `tool` with a label after its glyph, `width` wide (the Steps strip's Copy
 /// all, Snip's "Add step N" in Copy's place). No `on_press` = dimmed (.45).
 pub fn labelled<'a, Message: Clone + 'a>(

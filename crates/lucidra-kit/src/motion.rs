@@ -78,8 +78,6 @@ pub const CROSSFADE: Duration = Duration::from_millis(250);
 /// How long the old frame of a look change may take to arrive and still be shown (a later one
 /// is dropped: the change stays instant, never a late jump back to the old look).
 pub const CROSSFADE_LATE: Duration = Duration::from_millis(50);
-/// The bar's body swapped in place (viewer <-> selection bar).
-pub const MORPH: Duration = Duration::from_millis(200);
 /// A thumbnail arriving in the grid.
 pub const THUMB_IN: Duration = Duration::from_millis(160);
 /// Media chrome appearing and hiding after its idle time (+ `CHROME_SHIFT` px slide of the bars).
@@ -95,10 +93,6 @@ pub const DOCK: Duration = Duration::from_millis(340);
 /// The floating player picked up by a drag grows by this much (a spring, `DOCK`'s pace).
 pub const PICK_UP: f32 = 1.04;
 pub const DRAG_SCALE: f32 = 1.04;
-/// How near a dragged widget may come to the screen's left, right and top
-/// edges, and to its bottom (the taskbar strip), design 3.4.
-pub const DRAG_EDGE: f32 = 6.0;
-pub const DRAG_EDGE_BOTTOM: f32 = 54.0;
 /// A widget's scale when closed (menus: it grows to 1 as it opens).
 pub const OPEN_SCALE: f32 = 0.92;
 /// The logo spinner's one pulse (opacity, a sine ease).
