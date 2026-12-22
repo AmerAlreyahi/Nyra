@@ -1381,3 +1381,51 @@ fn ac_tag_12_settings_library_smart_categories() {
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     assert!(failed.is_empty(), "{failed:#?}");
 }
+
+/// Owner, 2026-12-22: Settings has no close button. A press on the dim round the dialog closes
+/// it, a press inside it does not, and Esc closes it (LTR and RTL).
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn owner_2026_12_22_settings_closes_on_the_dim_and_esc_without_a_close_button() {
+    use iced::Point;
+    use lucidra_kit::testing::shot;
+    for dir in [Direction::Ltr, Direction::Rtl] {
+        let mut s = state(ThemeId::Sapphire, dir);
+        let _ = s.update(Message::OpenSettings);
+        settle(&mut s);
+        let at = |s: &State, x: f32, y: f32| -> Vec<String> {
+            shot::click(lucidra_app::view::view(s), SIZE, Point::new(x, y))
+                .iter()
+                .map(|m| format!("{m:?}"))
+                .collect()
+        };
+        // the dim on both sides of the frame, and below it (the title bar's own buttons stay live)
+        for (x, y) in [
+            (40.0, 400.0),
+            (SIZE.width - 40.0, 400.0),
+            (640.0, SIZE.height - 8.0),
+        ] {
+            assert!(
+                at(&s, x, y).iter().any(|m| m == "CloseModal"),
+                "{dir:?}: a press on the dim at ({x}, {y}) closes Settings: {:?}",
+                at(&s, x, y)
+            );
+        }
+        // inside the dialog: the page and the list keep it open
+        for (x, y) in [(640.0, 420.0), (200.0, 600.0)] {
+            assert!(
+                !at(&s, x, y).iter().any(|m| m == "CloseModal"),
+                "{dir:?}: a press inside the dialog at ({x}, {y}) leaves it open"
+            );
+        }
+        let _ = s.update(Message::Escape);
+        assert_eq!(s.modal, Modal::None, "{dir:?}: Esc closes Settings");
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::EscapeCaptured);
+        assert_eq!(
+            s.modal,
+            Modal::None,
+            "{dir:?}: Esc in the empty search field closes it too"
+        );
+    }
+}

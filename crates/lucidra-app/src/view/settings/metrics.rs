@@ -9,8 +9,6 @@ pub(super) const FRAME: (f32, f32) = (1044.0, 780.0);
 pub(super) const FRAME_RADIUS: f32 = 24.0;
 pub(super) const FRAME_PAD: f32 = 12.0;
 pub(super) const GAP: f32 = 12.0;
-/// Half the close button (the frame is inset by it so the button's centre is on its corner).
-pub(super) const CLOSE_HALF: f32 = 16.0;
 pub(super) const MARGIN: f32 = 24.0;
 /// The cards: the page list's width, their corners and the list card's padding.
 pub(super) const NAV_W: f32 = 240.0;
