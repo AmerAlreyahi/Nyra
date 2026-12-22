@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The card <-> rail motion (owner 2026-12-22: "keep the same edges while shrinking"): every
-//! frame is a whole card at its width. Criteria `AC-SB-7..10` are in `docs/specs/sidebar-g2.md`.
+//! frame is a whole card at its width. Criteria `AC-SB-8..11` are in `docs/specs/sidebar-g2.md`.
 use std::time::Duration;
 
 use super::*;
@@ -110,10 +110,10 @@ fn stops(view: Element<'_, ()>) -> Vec<Rectangle> {
     s.0
 }
 
-/// AC-SB-7: at every point, both ways and both directions, the card is exactly the animated
+/// AC-SB-8: at every point, both ways and both directions, the card is exactly the animated
 /// width, every row is a whole pill inside it at its normal inset, and no word is cut.
 #[test]
-fn ac_sb_7_every_frame_is_a_whole_card_at_its_width() {
+fn ac_sb_8_every_frame_is_a_whole_card_at_its_width() {
     themes::set(&SAPPHIRE);
     for rtl in [false, true] {
         let _dir = crate::dir::scope(rtl);
@@ -185,10 +185,10 @@ fn icons(view: Element<'_, ()>, rtl: bool, card: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// AC-SB-8: the hand-over at both ends is invisible: the first and the last moving frame have
+/// AC-SB-9: the hand-over at both ends is invisible: the first and the last moving frame have
 /// every icon within 1 px of where the resting state has it.
 #[test]
-fn ac_sb_8_the_end_frames_are_the_resting_ones() {
+fn ac_sb_9_the_end_frames_are_the_resting_ones() {
     themes::set(&SAPPHIRE);
     for rtl in [false, true] {
         let _dir = crate::dir::scope(rtl);
@@ -218,9 +218,9 @@ fn ac_sb_8_the_end_frames_are_the_resting_ones() {
     }
 }
 
-/// AC-SB-9: no tooltip while the sidebar moves (it covered the page's title).
+/// AC-SB-10: no tooltip while the sidebar moves (it covered the page's title).
 #[test]
-fn ac_sb_9_no_tooltip_while_it_moves() {
+fn ac_sb_10_no_tooltip_while_it_moves() {
     themes::set(&SAPPHIRE);
     let over_toggle = iced::Point::new(30.0, TOP + ROW_H / 2.0);
     let hover = [iced::Event::Mouse(iced::mouse::Event::CursorMoved {
@@ -245,9 +245,9 @@ fn ac_sb_9_no_tooltip_while_it_moves() {
     }
 }
 
-/// AC-SB-10: pressed again mid-way it turns back from the width it has.
+/// AC-SB-11: pressed again mid-way it turns back from the width it has.
 #[test]
-fn ac_sb_10_a_second_press_reverses_from_where_it_is() {
+fn ac_sb_11_a_second_press_reverses_from_where_it_is() {
     let (mut e, t0) = toggled(true);
     let now = when(true, e, t0, 0.5);
     let before = shot::right_edge(frame(true, e, now), SIZE);
@@ -258,9 +258,9 @@ fn ac_sb_10_a_second_press_reverses_from_where_it_is() {
     assert!(later > after + 10.0, "{after} {later}");
 }
 
-/// AC-SB-7: what the frames look like a quarter, half and three quarters of the way.
+/// AC-SB-8: what the frames look like a quarter, half and three quarters of the way.
 #[test]
-fn ac_sb_7_the_goldens_of_the_motion() {
+fn ac_sb_8_the_goldens_of_the_motion() {
     let mut failed = Vec::new();
     for (theme, name) in [(&SAPPHIRE, "sapphire"), (&themes::DAYLIGHT, "daylight")] {
         themes::set(theme);

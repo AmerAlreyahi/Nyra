@@ -82,10 +82,10 @@ fn ac_sb_1_the_collapse_row_and_the_titles_have_arabic_strings() {
     assert!(t.iter().any(|x| x == "وسائطك"), "{t:?}");
 }
 
-/// AC-SB-8 (the app): the row's word does not change under the fade: "Collapse" while it moves
+/// AC-SB-9 (the app): the row's word does not change under the fade: "Collapse" while it moves
 /// either way, "Expand" (the rail's tooltip) only once the rail is at rest.
 #[test]
-fn ac_sb_8_the_toggle_keeps_its_word_while_it_moves() {
+fn ac_sb_9_the_toggle_keeps_its_word_while_it_moves() {
     common::gpu();
     let mut s = State::new(Settings::default());
     let _ = s.update(Message::ToggleSidebar);
@@ -94,12 +94,12 @@ fn ac_sb_8_the_toggle_keeps_its_word_while_it_moves() {
     assert!(!t.iter().any(|x| x == "Expand"), "{t:?}");
 }
 
-/// AC-SB-7, the cost: one whole-window frame while the sidebar moves (a new width each frame, so
+/// AC-SB-8, the cost: one whole-window frame while the sidebar moves (a new width each frame, so
 /// nothing is remembered from the last), release:
 /// `cargo test --release -p lucidra-app --test sidebar_g2 -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement: run with --release --ignored --nocapture"]
-fn ac_sb_7_the_cost_of_a_moving_frame() {
+fn ac_sb_8_the_cost_of_a_moving_frame() {
     common::gpu();
     let size = Size::new(1280.0, 800.0);
     let mut s = State::new(Settings::default());
