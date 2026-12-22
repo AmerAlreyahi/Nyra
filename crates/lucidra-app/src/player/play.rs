@@ -60,7 +60,7 @@ impl Player {
         self.starting = true;
         self.generation += 1;
         let (to, from) = mpsc::unbounded();
-        *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.generation, from));
+        EVENTS.install(self.generation, from);
         let options = options(p);
         Task::perform(
             crate::jobs::blocking("lucidra-player-job", move || {

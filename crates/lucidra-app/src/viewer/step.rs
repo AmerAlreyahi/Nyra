@@ -347,14 +347,7 @@ impl Viewer {
 
     pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
         self.fullscreen = on;
-        let mode = match on {
-            true => window::Mode::Fullscreen,
-            false => window::Mode::Windowed,
-        };
-        match self.window {
-            Some(id) => window::set_mode(id, mode),
-            None => window::oldest().and_then(move |id| window::set_mode(id, mode)),
-        }
+        crate::fullscreen::set(self.window, on)
     }
 
     pub(super) fn moved(&mut self, at: Point) {

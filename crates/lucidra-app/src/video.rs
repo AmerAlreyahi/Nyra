@@ -7,11 +7,11 @@
 //! thread, every engine call queues and returns, and frames reach the screen through the video
 //! surface (`view::surface`), which uploads the newest one when iced draws.
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iced::futures::Stream;
 use iced::futures::channel::mpsc;
-use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, window};
 use lucidra_core::settings::Settings;
@@ -425,7 +425,7 @@ impl Default for Video {
 }
 
 /// The engine's events for the subscription to pick up: (generation, receiver).
-static EVENTS: Mutex<Option<(u64, mpsc::UnboundedReceiver<VideoEvent>)>> = Mutex::new(None);
+static EVENTS: crate::jobs::Slot<VideoEvent> = crate::jobs::Slot::new();
 
 /// The engine's options from the settings.
 pub fn options(s: &Settings) -> VideoOptions {

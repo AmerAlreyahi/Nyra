@@ -4,11 +4,11 @@
 //! workers (dialogs, folder walks, tags, cover art: never on the UI thread) and the bridge from
 //! the engine's thread to iced (one channel, one subscription, no timer).
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
+use iced::futures::Stream;
 use iced::futures::channel::mpsc;
-use iced::futures::{Stream, StreamExt};
 use iced::widget::image;
 use iced::{Color, Subscription, Task};
 use lucidra_core::settings;
@@ -409,7 +409,7 @@ impl Default for Player {
 }
 
 /// The engine's event channel for the subscription to pick up: (generation, receiver).
-static EVENTS: Mutex<Option<(u64, mpsc::UnboundedReceiver<Event>)>> = Mutex::new(None);
+static EVENTS: crate::jobs::Slot<Event> = crate::jobs::Slot::new();
 
 /// The engine's options from Settings › Player.
 pub fn options(p: &settings::Player) -> AudioOptions {

@@ -121,13 +121,5 @@ pub(super) fn pick_subtitle() -> Task<Msg> {
 }
 
 pub(super) fn events(generation: &u64) -> impl Stream<Item = VideoEvent> + use<> {
-    let mut slot = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
-    let rx = match slot.take() {
-        Some((g, rx)) if g == *generation => Some(rx),
-        other => {
-            *slot = other;
-            None
-        }
-    };
-    iced::futures::stream::iter(rx).flatten()
+    EVENTS.stream(*generation)
 }

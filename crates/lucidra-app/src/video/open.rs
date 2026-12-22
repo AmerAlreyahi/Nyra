@@ -90,7 +90,7 @@ impl Video {
         self.generation += 1;
         let generation = self.generation;
         let (to, from) = mpsc::unbounded();
-        *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, from));
+        EVENTS.install(generation, from);
         let options = options(settings);
         Task::perform(
             crate::jobs::blocking("lucidra-video-job", move || {
@@ -234,14 +234,7 @@ impl Video {
 
     pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
         self.fullscreen = on;
-        let mode = match on {
-            true => window::Mode::Fullscreen,
-            false => window::Mode::Windowed,
-        };
-        match self.window {
-            Some(id) => window::set_mode(id, mode),
-            None => window::oldest().and_then(move |id| window::set_mode(id, mode)),
-        }
+        crate::fullscreen::set(self.window, on)
     }
 
     pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
