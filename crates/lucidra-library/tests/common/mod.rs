@@ -98,6 +98,18 @@ impl Rig {
 
     /// [`Rig::scan`], with `edit` changing what the scan saw before the sweep trusts it.
     pub fn scan_with(&mut self, id: i64, dir: &Path, edit: impl FnOnce(&mut ScanEnd)) -> Scanned {
+        self.scan_ordered(id, dir, |_| {}, edit)
+    }
+
+    /// [`Rig::scan_with`], with `order` rearranging the rows the scan produced before the writer
+    /// sees them (the real scan's order depends on its threads: a scenario must not).
+    pub fn scan_ordered(
+        &mut self,
+        id: i64,
+        dir: &Path,
+        order: impl FnOnce(&mut Vec<Row>),
+        edit: impl FnOnce(&mut ScanEnd),
+    ) -> Scanned {
         let (cancel, gate, hold, tally, counts) = (
             AtomicBool::new(false),
             Gate::default(),
@@ -128,7 +140,8 @@ impl Rig {
             },
             &|| {},
         );
-        let rows = rows.into_inner().unwrap();
+        let mut rows = rows.into_inner().unwrap();
+        order(&mut rows);
         let rejoined = rows
             .iter()
             .filter(|r| matches!(r, Row::Rejoin { .. }))

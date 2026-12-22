@@ -133,10 +133,11 @@ fn prior(cx: &Cx, root: i64, rel: &[u8], key: Option<&[u8]>) -> rusqlite::Result
         let gone = c
             // (not an item in Nyra's Trash: a new photo saved under its name is another photo; the
             // item comes back by its file key or its bytes, as an Undo or a restore does)
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT asset_id FROM gone_paths WHERE root_id = ?1 AND rel_path = ?2 \
-                 AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.asset_id = gone_paths.asset_id)",
-            )?
+                 AND asset_id NOT IN ({})",
+                missing::KEPT_BY_TRASH
+            ))?
             .query_row(params![root, rel], |r| r.get(0))
             .optional()?;
         if let Some(item) = gone {
@@ -191,6 +192,27 @@ fn key_changed(cx: &Cx, root: i64, rel: &[u8], key: Option<&[u8]>) -> rusqlite::
     Ok(matches!(old, Some(Some(o)) if o != key))
 }
 
+/// Whether the file this path's row knew (its OS key) is another live path of the item now, and
+/// the file here is another one (its key differs): the old file was moved, whatever order the scan
+/// reached the two paths in, so this is another photo, not an edited copy (AC-ID-4).
+fn moved_elsewhere(
+    cx: &Cx,
+    item: &str,
+    root: i64,
+    rel: &[u8],
+    key: Option<&[u8]>,
+) -> rusqlite::Result<bool> {
+    let Some(key) = key else { return Ok(false) };
+    cx.conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM asset_paths me, asset_paths o \
+             WHERE me.root_id = ?1 AND me.rel_path = ?2 AND me.file_key != ?3 \
+             AND o.asset_id = ?4 AND o.file_key = me.file_key \
+             AND NOT (o.root_id = me.root_id AND o.rel_path = me.rel_path))",
+        )?
+        .query_row(params![root, rel, key, item], |r| r.get(0))
+}
+
 /// A new or changed path was scanned: gives it its item, and makes the item's facts as the file's.
 /// `settled`: the scan has seen every path (the sweep is running). Until then a changed file whose
 /// OS key changed too and whose item has no other path is left alone (`false` is returned and
@@ -215,7 +237,7 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>, settled: bool) -> rusqlite::Result<b
                 p.item.clone()
             } else if p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)? {
                 forked_from = Some(p.item.clone());
-                if settled {
+                if settled || moved_elsewhere(cx, &p.item, f.root, &rel, f.key)? {
                     // the old file is elsewhere now: this is another photo, with none of its data
                     insert_new(cx, &content, f.facts)?
                 } else {

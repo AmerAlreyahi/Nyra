@@ -162,11 +162,16 @@ pub(crate) fn purge(conn: &Connection, device: &str, now: i64) -> rusqlite::Resu
     purge_before(conn, device, now.saturating_sub(GRACE_MS))
 }
 
+/// The items Nyra's Trash keeps (a subquery of their ids): neither purged nor forgotten, and their
+/// gone paths stay, so a restore finds the item. The one copy (a source guard fails a second).
+pub(crate) const KEPT_BY_TRASH: &str = "SELECT asset_id FROM trash WHERE asset_id IS NOT NULL";
+
 fn purge_before(conn: &Connection, device: &str, before: i64) -> rusqlite::Result<usize> {
     let old: Vec<String> = conn
-        .prepare_cached(
-            "SELECT id FROM assets WHERE missing_since IS NOT NULL AND missing_since <= ?1 AND id NOT IN (SELECT asset_id FROM trash WHERE asset_id IS NOT NULL)",
-        )?
+        .prepare_cached(&format!(
+            "SELECT id FROM assets WHERE missing_since IS NOT NULL AND missing_since <= ?1 \
+                 AND id NOT IN ({KEPT_BY_TRASH})"
+        ))?
         .query_map(params![before], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in &old {
@@ -175,10 +180,9 @@ fn purge_before(conn: &Connection, device: &str, before: i64) -> rusqlite::Resul
             .execute(params![id])?;
     }
     // (the old paths of an item Nyra's Trash still keeps stay: restoring finds its item by them)
-    conn.prepare_cached(
-        "DELETE FROM gone_paths WHERE gone_at <= ?1 \
-         AND asset_id NOT IN (SELECT asset_id FROM trash WHERE asset_id IS NOT NULL)",
-    )?
+    conn.prepare_cached(&format!(
+        "DELETE FROM gone_paths WHERE gone_at <= ?1 AND asset_id NOT IN ({KEPT_BY_TRASH})"
+    ))?
     .execute(params![before])?;
     Ok(old.len())
 }

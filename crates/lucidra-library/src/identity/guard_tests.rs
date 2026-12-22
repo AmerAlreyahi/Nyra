@@ -126,3 +126,15 @@ fn ac_id_guard_every_table_that_references_an_item_cascades_and_is_forked_or_not
     }
     assert!(seen >= 2, "the guard saw the tables ({seen})");
 }
+
+#[test]
+fn ac_id_guard_one_place_says_which_items_nyras_trash_keeps() {
+    let all = sources();
+    only(files_with(&all, "select asset_id from trash"), "missing.rs");
+    let n = all
+        .iter()
+        .filter(|(p, _)| p.ends_with(Path::new("identity").join("missing.rs")))
+        .map(|(_, t)| t.matches("select asset_id from trash").count())
+        .sum::<usize>();
+    assert_eq!(n, 1, "one definition (KEPT_BY_TRASH), used by every caller");
+}

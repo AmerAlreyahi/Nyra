@@ -90,7 +90,12 @@ impl State {
                 self.open_release(&version);
                 Task::none()
             }
-            Act::WhatsNew => return self.whats_new(),
+            // (the in-app card; its "Full changelog" link is the one way to the release page)
+            Act::WhatsNew => {
+                self.card = None;
+                self.modal = Modal::None;
+                return self.open_news(None);
+            }
         };
         self.follow_updates();
         task

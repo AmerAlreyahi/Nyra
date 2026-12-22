@@ -479,6 +479,72 @@ fn ac_id_4_moved_favourite_and_another_photo_put_at_its_old_path_in_one_scan() {
     assert_eq!(std::fs::read(dir.join("sub").join("a.jpg")).unwrap(), old);
 }
 
+/// `n` favourites `p0.jpg`.. each moved into `sub/` while another photo is put at its old name;
+/// the scan's rows are then handed to the writer in the order `order` makes.
+fn moved_and_replaced(name: &str, n: u8, order: impl FnOnce(&mut Vec<lucidra_library::db::Row>)) {
+    let mut rig = Rig::new(name);
+    let (id, dir) = rig.root("lib");
+    let mut items = Vec::new();
+    for i in 0..n {
+        write(
+            &dir.join(format!("p{i}.jpg")),
+            &jpeg(8 + u32::from(i), 6, u32::from(i)),
+            10,
+        );
+    }
+    rig.scan(id, &dir);
+    for i in 0..n {
+        let item = rig.item(id, &format!("p{i}.jpg")).unwrap();
+        rig.favorite(&item, true);
+        items.push(item);
+    }
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    for i in 0..n {
+        let from = dir.join(format!("p{i}.jpg"));
+        std::fs::rename(&from, dir.join("sub").join(format!("p{i}.jpg"))).unwrap();
+        write(&from, &jpeg(30 + u32::from(i), 20, 100 + u32::from(i)), 40);
+    }
+    rig.scan_ordered(id, &dir, order, |_| {});
+    for (i, item) in items.iter().enumerate() {
+        assert_eq!(
+            rig.item(id, &format!("sub/p{i}.jpg")),
+            Some(item.clone()),
+            "the moved file keeps its item"
+        );
+        let new = rig.item(id, &format!("p{i}.jpg")).unwrap();
+        assert_ne!(&new, item, "the other photo is a new item");
+        assert!(rig.is_favorite(item));
+        assert!(
+            !rig.is_favorite(&new),
+            "no favourite copied onto another photo"
+        );
+    }
+    assert_eq!(rig.missing(), 0);
+    assert_eq!(rig.items(), 2 * i64::from(n));
+}
+
+#[test]
+fn ac_id_4_moved_and_replaced_gives_the_same_outcome_in_either_order() {
+    moved_and_replaced("order-fwd", 1, |_| {});
+    moved_and_replaced("order-rev", 1, |r| r.reverse());
+}
+
+#[test]
+fn ac_id_4_moved_and_replaced_gives_the_same_outcome_in_any_shuffled_order() {
+    // (a small xorshift: the same shuffles every run, a failure names its seed)
+    for seed in 1..=40u64 {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        moved_and_replaced(&format!("order-shuffle-{seed}"), 4, |rows| {
+            for i in (1..rows.len()).rev() {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                rows.swap(i, (x % (i as u64 + 1)) as usize);
+            }
+        });
+    }
+}
+
 // ---- AC-ID-8: purge after 30 days, never before ----
 
 fn gone_one(name: &str) -> (Rig, i64, std::path::PathBuf, String) {

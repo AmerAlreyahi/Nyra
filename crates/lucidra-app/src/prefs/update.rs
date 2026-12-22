@@ -102,13 +102,6 @@ impl State {
         )
     }
 
-    /// "What's new": the release page of this version (opens the browser: a click, never
-    /// automatic). ponytail: ONBOARD's What's new card replaces it once that exists.
-    pub(crate) fn whats_new(&self) -> Task<Message> {
-        self.open_release(env!("CARGO_PKG_VERSION"));
-        Task::none()
-    }
-
     /// The release page of `version`, in the browser (a click's own call, on a thread).
     pub(crate) fn open_release(&self, version: &str) {
         let url = format!("{}/releases/tag/v{version}", env!("CARGO_PKG_REPOSITORY"));

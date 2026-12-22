@@ -156,3 +156,19 @@ fn ac_tag_wire_sidecar_pass_is_an_activity_stage() {
     assert!(s.activity.notices.toast.is_some());
     let _ = Instant::now();
 }
+
+/// AC-ONBOARD-10 (wire): "What's new" in Settings and in the Activity card opens the in-app card,
+/// not the browser.
+#[test]
+fn ac_onboard_10_whats_new_buttons_open_the_in_app_card() {
+    for msg in [
+        Message::Prefs(Prefs::Update(crate::activity::upd::Act::WhatsNew)),
+        Message::Activity(crate::activity::Msg::Update(
+            crate::activity::upd::Act::WhatsNew,
+        )),
+    ] {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(msg);
+        assert_eq!(s.modal, Modal::WhatsNew);
+    }
+}
