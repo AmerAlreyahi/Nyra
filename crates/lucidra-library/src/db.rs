@@ -193,6 +193,9 @@ pub const MIGRATIONS: &[&str] = &[
         UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
             WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id = OLD.asset_id; END;
     "#,
+    // 11: the rejected tags alone. "Not rejected" is asked by every rule category; without it each
+    // question read the whole tags table (300k rows: 50 ms of the Categories page's numbers).
+    "CREATE INDEX tags_rejected ON tags(tag, asset_id) WHERE rejected = 1;",
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,

@@ -172,7 +172,7 @@ strings! {
     tour_3_d_nopeople, tour_4_t, tour_4_d, tour_5_t, tour_5_d, tour_6_t, tour_6_d, wn_updated,
     wn_title, wn_sub, wn_version, wn_1_t, wn_1_d, wn_2_t, wn_2_d, wn_3_t, wn_3_d, wn_4_t, wn_4_d,
     wn_5_t, wn_5_d, wn_changelog, wn_continue,
-    cat_page_sub, cat_empty, cat_show_all,
+    cat_page_sub, cat_empty, cat_show_all, cats_title, cats_sub, cats_empty, cats_empty_link, cats_g_picture, cats_g_res, cats_g_shape, cats_g_wall, cats_g_camera,
     smart_title, smart_new, smart_xmp, smart_xmp_d, kw_smart_xmp,
     xmp_confirm_t, xmp_confirm_a, xmp_confirm_d, xmp_failed, act_stage_sidecars,
     // selection, the delete card and the Undo toast (docs/specs/selection.md)

@@ -115,11 +115,15 @@ fn row(state: &State, s: &'static Strings) -> Row {
 /// The section in its raised box, on its own (the goldens draw it so: the dialog scrolls, the render
 /// does not).
 pub fn smart_section<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    parted(vec![smart(state, s)])
+    parted(vec![smart(state, None, s)])
 }
 
 /// The section: heading with its "New" tag, then the rows.
-pub(super) fn smart<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+pub(super) fn smart<'a>(
+    state: &'a State,
+    mark: Option<(Spot, f32)>,
+    s: &'static Strings,
+) -> Element<'a, Message> {
     let sm = &state.library.smart;
     let st = &state.settings.smart;
     let r = row(state, s);
@@ -155,7 +159,7 @@ pub(super) fn smart<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Me
     if let Some(share) = r.bar {
         status = status.push(progress::bar(share.unwrap_or(0.3)));
     }
-    let status = markable(status, 0.0);
+    let status = markable(status, marked_by(mark, Spot::Smart));
     // (the first download's confirm is the shared confirm card over Settings: `people_confirm`)
     let on = st.categories;
     let switch = setting_row(

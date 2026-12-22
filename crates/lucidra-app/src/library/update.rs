@@ -26,11 +26,20 @@ impl Library {
                 self.people_loaded(generation, list);
                 Task::none()
             }
+            Msg::In(Inbox::Categories(read)) => {
+                self.categories_loaded(read);
+                Task::none()
+            }
             Msg::In(Inbox::Person(generation, _, page)) => {
                 self.person_loaded(generation, page);
                 Task::none()
             }
             Msg::In(Inbox::Tag(e)) => {
+                // (a run that ended wrote tags the catalog is not loaded again for)
+                use lucidra_library::tagging::driver::Event as E;
+                if matches!(e, E::Finished { .. } | E::Stopped { .. }) {
+                    self.load_categories();
+                }
                 self.smart.on_tag(e);
                 Task::none()
             }
@@ -295,6 +304,7 @@ impl Library {
             Event::Catalog(c) => {
                 let first = self.catalog.is_none();
                 self.set_catalog(c);
+                self.load_categories();
                 if first {
                     self.look_for_folders();
                 }

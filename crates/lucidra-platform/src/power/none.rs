@@ -11,3 +11,7 @@ pub fn register(_: Report) -> Option<Registration> {
 pub fn now() -> Option<bool> {
     None
 }
+
+pub fn has_battery() -> Option<bool> {
+    None
+}

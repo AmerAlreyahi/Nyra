@@ -162,8 +162,8 @@ pub fn person<'a>(
     let caption = button(
         container(
             column![
-                text::line(Role::ROW_TITLE, &name, colour),
-                text::line(Role::META, &count, c().text_sub),
+                text::line_centred(Role::ROW_TITLE, &name, colour),
+                text::line_centred(Role::META, &count, c().text_sub),
             ]
             .spacing(2)
             .align_x(Center),

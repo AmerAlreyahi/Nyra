@@ -428,7 +428,7 @@ fn process_photo(
     let mut wrote = false;
     let active_en: Vec<&str> = active.iter().map(|c| c.en).collect();
     if let Some((existing_bytes, disk_hash, _edited, _first_sight)) = disk0_state {
-        let known_leaves: Vec<&str> = categories::ALL.iter().map(|c| c.en).collect();
+        let known_leaves = keyword_leaves();
         let Ok(new_bytes) =
             write::rewrite_existing(&existing_bytes, &photo.asset_id, &active_en, &known_leaves)
         else {
@@ -484,6 +484,15 @@ fn process_photo(
         }
     }
     wrote
+}
+
+/// The names a rewrite may take out of a sidecar's keywords: the categories Nyra can have written.
+fn keyword_leaves() -> Vec<&'static str> {
+    categories::ALL
+        .iter()
+        .filter(|c| c.source != categories::Source::Query)
+        .map(|c| c.en)
+        .collect()
 }
 
 fn active_categories(photo: &PhotoRow, asset_tags: Option<&AssetTags>) -> Vec<&'static Category> {
@@ -574,5 +583,18 @@ fn record_failure(
     entry.0 += 1;
     if entry.1.len() < 20 {
         entry.1.push(format!("{}: {err}", path.display()));
+    }
+}
+
+#[cfg(test)]
+mod keyword_tests {
+    /// A rewrite takes Nyra's own keywords out of a sidecar: a user's "Square" or "4K" is not one.
+    #[test]
+    fn ac_cat_3_shape_categories_are_never_sidecar_keywords() {
+        let leaves = super::keyword_leaves();
+        for name in ["4K", "8K", "Square", "Vertical", "Desktop wallpapers"] {
+            assert!(!leaves.contains(&name), "{name}");
+        }
+        assert!(leaves.contains(&"Ultrawide") && leaves.contains(&"Cat"));
     }
 }

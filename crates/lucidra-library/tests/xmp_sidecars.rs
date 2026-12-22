@@ -102,7 +102,7 @@ fn ac_tag_14_a_never_writes_media_and_handles_arabic_and_non_utf8_names() {
 
     // 1. Arabic filename with ultrawide ratio (rule-tagged "Ultrawide")
     let ar_photo = pics.join("بانوراما_وادي_رم.png");
-    let ar_bytes = png(344, 100);
+    let ar_bytes = png(300, 100);
     std::fs::write(&ar_photo, &ar_bytes).unwrap();
     let ar_mtime = std::fs::metadata(&ar_photo).unwrap().modified().unwrap();
 
@@ -170,8 +170,8 @@ fn ac_tag_14_d_read_only_folder_skipped_and_counted_one_notice_per_root() {
     std::fs::create_dir_all(&locked_dir).unwrap();
 
     // Two tagged photos inside locked_dir
-    std::fs::write(locked_dir.join("a.png"), png(344, 100)).unwrap();
-    std::fs::write(locked_dir.join("b.png"), png(344, 100)).unwrap();
+    std::fs::write(locked_dir.join("a.png"), png(300, 100)).unwrap();
+    std::fs::write(locked_dir.join("b.png"), png(300, 100)).unwrap();
 
     let mut h = Harness::start(&data, false);
     h.lib.send(Cmd::AddRoot(pics.clone()));
@@ -213,8 +213,8 @@ fn ac_tag_14_d_unreadable_folder_is_skipped_not_treated_as_empty() {
     let hidden = pics.join("hidden");
     let data = base.join("data");
     std::fs::create_dir_all(&hidden).unwrap();
-    std::fs::write(hidden.join("a.png"), png(344, 100)).unwrap();
-    std::fs::write(hidden.join("b.png"), png(344, 100)).unwrap();
+    std::fs::write(hidden.join("a.png"), png(300, 100)).unwrap();
+    std::fs::write(hidden.join("b.png"), png(300, 100)).unwrap();
 
     let mut h = Harness::start(&data, false);
     h.lib.send(Cmd::AddRoot(pics.clone()));
@@ -248,7 +248,7 @@ fn ac_tag_14_e_moved_photo_gets_new_sidecar_and_old_is_never_deleted() {
     std::fs::create_dir_all(&sub_b).unwrap();
 
     let photo_a = sub_a.join("shot.png");
-    std::fs::write(&photo_a, png(344, 100)).unwrap();
+    std::fs::write(&photo_a, png(300, 100)).unwrap();
 
     let mut h = Harness::start(&data, true);
     h.lib.send(Cmd::AddRoot(pics.clone()));
@@ -281,7 +281,7 @@ fn ac_tag_15_a_edited_elsewhere_imports_keywords_rejects_removed_and_updates_sea
     std::fs::create_dir_all(&pics).unwrap();
 
     let photo = pics.join("shot.png");
-    std::fs::write(&photo, png(344, 100)).unwrap();
+    std::fs::write(&photo, png(300, 100)).unwrap();
 
     let mut h = Harness::start(&data, true);
     h.lib.send(Cmd::AddRoot(pics.clone()));
@@ -416,7 +416,7 @@ fn ac_tag_16_asset_id_rejoins_edited_and_moved_photo() {
     // Photo on drive 1: ultrawide so it gets a sidecar
     let p1 = drive1.join("editme.jpg");
     let orig_jpg = jpeg_with_exif(
-        &solid_jpeg(344, 100, [10, 20, 30]),
+        &solid_jpeg(300, 100, [10, 20, 30]),
         &[ExifEntry::Ascii(0x0110, "CameraX")],
         &[],
         &[],
@@ -442,7 +442,7 @@ fn ac_tag_16_asset_id_rejoins_edited_and_moved_photo() {
 
     // Edit photo pixels in another app (changes quick_id) and move both photo & sidecar to drive 2
     // (drive1 goes offline / unmounted, leaving item1_id missing in catalog)
-    let edited_jpg = solid_jpeg(344, 100, [200, 100, 50]);
+    let edited_jpg = solid_jpeg(300, 100, [200, 100, 50]);
     let p2 = drive2.join("editme_v2.jpg");
     std::fs::write(&p2, &edited_jpg).unwrap();
     std::fs::rename(&xmp1, xmp::sidecar_path(&p2)).unwrap();
@@ -475,7 +475,7 @@ fn ac_tag_16_asset_id_rejoins_edited_and_moved_photo() {
     let drive3 = base.join("drive3");
     std::fs::create_dir_all(&drive3).unwrap();
     let p3 = drive3.join("editme_v3.jpg");
-    std::fs::write(&p3, solid_jpeg(344, 100, [11, 22, 33])).unwrap();
+    std::fs::write(&p3, solid_jpeg(300, 100, [11, 22, 33])).unwrap();
     std::fs::copy(xmp::sidecar_path(&p2), xmp::sidecar_path(&p3)).unwrap();
     std::fs::remove_dir_all(&drive2).unwrap();
     drop(h2);
@@ -511,7 +511,7 @@ fn ac_tag_14_d_shared_gate_pauses_and_resumes_sidecar_pass() {
     let pics = base.join("pics");
     let data = base.join("data");
     std::fs::create_dir_all(&pics).unwrap();
-    let img = png(344, 100);
+    let img = png(300, 100);
     for i in 0..8 {
         std::fs::write(pics.join(format!("p_{i}.png")), &img).unwrap();
     }
@@ -569,7 +569,7 @@ fn ac_tag_17_10k_pass_and_walk_overhead() {
     let pics = base.join("pics");
     let data = base.join("data");
     std::fs::create_dir_all(&pics).unwrap();
-    let img = png(344, 100);
+    let img = png(300, 100);
     for folder in 0..50 {
         let sub = pics.join(format!("f_{folder:02}"));
         std::fs::create_dir_all(&sub).unwrap();

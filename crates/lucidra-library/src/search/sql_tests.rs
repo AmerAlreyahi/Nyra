@@ -105,7 +105,7 @@ fn ac_sr_3_in_is_a_root_or_a_byte_range_inside_one() {
 #[test]
 fn ac_sr_3_res_equal_is_a_class_up_to_the_next() {
     let s = sql("res:1080p");
-    assert_eq!(s.params, vec![Value::Real(1920.0), Value::Real(3840.0)]);
+    assert_eq!(s.params, vec![Value::Real(1920.0), Value::Real(2560.0)]);
     let s = sql("res:8k");
     assert_eq!(s.params, vec![Value::Real(7680.0)]);
 }

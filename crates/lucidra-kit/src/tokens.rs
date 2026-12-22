@@ -419,8 +419,6 @@ pub mod viewer {
     /// corners and its glyph, the gaps (tile → headline, headline → body, body → buttons,
     /// between buttons), the primary button's height, side padding and corners.
     pub const EMPTY_MAX_W: f32 = 440.0;
-    pub const EMPTY_TILE: f32 = 72.0;
-    pub const EMPTY_TILE_RADIUS: f32 = 20.0;
     pub const EMPTY_GLYPH: f32 = 32.0;
     pub const EMPTY_GAPS: [f32; 4] = [20.0, 8.0, 20.0, 8.0];
     pub const EMPTY_BUTTON_H: f32 = 36.0;

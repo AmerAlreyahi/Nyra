@@ -82,14 +82,19 @@ impl State {
     /// A search hit: its page, the row marked for a moment, scrolled to it; the query stays
     /// (AC-UXF-7: only the clear button, Esc or closing the dialog wipe it).
     pub(super) fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
-        self.modal = Modal::Settings(e.page);
-        self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
+        self.open_spot(e.page, e.spot)
+    }
+
+    /// Settings at `spot` of `page`, the row marked.
+    pub(super) fn open_spot(&mut self, page: SettingsPage, spot: Spot) -> Task<Message> {
+        self.modal = Modal::Settings(page);
+        self.mark = (spot != Spot::Page).then(|| (spot, Instant::now()));
         self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(
             SETTINGS_PAGE_ID,
             iced::widget::operation::RelativeOffset {
                 x: 0.0,
-                y: e.spot.at(),
+                y: spot.at(),
             },
         )
     }

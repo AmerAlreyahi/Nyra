@@ -188,15 +188,16 @@ fn ac_tag_1_c_aspect_and_4k_video_categories() {
     };
     assert_eq!(ids(Kind::Image, 3000, 1000), vec!["ultrawide"]);
     assert_eq!(ids(Kind::Image, 1000, 4000), vec!["panorama"]);
-    assert_eq!(ids(Kind::Image, 4000, 1000), vec!["ultrawide", "panorama"]);
-    assert_eq!(ids(Kind::Video, 3840, 2160), vec!["video_4k"]);
+    assert_eq!(ids(Kind::Image, 4000, 1000), vec!["panorama"]);
+    assert_eq!(ids(Kind::Video, 3840, 2160), vec!["res_4k"]);
+    assert_eq!(ids(Kind::Video, 7680, 4320), vec!["res_8k"]);
     assert!(ids(Kind::Image, 4032, 3024).is_empty(), "photos are not 4K");
-    assert_eq!(ids(Kind::Video, 4400, 2000), vec!["ultrawide", "video_4k"]);
+    assert_eq!(ids(Kind::Video, 4400, 2000), vec!["ultrawide", "res_4k"]);
 }
 
 #[test]
 fn ac_tag_2_registry_lookup_and_counts() {
-    assert_eq!(ALL.len(), 84);
+    assert_eq!(ALL.len(), 92);
     assert_eq!(resolve("cat").map(|c| c.id), Some("cat"));
     assert_eq!(resolve("Cat").map(|c| c.id), Some("cat"));
     assert_eq!(resolve("قطة").map(|c| c.id), Some("cat"));
@@ -204,6 +205,6 @@ fn ac_tag_2_registry_lookup_and_counts() {
     assert_eq!(resolve("screenshot").map(|c| c.id), Some("screenshot"));
     assert_eq!(resolve("Selfie").map(|c| c.id), Some("selfie"));
     assert_eq!(resolve("Ultrawide").map(|c| c.id), Some("ultrawide"));
-    assert_eq!(resolve("4K video").map(|c| c.id), Some("video_4k"));
+    assert_eq!(resolve("4K").map(|c| c.id), Some("res_4k"));
     assert_eq!(resolve("wall"), None);
 }

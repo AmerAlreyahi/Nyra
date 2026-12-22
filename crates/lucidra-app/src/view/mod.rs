@@ -15,6 +15,7 @@ mod film_list;
 pub(crate) fn film_list_near() -> usize {
     film_list::NEAR
 }
+mod categories;
 mod category;
 mod favorites;
 mod found;
@@ -865,6 +866,13 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     ..it
                 };
             }
+            Categories => {
+                let n = lib.categories.tiles.len();
+                return Item {
+                    count: (n > 0).then_some(lib.categories.count.as_str()),
+                    ..it
+                };
+            }
             _ => return it,
         };
         Item {
@@ -910,7 +918,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 group(
                     Group::Collections,
                     s.g_collections,
-                    &[Favorites, Albums, Folders, People],
+                    &[Favorites, Albums, Folders, People, Categories],
                 ),
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
                 group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers]),
@@ -1005,6 +1013,9 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    if route == Route::Categories {
+        return card(state, route, categories::page(state, s));
+    }
     if let Route::Category(id) = route {
         let page = category::page(state, s, id);
         let page = match library::notice(state, s) {
@@ -1064,6 +1075,7 @@ fn card<'a>(
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
         Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),
+        Route::Categories => !lib.categories.tiles.is_empty(),
         Route::People | Route::PeopleHidden => lib
             .people
             .list

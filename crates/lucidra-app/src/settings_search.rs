@@ -55,6 +55,8 @@ pub enum Spot {
     /// Library's rows.
     LibraryFolders,
     SkipHidden,
+    /// The Smart categories section (its status row).
+    Smart,
     SmartXmp,
     ThumbCache,
     TrashDays,
@@ -92,6 +94,7 @@ impl Spot {
             Spot::Resume | Spot::Licence | Spot::Credits => 1.0,
             Spot::Shortcut(i) => i as f32 / (SHEET.len() - 1) as f32,
             Spot::SkipHidden => 0.5,
+            Spot::Smart => 0.55,
             Spot::SmartXmp => 0.78,
             Spot::ThumbCache | Spot::TrashDays => 1.0,
             Spot::Themes => 0.2,
