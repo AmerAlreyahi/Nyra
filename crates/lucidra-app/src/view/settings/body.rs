@@ -4,8 +4,7 @@
 use super::*;
 use iced::widget::column;
 
-/// The right card: the page scrolling under its title, the close button in the top end corner
-/// (the card's last layer: the last Tab stop).
+/// The right card: the page scrolling under its title.
 pub(super) fn body<'a>(
     state: &'a State,
     page: SettingsPage,
@@ -18,7 +17,17 @@ pub(super) fn body<'a>(
             .view(state.now, |p| page_content(state, *p, s)),
         false => page_content(state, page, s),
     };
-    let close = lucidra_kit::tooltip::hint_for(
+    container(content)
+        .width(Fill)
+        .height(Fill)
+        .style(|_| card(CARD_RADIUS))
+        .into()
+}
+
+/// The dialog's close button (owner 2026-12-22: on the frame's top end corner, outside the
+/// scrolling page, so a section never sits under it; the dialog's last Tab stop).
+pub(super) fn close_button<'a>(s: &'static Strings) -> Element<'a, Message> {
+    lucidra_kit::tooltip::hint_for(
         Icon::Close,
         icon_button::icon_button(
             Icon::Close.glyph(),
@@ -28,13 +37,7 @@ pub(super) fn body<'a>(
         s.close,
         Why::Keys("Esc"),
         iced::widget::tooltip::Position::Bottom,
-    );
-    let close = container(close).padding(12).width(Fill).align_x(dir::end());
-    container(stack![content, close].width(Fill).height(Fill))
-        .width(Fill)
-        .height(Fill)
-        .style(|_| card(CARD_RADIUS))
-        .into()
+    )
 }
 
 /// One page of the dialog: its head and its sections, scrolled.

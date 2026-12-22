@@ -119,8 +119,28 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
         .max_width(FRAME.0)
         .max_height(FRAME.1)
         .style(|_| frame_style());
+    // (the close button sits on the frame's top end corner, its centre on the corner: the frame
+    // is inset by half the button so the button stays inside the dialog's own box)
+    let half = CLOSE_HALF;
+    let framed = stack![
+        container(frame).padding(dir::pad(Padding {
+            top: half,
+            right: half,
+            bottom: 0.0,
+            left: 0.0,
+        })),
+        container(close_button(s)).width(Fill).align_x(dir::end()),
+    ];
+    let framed = container(framed)
+        .width(Fill)
+        .height(Fill)
+        .max_width(FRAME.0 + half)
+        .max_height(FRAME.1 + half);
     // (only the frame takes presses: one on the dim round it closes the dialog)
-    container(opaque(frame)).padding(MARGIN).center(Fill).into()
+    container(opaque(framed))
+        .padding(MARGIN)
+        .center(Fill)
+        .into()
 }
 
 // One page of the dialog per file (ADR 0019); the children see this file's items and imports.
