@@ -55,14 +55,8 @@ pub mod settings {
     pub const CARD_RADIUS: f32 = 18.0;
     /// Between a page's sections.
     pub const SECTION_GAP: f32 = 18.0;
-    /// The title bar's search, at its widest.
-    pub const SEARCH_W: f32 = 560.0;
     /// The page header's icon tile.
     pub const TILE: f32 = 40.0;
-    /// The window width from which a page's clip stands in a column beside the page, that
-    /// column's width and its side padding.
-    pub const WIDE: f32 = 1560.0;
-    pub const FLAG: f32 = 18.0;
     /// An empty state's glyph and its vertical padding (Extensions).
     pub const EMPTY_GLYPH: f32 = 20.0;
     /// Section box corners, outer padding `[y, x]` and caption padding (`r2.css` `.r2 .sec`).
@@ -210,11 +204,6 @@ pub mod fixed {
     pub const SUCCESS: Color = Color::from_rgb8(0x34, 0xd3, 0x99);
     /// The Storage card's photos segment (violet; videos take the accent, music `SUCCESS`).
     pub const STORAGE_PHOTOS: Color = Color::from_rgb8(0xa7, 0x8b, 0xfa);
-    /// The recording red (light, dark theme) and the paused amber (R1 bar design).
-    pub const REC: (Color, Color) = (
-        Color::from_rgb8(0xdc, 0x26, 0x26),
-        Color::from_rgb8(0xf8, 0x71, 0x71),
-    );
     /// The duration chip's dark glass and the thumbnail's timer line rest colour.
     pub const GLASS: Color = Color::from_rgba8(8, 12, 24, 0.72);
     pub const GLASS_LINE: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
@@ -358,8 +347,6 @@ pub mod media {
     pub const ICON_PRIMARY: f32 = 20.0;
     /// A floating card over media: radius 18 (§4.6 level 2).
     pub const CARD_RADIUS: f32 = 18.0;
-    /// `SUBTITLE` (§3.4): white text, a 2 px outline of 85 % black, no box (mpv's defaults).
-    pub const SUBTITLE: Color = Color::WHITE;
     /// Text on `fixed::GLASS` over media (the title pill, badges: §9.3).
     pub const ON_GLASS: Color = Color::WHITE;
     /// The title pill on `GLASS` over media: padding [6, 10] (§9.3).
@@ -476,10 +463,6 @@ pub mod player {
     pub const MINI_AUDIO: (f32, f32) = (360.0, 88.0);
     pub const MINI_ART: f32 = 64.0;
     pub const MINI_PAD: f32 = 12.0;
-    /// Now playing: the art at most (480 on wide windows), the progress' widest, a queue
-    /// row's height and art, the queue card's width.
-    pub const ART: f32 = 360.0;
-    pub const ART_WIDE: f32 = 480.0;
     pub const PROGRESS_MAX: f32 = 480.0;
     pub const QUEUE_ROW: f32 = 52.0;
     pub const QUEUE_ART: f32 = 40.0;
@@ -499,13 +482,6 @@ pub mod player {
     pub const DOCK_TEXT_W: f32 = 200.0;
     pub const DOCK_PROGRESS_MAX: f32 = 440.0;
     pub const DOCK_VOLUME_W: f32 = 80.0;
-    /// Now playing in a window: below `NARROW_W` the queue folds into a toggle; from `WIDE`
-    /// the art is `ART_WIDE`; the art leaves `STAGE_ROOM` of the stage card's height for the
-    /// words and controls, and is never under `ART_MIN`.
-    pub const NARROW_W: f32 = 1100.0;
-    pub const WIDE: (f32, f32) = (1800.0, 1000.0);
-    pub const STAGE_ROOM: f32 = 300.0;
-    pub const ART_MIN: f32 = 120.0;
     /// The error card on the stage.
     pub const ERROR_CARD_W: f32 = 420.0;
     /// Now playing's waveform (canvas NowPlaying.dc.html: an SVG 420 × 40, 84 round-capped
