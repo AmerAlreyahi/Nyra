@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What a view shows when it has nothing to show (`docs/design/components/empty_state.md`, polish
-//! 2026-12-07): a 72 px glyph tile (radius 20, the soft accent tint, a 32 px `accent` glyph), a
+//! 2026-12-07): a bare 32 px muted glyph (no tile behind icons, owner 2026-12-17), a
 //! 22 / 600 heading, one or two 14 px lines saying why, ONE primary action (the accent button, 36
 //! high) and at most one quiet one, and the primary's shortcut as keycaps. Centred, at most 440
 //! wide; `placed` sets its centre at 40 % of the view's height. The order of the buttons mirrors in RTL (primary at the right); the
@@ -30,13 +30,7 @@ pub struct EmptyState<'a, M> {
 /// The block, centred in its own width (at most 420).
 pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
     let [to_headline, to_body, to_buttons, between] = v::EMPTY_GAPS;
-    let tile = container(icon::icon(e.glyph, v::EMPTY_GLYPH).color(c().accent))
-        .center(len(v::EMPTY_TILE))
-        .style(|_| {
-            container::Style::default()
-                .background(themes::selected())
-                .border(Border::default().rounded(half(v::EMPTY_TILE_RADIUS)))
-        });
+    let glyph = icon::icon(e.glyph, v::EMPTY_GLYPH).color(c().text_muted);
     // each line shrink-wrapped and centred by its container: on stock iced an RTL line with an
     // alignment of its own is placed twice, and a mixed Arabic / Latin line can be laid out
     // wider than its room (PORTING.md, known gaps), so the body is broken into lines here
@@ -53,7 +47,7 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
     )
     .width(Fill);
     let mut block = column![
-        tile,
+        glyph,
         Space::new().height(len(to_headline)),
         headline,
         Space::new().height(len(to_body)),
