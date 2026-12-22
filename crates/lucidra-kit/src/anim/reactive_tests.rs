@@ -138,9 +138,8 @@ fn ac_ml_7_reactive_asks_for_frames_only_while_it_moves() {
 #[test]
 fn ac_mv_5_the_frame_stays_still_and_the_picture_zooms_inside_it() {
     use crate::testing::{mock, shot};
-    use iced::widget::image;
     let draw = |h: f32| {
-        let pic = image(mock::handle(mock::Scene::Abstract, 100, 100, 1))
+        let pic = crate::media::picture(mock::handle(mock::Scene::Abstract, 100, 100, 1))
             .width(100)
             .height(100);
         let r = Reactive::new(pic, Look::MEDIA).radius(10.0).play().posed(h);

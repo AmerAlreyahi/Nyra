@@ -5,20 +5,16 @@
 //! appears and the play icon fades in (`.play()`). It needs no state in the app: it reads the
 //! pointer itself and asks for its own frames (`Shell::request_redraw_at`, on the shared 16 ms
 //! beat) only while it moves, so at rest it is free. Reduced motion: no zoom, the outline only.
+//! Only the content's pictures (`media::picture`) zoom: nothing is transformed or clipped here.
 //! A `Look::STILL` control needs no wrapper at all (`Look::is_still`). `Track` is its pure state,
 //! tested without a window.
-// ponytail: the zoomed picture is clipped to the tile's rectangle, so its rounded corners show
-// 1 px of square edge while zoomed (the outline covers most of it); a rounded clip needs a mask.
 use std::cell::Cell;
 use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, overlay, renderer};
-use iced::{
-    Border, Color, Element, Event, Length, Point, Rectangle, Size, Transformation, Vector, mouse,
-    window,
-};
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector, mouse, window};
 
 use super::super::fade;
 use super::super::motion::{self, Moving, Spring};
@@ -297,54 +293,43 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
             (None, true) => 0.0,
             (None, false) => st.track.at(st.now.get()),
         };
-        let zoom = self.look.zoom_at(h);
-        let draw = |r: &mut iced::Renderer| {
+        // (the content is drawn where it is: its pictures grow inside their own frames)
+        super::super::media::zoomed(self.look.zoom_at(h), || {
             self.content.as_widget().draw(
                 &tree.children[0],
-                r,
+                renderer,
                 theme,
                 style,
                 layout,
                 cursor,
                 viewport,
             );
-        };
+        });
         use iced::advanced::Renderer as _;
         let bounds = layout.bounds();
-        if zoom == 1.0 {
-            draw(renderer);
-        } else if let Some(clip) = bounds.intersection(viewport) {
-            // (the picture grows inside its frame: a layer of the frame's own bounds clips it)
-            let c: Point = bounds.center();
-            renderer.with_layer(clip, |r| {
-                r.with_transformation(
-                    Transformation::translate(c.x, c.y)
-                        * Transformation::scale(zoom)
-                        * Transformation::translate(-c.x, -c.y),
-                    draw,
-                )
-            });
-        }
         let h = h.clamp(0.0, 1.0);
-        if h > 0.0 {
-            outline(renderer, bounds, self.radius, h);
-            if self.play {
-                play_icon(renderer, bounds, h);
-            }
-        }
-        if let Some(p) = &self.pick {
+        let ring = match (fade::cpu(), self.fixed) {
             // (the CPU renderer has no hover fade: the ring is there while the pointer is)
-            let ring = match (fade::cpu(), self.fixed) {
-                (true, None) => f32::from(u8::from(cursor.is_over(bounds))),
-                _ => h,
-            };
-            // (a layer of its own: iced draws a layer's quads before its images, so the marks
-            // would land under the picture)
-            if let Some(clip) = bounds.intersection(viewport) {
-                renderer.with_layer(clip, |r| {
+            (true, None) => f32::from(u8::from(cursor.is_over(bounds))),
+            _ => h,
+        };
+        if h == 0.0 && self.pick.is_none() {
+            return;
+        }
+        // (a layer of their own: iced draws a layer's quads before its images, so the outline,
+        // the play disc and the marks would land under the picture)
+        if let Some(clip) = bounds.intersection(viewport) {
+            renderer.with_layer(clip, |r| {
+                if h > 0.0 {
+                    outline(r, bounds, self.radius, h);
+                    if self.play {
+                        play_icon(r, bounds, h);
+                    }
+                }
+                if let Some(p) = &self.pick {
                     pick::draw(r, bounds, self.radius, super::super::dir::rtl(), p, ring)
-                });
-            }
+                }
+            });
         }
     }
     fn mouse_interaction(

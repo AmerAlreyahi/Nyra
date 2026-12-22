@@ -4,7 +4,7 @@
 //! (`EmptyStates.dc.html`) and the title bar's indexing line. A pure function of the state: the
 //! grid is virtualised (only the rows on screen and one screen around them are built; the rest
 //! of the height is empty space), thumbnails are the textures `library::Library` holds.
-use iced::widget::{Space, button, column, container, image, mouse_area, pin, responsive, stack};
+use iced::widget::{Space, button, column, container, mouse_area, pin, responsive, stack};
 use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Point, Size};
 use lucidra_core::settings::GridLayout;
 use lucidra_core::zoom::Zoom;

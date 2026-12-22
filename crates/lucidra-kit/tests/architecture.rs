@@ -378,3 +378,47 @@ fn every_ported_file_keeps_the_mit_notice() {
         );
     }
 }
+
+/// A media tile's hover zoom is its picture's own (`media::picture`), never a transform of the
+/// tile clipped to its rectangle (that squares off round corners: owner 2026-12-22), and no tile
+/// draws a raw `image`, which would not zoom. Covers the app's files that use `Look::MEDIA` and
+/// the kit's and app's cover art.
+#[test]
+fn media_tiles_zoom_their_picture_not_the_tile() {
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lucidra-app/src");
+    let read = |p: PathBuf| std::fs::read_to_string(&p).unwrap();
+    let reactive = read(src_dir().join("anim/reactive.rs"));
+    for line in code(&reactive) {
+        assert!(
+            !line.contains("with_transformation") && !line.contains("with_layer(clip, draw"),
+            "the tile is not transformed: {line}"
+        );
+    }
+    let mut files = vec![src_dir().join("now_playing.rs"), app.join("covers.rs")];
+    let mut dirs = vec![app];
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                && read(p.clone()).contains("Look::MEDIA")
+            {
+                files.push(p);
+            }
+        }
+    }
+    assert!(files.len() >= 7, "the media tiles are found: {files:?}");
+    let mut found = Vec::new();
+    for file in files {
+        for line in code(&read(file.clone())) {
+            let raw = line
+                .match_indices("image(")
+                .any(|(i, _)| !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+            if raw || line.contains("Image::new(") {
+                found.push(format!("{}: {}", file.display(), line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "use media::picture: {found:#?}");
+}

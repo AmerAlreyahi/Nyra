@@ -205,7 +205,7 @@ pub(super) fn tile<'a>(
             let tile_a = w / pic_h.max(1.0);
             let thumb_a = *tw as f32 / (*th).max(1) as f32;
             let fade = lib.thumb_alpha(&it.id);
-            let img = image(handle.clone())
+            let img = media::picture(handle.clone())
                 .width(w)
                 .height(pic_h)
                 .border_radius(m::TILE_RADIUS)

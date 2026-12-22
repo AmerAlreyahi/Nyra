@@ -127,7 +127,7 @@ pub fn art_or<'a, M: 'a>(
 ) -> Element<'a, M> {
     let px = len(px);
     let face: Element<'a, M> = match handle {
-        Some(h) => image(h)
+        Some(h) => media::picture(h)
             .opacity(super::fade::alpha())
             .width(px)
             .height(px)

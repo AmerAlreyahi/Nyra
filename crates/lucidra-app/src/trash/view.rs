@@ -5,7 +5,7 @@
 //! and how many days are left. Selecting uses the library's own model and marks.
 use std::rc::Rc;
 
-use iced::widget::{Space, button, column, container, image, responsive};
+use iced::widget::{Space, button, column, container, responsive};
 use iced::{Alignment, Center, Element, Fill, Padding};
 use lucidra_kit::button::{self as kb, Kind};
 use lucidra_kit::glass_words::{self as gw, Tone};
@@ -253,7 +253,7 @@ fn tile<'a>(
         });
     let pic: Element<'a, Message> = match handle {
         Some(hd) => media::clip(
-            image(hd)
+            media::picture(hd)
                 .width(w)
                 .height(pic_h)
                 .border_radius(m::TILE_RADIUS)
