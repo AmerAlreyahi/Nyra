@@ -744,18 +744,27 @@ impl State {
                 ]);
             }
             Message::Maximized(size, maximized) => {
+                let k = self
+                    .settings
+                    .appearance
+                    .interface_size
+                    .percent(self.screen, self.settings.appearance.auto_percent)
+                    as f32
+                    / 100.0;
+                let (width, height) = (size.width * k, size.height * k);
+                // Windows reports a minimised window as 160 x 28 and not maximised, smaller than any
+                // window we allow (the Player's): nothing to come back to (owner 2026-12-22: the
+                // next start forgot that the window was maximised)
+                let least = crate::video::PLAYER_MIN;
+                if !maximized && (width < least.width || height < least.height) {
+                    return Task::none();
+                }
                 let w = &mut self.settings.window;
-                // a maximised window keeps the size it returns to
-                if !maximized {
-                    let k = self
-                        .settings
-                        .appearance
-                        .interface_size
-                        .percent(self.screen, self.settings.appearance.auto_percent)
-                        as f32
-                        / 100.0;
-                    w.width = size.width * k;
-                    w.height = size.height * k;
+                // a maximised window keeps the size it returns to, and so does the library when
+                // the Player's window is smaller than the library's least
+                if !maximized && settings::Window::fits(width, height) {
+                    w.width = width;
+                    w.height = height;
                 }
                 w.maximized = maximized;
                 self.remember();

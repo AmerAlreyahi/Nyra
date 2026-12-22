@@ -632,6 +632,25 @@ fn a_maximised_window_keeps_its_normal_size() {
     );
 }
 
+/// Owner, 2026-12-22: Windows reports a minimised window as 160 x 28 and not maximised; Nyra saved
+/// that, and the next start forgot the window. A small Player window is a real one: it counts.
+#[test]
+fn owner_2026_12_22_a_minimised_window_is_not_remembered() {
+    let mut s = State::new(Settings::default());
+    let _ = s.update(Message::Maximized(Size::new(1500.0, 900.0), false));
+    let _ = s.update(Message::Maximized(Size::new(2560.0, 1400.0), true));
+    let _ = s.update(Message::Maximized(Size::new(160.0, 28.0), false));
+    assert!(s.settings.window.maximized, "still maximised");
+    assert_eq!(
+        (s.settings.window.width, s.settings.window.height),
+        (1500.0, 900.0)
+    );
+    // the Player's least window: not maximised any more, the library's size kept
+    let _ = s.update(Message::Maximized(crate::video::PLAYER_MIN, false));
+    assert!(!s.settings.window.maximized);
+    assert_eq!(s.settings.window.size(), (1500.0, 900.0));
+}
+
 #[test]
 fn the_window_opens_on_a_screen_even_when_it_was_saved_off_one() {
     use lucidra_core::placement::Rect;

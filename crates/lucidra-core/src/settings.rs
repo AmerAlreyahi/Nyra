@@ -186,11 +186,16 @@ impl Window {
 
     /// The size to open at: the stored one when it is sane, else the default.
     pub fn size(&self) -> (f32, f32) {
-        let ok = |v: f32, min: f32| v.is_finite() && (min..=Self::MAX).contains(&v);
-        match ok(self.width, Self::MIN.0) && ok(self.height, Self::MIN.1) {
+        match Self::fits(self.width, self.height) {
             true => (self.width, self.height),
             false => Self::DEFAULT,
         }
+    }
+
+    /// A size worth keeping and opening at: the one rule for saving it and for reading it.
+    pub fn fits(width: f32, height: f32) -> bool {
+        let ok = |v: f32, min: f32| v.is_finite() && (min..=Self::MAX).contains(&v);
+        ok(width, Self::MIN.0) && ok(height, Self::MIN.1)
     }
 
     /// The position to open at, when both coordinates are stored and plausible.
