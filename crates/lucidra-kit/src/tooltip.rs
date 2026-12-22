@@ -41,6 +41,19 @@ pub fn hint<'a, Message: 'a>(
     why: Why<'a>,
     side: Position,
 ) -> Element<'a, Message> {
+    hint_if(true, content, label, why, side)
+}
+
+/// `hint` that shows its tooltip only while `show` (else its pill is nothing): the widget tree
+/// is the same either way, so a control that loses its tooltip for a while (a sidebar moving, a
+/// rail opening into labelled rows) keeps its state and focus.
+pub fn hint_if<'a, Message: 'a>(
+    show: bool,
+    content: impl Into<Element<'a, Message>>,
+    label: &'a str,
+    why: Why<'a>,
+    side: Position,
+) -> Element<'a, Message> {
     #[cfg_attr(not(test), allow(unused_mut))]
     let mut content = content.into();
     let shown = match why {
@@ -49,16 +62,10 @@ pub fn hint<'a, Message: 'a>(
         Why::Cut(full) => full.to_string(),
     };
     #[cfg(test)]
-    tests_support::record_shown(&mut content, label, why, &shown);
-    let pill = iced::widget::container(super::surface::tooltip_pill(shown)).padding(EDGE);
-    iced::widget::tooltip(
-        super::anim::hint::host(content),
-        super::anim::hint::pill(pill.into()),
-        side,
-    )
-    .gap(GAP - EDGE)
-    .delay(DELAY)
-    .into()
+    if show {
+        tests_support::record_shown(&mut content, label, why, &shown);
+    }
+    pilled(content, show.then_some(shown), side)
 }
 
 /// Controls everyone knows by their glyph alone (design spec §1.4, owner 2026-12-07): close ×,
@@ -118,10 +125,24 @@ pub fn shown<'a, Message: 'a>(
     text: String,
     side: Position,
 ) -> Element<'a, Message> {
-    let pill = iced::widget::container(super::surface::tooltip_pill(text)).padding(EDGE);
+    pilled(content, Some(text), side)
+}
+
+/// `content` with the tooltip pill of `text` on `side` (none: an empty pill, nothing drawn).
+pub(crate) fn pilled<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    text: Option<String>,
+    side: Position,
+) -> Element<'a, Message> {
+    let pill: Element<'a, Message> = match text {
+        Some(text) => iced::widget::container(super::surface::tooltip_pill(text))
+            .padding(EDGE)
+            .into(),
+        None => iced::widget::Space::new().into(),
+    };
     iced::widget::tooltip(
         super::anim::hint::host(content),
-        super::anim::hint::pill(pill.into()),
+        super::anim::hint::pill(pill),
         side,
     )
     .gap(GAP - EDGE)

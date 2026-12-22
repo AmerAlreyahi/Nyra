@@ -77,23 +77,6 @@ impl Expand {
         }
     }
 
-    /// `content` in a box whose width goes from `floor` px (closed) to `full` (open): the box
-    /// while it moves (the content laid out at `full`, clipped, start-aligned, as `width`), and
-    /// the content itself, untouched, at rest: for a thing that is never gone (a sidebar that
-    /// collapses to a rail).
-    pub fn width_from<'a, M: 'a>(
-        &self,
-        now: Instant,
-        floor: f32,
-        full: f32,
-        content: Element<'a, M>,
-    ) -> Element<'a, M> {
-        match self.k.moving(now) {
-            false => content,
-            true => boxed(content, true, floor + (full - floor) * self.at(now), full),
-        }
-    }
-
     /// `content` in a box whose height is the animated length (its width is the parent's).
     pub fn height<'a, M: 'a>(
         &self,
@@ -113,6 +96,18 @@ impl Expand {
     ) -> Element<'a, M> {
         self.wrap(now, content, true, full)
     }
+}
+
+/// The length `k` of the way (0..=1) from `floor` to `full`: for a thing that lays itself out
+/// at the animated size instead of being clipped to it (the sidebar).
+pub fn between(floor: f32, full: f32, k: f32) -> f32 {
+    floor + (full - floor) * k
+}
+
+/// How far `k` is through the part `a..b` of a move (0 before it, 1 after): what fades early or
+/// late in an `Expand`.
+pub fn over(k: f32, (a, b): (f32, f32)) -> f32 {
+    ((k - a) / (b - a)).clamp(0.0, 1.0)
 }
 
 /// Draws its content in a layer of its own box, and gives it the pointer only inside that box.
