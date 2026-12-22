@@ -235,7 +235,7 @@ pub(super) fn library<'a>(
     vec![
         folders.into(),
         column![heading(s.sec_scanning), skip].spacing(4).into(),
-        super::smart_page::smart(state, s),
+        super::smart_page::smart(state, mark, s),
         column![heading(s.sec_lib_storage), cache, trash]
             .spacing(4)
             .into(),

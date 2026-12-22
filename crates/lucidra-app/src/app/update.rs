@@ -412,6 +412,9 @@ impl State {
                     return self.remember_focus();
                 }
             }
+            Message::SettingsAt(page, spot) => {
+                return Task::batch([self.remember_focus(), self.open_spot(page, spot)]);
+            }
             Message::SettingsPage(p) => {
                 self.modal = Modal::Settings(p);
                 self.mark = None;

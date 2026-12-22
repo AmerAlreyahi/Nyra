@@ -21,6 +21,7 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
+pub mod categories;
 pub mod category;
 pub mod favorites;
 pub mod films;
@@ -243,6 +244,9 @@ pub enum Inbox {
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
     Found(Vec<lucidra_core::folders::Found>),
+    /// The categories' counts and new cover pictures, read off the UI thread (`None`: the read
+    /// failed, what shows stays).
+    Categories(Option<Arc<categories::CategoriesRead>>),
     /// The People page's list (the request it answers), read off the UI thread.
     People(u64, Arc<lucidra_library::people::view::PeopleList>),
     /// A person's page (the request, the person; none: gone or merged away).
@@ -379,6 +383,8 @@ pub struct Library {
     pub category: category::CategoryView,
     /// The People page and the open person's header.
     pub people: people::PeopleView,
+    /// The Categories page's tiles and the sidebar's count of them.
+    pub categories: categories::CategoriesView,
     /// Smart categories: the status row's state and the tagging controller.
     pub smart: crate::smart::Smart,
     /// The Search page's query and results.
@@ -479,6 +485,7 @@ impl Default for Library {
             scroll: HashMap::new(),
             videos: Ordered::default(),
             favorites: Ordered::default(),
+            categories: Default::default(),
             category: category::CategoryView::default(),
             people: people::PeopleView::default(),
             smart: Default::default(),

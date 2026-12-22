@@ -139,44 +139,46 @@ fn build(dir: &Path) -> Arc<Catalog> {
 
 /// Three model tags on every item (300k rows).
 fn add_tags(dir: &Path, cat: &Catalog) {
-        let (w, _) = db::open(dir, db::BUSY).unwrap();
-        let conn = w.conn();
-        let tx = conn.unchecked_transaction().unwrap();
-        let mut ins_tag = tx
-            .prepare("INSERT INTO tags(asset_id, tag, source, score, model) VALUES(?1, ?2, 1, 0.45, 'm1')")
-            .unwrap();
-        let mut ins_fts = tx
+    let (w, _) = db::open(dir, db::BUSY).unwrap();
+    let conn = w.conn();
+    let tx = conn.unchecked_transaction().unwrap();
+    let mut ins_tag = tx
+        .prepare(
+            "INSERT INTO tags(asset_id, tag, source, score, model) VALUES(?1, ?2, 1, 0.45, 'm1')",
+        )
+        .unwrap();
+    let mut ins_fts = tx
             .prepare("UPDATE search_fts SET tags = ?2 WHERE rowid = (SELECT rowid FROM assets WHERE id = ?1)")
             .unwrap();
-        let pool = [
-            ("cat", "Cat قطة"),
-            ("dog", "Dog كلب"),
-            ("beach", "Beach شاطئ"),
-            ("sunset", "Sunset غروب الشمس"),
-            ("food", "Food طعام"),
-            ("car", "Car سيارة"),
-            ("tree", "Tree شجرة"),
-            ("night", "Night ليل"),
-        ];
-        for (i, it) in cat.items.iter().enumerate() {
-            let id_hex = lucidra_library::ident::hex(&it.id);
-            let mut fts_tags = String::new();
-            for j in 0..3 {
-                let (tid, words) = pool[(i + j * 3) % pool.len()];
-                ins_tag.execute(rusqlite::params![id_hex, tid]).unwrap();
-                if !fts_tags.is_empty() {
-                    fts_tags.push(' ');
-                }
-                fts_tags.push_str(words);
+    let pool = [
+        ("cat", "Cat قطة"),
+        ("dog", "Dog كلب"),
+        ("beach", "Beach شاطئ"),
+        ("sunset", "Sunset غروب الشمس"),
+        ("food", "Food طعام"),
+        ("car", "Car سيارة"),
+        ("tree", "Tree شجرة"),
+        ("night", "Night ليل"),
+    ];
+    for (i, it) in cat.items.iter().enumerate() {
+        let id_hex = lucidra_library::ident::hex(&it.id);
+        let mut fts_tags = String::new();
+        for j in 0..3 {
+            let (tid, words) = pool[(i + j * 3) % pool.len()];
+            ins_tag.execute(rusqlite::params![id_hex, tid]).unwrap();
+            if !fts_tags.is_empty() {
+                fts_tags.push(' ');
             }
-            ins_fts
-                .execute(rusqlite::params![id_hex, fts_tags])
-                .unwrap();
+            fts_tags.push_str(words);
         }
-        drop(ins_tag);
-        drop(ins_fts);
-        tx.commit().unwrap();
-        w.checkpoint().unwrap();
+        ins_fts
+            .execute(rusqlite::params![id_hex, fts_tags])
+            .unwrap();
+    }
+    drop(ins_tag);
+    drop(ins_fts);
+    tx.commit().unwrap();
+    w.checkpoint().unwrap();
 }
 
 fn pct(v: &mut [f64], p: f64) -> f64 {

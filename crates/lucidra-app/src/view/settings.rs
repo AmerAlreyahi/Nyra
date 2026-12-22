@@ -14,7 +14,7 @@ use iced::font::Weight;
 use std::borrow::Cow;
 
 pub use super::settings_mode::{MODE_ORDER, lists_colour_themes, mode_words};
-use iced::widget::{Space, button, container, opaque, stack, text_input};
+use iced::widget::{Space, button, container, opaque, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
 use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;

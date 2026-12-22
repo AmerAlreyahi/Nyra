@@ -76,22 +76,25 @@ pub enum PeopleMsg {
 }
 
 impl Library {
-    fn people_thread(
+    /// Runs a read on a thread of its own and sends its answer to the app (the catalog's folder
+    /// and the thumbnail cache given). `false`: the library is not open, nothing runs.
+    pub(super) fn read_thread(
         &self,
         make: impl FnOnce(&std::path::Path, &std::path::Path) -> Option<Inbox> + Send + 'static,
-    ) {
+    ) -> bool {
         let (Some(data), Some(cache), Some(to)) =
             (self.data.clone(), self.cache.clone(), self.to_app.clone())
         else {
-            return;
+            return false;
         };
-        let _ = std::thread::Builder::new()
-            .name("lucidra-people".into())
+        std::thread::Builder::new()
+            .name("lucidra-read".into())
             .spawn(move || {
                 if let Some(answer) = make(&data, &cache) {
                     let _ = to.unbounded_send(answer);
                 }
-            });
+            })
+            .is_ok()
     }
 
     /// Reads the People page (`hidden`: the hidden people's) again.
@@ -99,7 +102,7 @@ impl Library {
         self.people.generation += 1;
         self.people.hidden = hidden;
         let generation = self.people.generation;
-        self.people_thread(move |data, cache| {
+        self.read_thread(move |data, cache| {
             let conn = lucidra_library::db::open_reader(data).ok()?;
             let list = view::load_list(&conn, cache, hidden).ok()?;
             Some(Inbox::People(generation, Arc::new(list)))
@@ -136,7 +139,7 @@ impl Library {
         self.scroll.remove(&Which::Category);
         self.people.person = None;
         let generation = self.category.generation;
-        self.people_thread(move |data, _| {
+        self.read_thread(move |data, _| {
             let conn = lucidra_library::db::open_reader(data).ok()?;
             let page = view::load_person(&conn, id).ok()?;
             Some(Inbox::Person(generation, id, page.map(Arc::new)))

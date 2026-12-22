@@ -110,6 +110,7 @@ fn ac_set2_7_every_row_is_searchable() {
             | Spot::SlideshowTransition => Some(P::Viewer),
             Spot::LibraryFolders
             | Spot::SkipHidden
+            | Spot::Smart
             | Spot::SmartXmp
             | Spot::ThumbCache
             | Spot::TrashDays => Some(P::Library),

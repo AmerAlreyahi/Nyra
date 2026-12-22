@@ -7,12 +7,14 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use lucidra_media::image::{Rgba, thumb};
 use rusqlite::{Connection, params, params_from_iter, types::Value};
 
 use super::{ALL, Source};
 use crate::db;
 use crate::ident::{self, Id};
 use crate::search::{ast::Query, sql};
+use crate::thumbs;
 
 /// One category with something in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +46,9 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Vec<Tile>> {
         let parts = rules(scope, conn)?;
         model(conn, &mut sums)?;
         for part in parts {
-            let part = part.join().unwrap_or_else(|p| std::panic::resume_unwind(p))?;
+            let part = part
+                .join()
+                .unwrap_or_else(|p| std::panic::resume_unwind(p))?;
             for (sum, (count, newest)) in sums.iter_mut().zip(part) {
                 sum.0 += count;
                 sum.1 = sum.1.max(newest);
@@ -68,6 +72,16 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Vec<Tile>> {
         }
     }
     Ok(out)
+}
+
+/// The side of a cover picture (the cached thumbnail's).
+const PICTURE: u32 = thumb::SIDE;
+
+/// `cover`'s picture for its tile: the centre square of its cached thumbnail (never the
+/// original; `None` until the grid has made one).
+pub fn picture(cache: &Path, cover: &Id) -> Option<Rgba> {
+    let bytes = std::fs::read(thumbs::file(cache, cover)).ok()?;
+    lucidra_media::cover::row_from_thumb(&thumb::decode_cached(&bytes).ok()?, PICTURE)
 }
 
 type Part<'s> = std::thread::ScopedJoinHandle<'s, rusqlite::Result<Vec<Sum>>>;

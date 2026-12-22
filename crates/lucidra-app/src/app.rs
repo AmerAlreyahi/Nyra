@@ -154,6 +154,8 @@ pub enum Message {
     ToggleGroup(Group),
     OpenSettings,
     SettingsPage(SettingsPage),
+    /// Settings at a row (the Categories page's link).
+    SettingsAt(SettingsPage, crate::settings_search::Spot),
     ToggleShortcuts,
     CloseModal,
     /// Esc that no widget took.
@@ -490,7 +492,7 @@ pub struct State {
     pub group_x: [lucidra_kit::anim::Expand; 4],
     /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
     /// and reaches the next).
-    pub lit_x: lucidra_kit::anim::Glide<15>,
+    pub lit_x: lucidra_kit::anim::Glide<16>,
     /// The segmented controls' thumbs (`GLIDE`).
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).

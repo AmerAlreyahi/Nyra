@@ -23,6 +23,8 @@ pub enum Route {
     Wallpapers,
     Trash,
     Category(&'static str),
+    /// Every smart category with photos.
+    Categories,
     /// The People page (docs/specs/people.md AC-PEOPLE-4), and the hidden people's page.
     People,
     PeopleHidden,
@@ -42,7 +44,7 @@ pub enum Soon {
 }
 
 impl Route {
-    pub const ALL: [Route; 15] = [
+    pub const ALL: [Route; 16] = [
         Route::Timeline,
         Route::Folders,
         Route::Albums,
@@ -58,6 +60,7 @@ impl Route {
         Route::Trash,
         Route::People,
         Route::PeopleHidden,
+        Route::Categories,
     ];
 
     /// Its id in the settings file (`last_route`): stable, never shown.
@@ -77,6 +80,7 @@ impl Route {
             Route::Wallpapers => "wallpapers",
             Route::Trash => "trash",
             Route::Category(_) => "category",
+            Route::Categories => "categories",
             Route::People => "people",
             Route::PeopleHidden => "people-hidden",
             Route::Person(_) => "person",
@@ -117,7 +121,7 @@ impl Route {
             Route::Duplicates => "nav-duplicates",
             Route::Wallpapers => "nav-wallpapers",
             Route::Trash => "nav-trash",
-            Route::Category(_) => "nav-smart-albums",
+            Route::Category(_) | Route::Categories => "nav-categories",
             Route::People | Route::Person(_) => "nav-people",
             Route::PeopleHidden => "nav-people-hidden",
         }
@@ -129,9 +133,11 @@ impl Route {
             Route::Folders => Icon::Folder,
             Route::Albums => Icon::Album,
             Route::Favorites => Icon::Heart,
-            Route::SmartAlbums | Route::Ultrawide | Route::FourK | Route::Category(_) => {
-                Icon::Sparkles
-            }
+            Route::SmartAlbums
+            | Route::Ultrawide
+            | Route::FourK
+            | Route::Category(_)
+            | Route::Categories => Icon::Sparkles,
             Route::NewSmartAlbum => Icon::Plus,
             Route::Music => Icon::Music,
             Route::Videos => Icon::Film,
@@ -159,6 +165,7 @@ impl Route {
             Route::Trash => s.trash,
             Route::Category(id) => lucidra_library::categories::by_id(id)
                 .map_or(s.smart_albums, |c| c.name(s.app_name == "نيرا")),
+            Route::Categories => s.cats_title,
             Route::People | Route::Person(_) => s.people,
             Route::PeopleHidden => s.people_hidden_t,
         }
