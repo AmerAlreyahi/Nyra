@@ -72,6 +72,7 @@ fn main() -> ExitCode {
     #[cfg(all(windows, not(debug_assertions)))]
     lucidra_platform::console::attach_parent();
     lucidra_platform::gpu::prefer_backend();
+    lucidra_platform::gpu::prefer_power();
     let mut options = Options::default();
     let mut cpu = false;
     let mut args = std::env::args_os().skip(1);

@@ -60,6 +60,16 @@ pub fn now() -> Option<bool> {
     (unsafe { GetSystemPowerStatus(&mut status) } != 0).then_some(status.SystemStatusFlag != 0)
 }
 
+/// A system battery (a laptop): `BatteryFlag` 128 is "no system battery", 255 "unknown".
+pub fn has_battery() -> Option<bool> {
+    // SAFETY: a zeroed plain struct the call fills in.
+    let mut status: SYSTEM_POWER_STATUS = unsafe { zeroed() };
+    if unsafe { GetSystemPowerStatus(&mut status) } == 0 || status.BatteryFlag == 255 {
+        return None;
+    }
+    Some(status.BatteryFlag != 128)
+}
+
 unsafe extern "system" fn callback(
     context: *const c_void,
     kind: u32,
