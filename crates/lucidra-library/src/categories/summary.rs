@@ -176,8 +176,7 @@ fn model(conn: &Connection, sums: &mut [Sum]) -> rusqlite::Result<()> {
         .map(|(i, c)| (c.id, i))
         .collect();
     let mut count = conn.prepare(
-        "SELECT tag, count(DISTINCT asset_id), \
-         max(asset_id IN (SELECT id FROM assets WHERE kind = 'video')) FROM tags \
+        "SELECT tag, count(DISTINCT asset_id) FROM tags \
          WHERE rejected = 0 AND asset_id NOT IN \
          (SELECT id FROM assets WHERE missing_since IS NOT NULL) GROUP BY tag",
     )?;
@@ -198,13 +197,13 @@ fn model(conn: &Connection, sums: &mut [Sum]) -> rusqlite::Result<()> {
             continue;
         };
         sums[i].0 = r.get(1)?;
-        sums[i].2 = r.get(2)?;
         if sums[i].0 > RARE {
             wanted.insert(tag, i);
         } else {
             sums[i].1 = newest.query_row(params![tag], date)?;
         }
     }
+    with_videos(conn, &of, sums)?;
     if wanted.is_empty() {
         return Ok(());
     }
@@ -221,6 +220,33 @@ fn model(conn: &Connection, sums: &mut [Sum]) -> rusqlite::Result<()> {
             if let Some(i) = wanted.remove(t.get_ref(0)?.as_str()?) {
                 sums[i].1 = date(item)?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// Marks the model's categories that hold a video. From the videos to their tags, until every
+/// category has its answer: asked per tag it read all of them (300k tags: 27 ms became 106 ms).
+// ponytail: a category without any video reads the tags of every video; a stored flag if a library
+// of mostly videos shows it.
+fn with_videos(
+    conn: &Connection,
+    of: &HashMap<&str, usize>,
+    sums: &mut [Sum],
+) -> rusqlite::Result<()> {
+    let mut open = of.values().filter(|&&i| sums[i].0 > 0).count();
+    let mut tags = conn.prepare(
+        "SELECT t.tag FROM assets a CROSS JOIN tags t ON t.asset_id = a.id AND t.rejected = 0 \
+         WHERE a.kind = 'video' AND a.missing_since IS NULL",
+    )?;
+    let mut rows = tags.query([])?;
+    while open > 0 {
+        let Some(r) = rows.next()? else { break };
+        if let Some(&i) = of.get(r.get_ref(0)?.as_str()?)
+            && !sums[i].2
+        {
+            sums[i].2 = true;
+            open -= 1;
         }
     }
     Ok(())

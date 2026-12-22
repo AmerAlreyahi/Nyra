@@ -44,7 +44,7 @@ echo "-- Running ignored release stress_soak binary --"
 cargo test --release -p lucidra-app --test stress_soak -- --ignored --nocapture
 
 echo "-- Running existing release 100k & viewer budget checks --"
-cargo test --release -p lucidra-library --test search_perf -- --ignored --nocapture
+cargo test --release -p lucidra-library --test search_perf -- --ignored --nocapture --test-threads=1
 cargo test --release -p lucidra-app --test viewer_perf -- --ignored --nocapture
 cargo test --release -p lucidra-app --test motion_lively_grid -- --ignored --nocapture
 cargo test --release -p lucidra-app --test timeline_zoom_perf -- --ignored --nocapture
