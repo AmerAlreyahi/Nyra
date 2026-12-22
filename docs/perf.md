@@ -1414,6 +1414,24 @@ cooking couple crowd desert dessert family fish fruit group_photo landscape lapt
 receipt restaurant selfie shopping snow sport swimming train wedding. Fewer photos get a model tag
 (435 of 800 have a right one): the rest are for the rules and the user's own tags; a better prompt
 table or a `cats.2` threshold can bring categories back.
+Update 2026-12-22, `cats.2` (1,960 photos: the 800, 1,036 more labelled ones and 124 pictures of
+no category such as abstract art, logos, illustrations and app windows): background rows compete in
+the softmax and a picture that looks most like one gets no category; one that looks most like a
+screenshot gets only `screenshot`; each category has its own probability floor, fitted on half of
+the set (target 0.85) and measured on the other half (975 photos):
+
+| | tags | precision | photos with a right tag | categories on | "no category" pictures given a scene |
+|---|---:|---:|---:|---:|---:|
+| `cats.1` as shipped | 731 | 0.765 | 494 | 46 | 28 of 63 |
+| `cats.2` | 788 | 0.864 | 607 | 62 | 3 of 63 |
+
+A category is off below 0.70 on the held-out half (with fewer than 5 answers there it keeps its old
+state: `people` on at 2 of 3, `office` off). Off: animal beach castle city cooking couple crowd
+dessert family group_photo museum office party sea selfie snow sport street. On with fewer than 10
+held-out positives: camping (8), receipt (6), rain (8), mosque (9). The new id re-sorts every item:
+embeddings are not stored, so the cost is a first run again (about 0.14 s an item on the dev PC,
+in the background). The softmax over 87 rows costs what the one over 80 did.
+
 ## Faces (People, 2026-12-22)
 
 Measured on an Intel Core Ultra 7 265KF, Linux x86-64, release build, one thread, models YuNet static

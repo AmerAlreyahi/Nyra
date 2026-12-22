@@ -781,6 +781,23 @@ pub fn is_screenshot(
     false
 }
 
+const RECORDING_NAMES: &[&str] = &[
+    "screen recording",
+    "screen_recording",
+    "screen-recording",
+    "screenrecording",
+    "screenrecorder",
+    "screen_record",
+    "screencast",
+    "تسجيل الشاشة",
+];
+
+/// Whether a video's file name says it records a screen (there is no other fact to go by).
+pub fn is_screen_recording(file_name: &str) -> bool {
+    let low = file_name.to_lowercase();
+    RECORDING_NAMES.iter().any(|p| low.contains(p))
+}
+
 /// Selfie rule (`docs/specs/tagging.md`): photo whose EXIF `LensModel` contains "front" (any case)
 /// or whose file name contains "selfie" (any case).
 pub fn is_selfie(is_image: bool, lens: Option<&str>, file_name: &str) -> bool {
