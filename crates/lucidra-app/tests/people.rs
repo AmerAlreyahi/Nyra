@@ -422,4 +422,12 @@ fn ac_people_1_confirms_are_the_shared_confirm_card() {
         assert!(lucidra_app::view::settings::people_confirm(&s, s_).is_none());
         assert!(matches!(s.modal, lucidra_app::app::Modal::Settings(_)));
     }
+    // (and the smart categories' first download, the last inline confirm, is the same card)
+    s.library
+        .smart
+        .show(lucidra_app::smart::Status::Off, true, None);
+    assert!(lucidra_app::view::settings::people_confirm(&s, s_).is_some());
+    let _ = s.update(Message::CloseModal);
+    assert!(lucidra_app::view::settings::people_confirm(&s, s_).is_none());
+    assert!(matches!(s.modal, lucidra_app::app::Modal::Settings(_)));
 }

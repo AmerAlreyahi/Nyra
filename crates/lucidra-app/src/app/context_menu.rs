@@ -468,9 +468,10 @@ impl State {
         if std::mem::take(&mut self.prefs.reset_ask) {
             return Task::none();
         }
-        // (so do People's: the opt-in and Delete all face data)
+        // (so do the smart categories' download and People's: the opt-in and Delete all face data)
         let sm = &mut self.library.smart;
-        if sm.faces_confirm || sm.delete_confirm {
+        if sm.confirm || sm.faces_confirm || sm.delete_confirm {
+            sm.confirm = false;
             sm.faces_confirm = false;
             sm.delete_confirm = false;
             return Task::none();

@@ -1344,19 +1344,26 @@ fn ac_tag_12_settings_library_smart_categories() {
                 s.library.show(three_folders());
                 s.settings.smart.categories = !matches!(status, Status::Off);
                 s.library.smart.show(status, confirm, eta);
-                let (w, h, px) = testing::render_rgba(
-                    || {
-                        iced::widget::container(lucidra_app::view::settings::smart_section(
-                            &s,
-                            lucidra_app::i18n::s(),
-                        ))
-                        .into()
-                    },
-                    Size::new(760.0, 640.0),
-                    1.0,
-                    theme,
-                    dir,
-                );
+                // (the download's confirm is the shared confirm card over the window's Settings)
+                let (w, h, px) = if confirm {
+                    let _ = s.update(Message::OpenSettings);
+                    let _ = s.update(Message::SettingsPage(SettingsPage::Library));
+                    testing::render_rgba(|| lucidra_app::view::view(&s), SIZE, 1.0, theme, dir)
+                } else {
+                    testing::render_rgba(
+                        || {
+                            iced::widget::container(lucidra_app::view::settings::smart_section(
+                                &s,
+                                lucidra_app::i18n::s(),
+                            ))
+                            .into()
+                        },
+                        Size::new(760.0, 640.0),
+                        1.0,
+                        theme,
+                        dir,
+                    )
+                };
                 let n = format!(
                     "shell-settings-library-smart-{name}-{}-{}@1x",
                     theme.id(),

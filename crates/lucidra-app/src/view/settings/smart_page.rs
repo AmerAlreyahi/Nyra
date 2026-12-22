@@ -156,45 +156,15 @@ pub(super) fn smart<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Me
         status = status.push(progress::bar(share.unwrap_or(0.3)));
     }
     let status = markable(status, 0.0);
-    // the confirm for the first download replaces the switch's row until answered
+    // (the first download's confirm is the shared confirm card over Settings: `people_confirm`)
     let on = st.categories;
-    let switch: Element<'a, Message> = if sm.confirm {
-        let size = mb(lucidra_tag::models::CATEGORIES.bytes);
-        markable(
-            column![
-                text::text(CHOICE, s.smart_confirm_t),
-                lines(sub(DESC, s.smart_confirm_d)),
-                dir::row([
-                    container(setting_row::action_with(
-                        lucidra_kit::button::label(i18n::fmt(s.smart_download, &[&size])),
-                        Kind::Accent,
-                        Some(msg(SmartMsg::ConfirmDownload)),
-                    ))
-                    .width(150)
-                    .into(),
-                    container(setting_row::action(
-                        s.smart_cancel,
-                        Kind::Elevated,
-                        Some(msg(SmartMsg::CancelConfirm)),
-                    ))
-                    .width(110)
-                    .into(),
-                ])
-                .spacing(8),
-            ]
-            .spacing(6)
-            .align_x(dir::start()),
-            0.0,
-        )
-    } else {
-        setting_row(
-            s.smart_title,
-            s.smart_switch_d,
-            lucidra_kit::button::toggle(on, Some(msg(SmartMsg::Switch(!on)))),
-            Spot::SkipHidden,
-            None,
-        )
-    };
+    let switch = setting_row(
+        s.smart_title,
+        s.smart_switch_d,
+        lucidra_kit::button::toggle(on, Some(msg(SmartMsg::Switch(!on)))),
+        Spot::SkipHidden,
+        None,
+    );
     // what to index: folders (the library's roots) and kinds
     let tick = |label: String, on: bool, m: Option<SmartMsg>| -> Element<'a, Message> {
         match m {
@@ -376,13 +346,32 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     column![switch, data].spacing(4).into()
 }
 
-/// The People confirms asked from Settings, as the shared confirm card (AC-SET2-5): the opt-in
-/// ("Turn on face grouping", with what the download is) and "Delete all face data". `None` when
+/// The confirms asked from Settings, as the shared confirm card (AC-SET2-5): the smart
+/// categories' first download, People's opt-in ("Turn on face grouping", with what the download
+/// is) and "Delete all face data". `None` when
 /// none is asked (the card layer alone: the host stacks it over Settings).
 pub fn people_confirm<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     use lucidra_kit::confirm_card::{Action, layer};
     let sm = &state.library.smart;
     let h = state.window_size.height;
+    if sm.confirm {
+        let size = mb(lucidra_tag::models::CATEGORIES.bytes);
+        let action = Action {
+            glyph: lucidra_kit::icon::Icon::Download,
+            danger: false,
+            name: i18n::fmt(s.smart_download, &[&size]).into(),
+            line: s.smart_confirm_d.into(),
+            on_press: msg(SmartMsg::ConfirmDownload),
+        };
+        return Some(layer(
+            s.smart_confirm_t,
+            action,
+            None,
+            s.smart_cancel,
+            h,
+            msg(SmartMsg::CancelConfirm),
+        ));
+    }
     if sm.faces_confirm {
         let mut line = s.opt_in_d.to_string();
         if !sm.have_faces() {
