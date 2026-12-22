@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 
 #[test]
 fn ac_mig_a_catalog_from_main_s_schema_opens_to_the_newest_in_order() {
-    assert_eq!(MIGRATIONS.len(), 11, "seven migrations since schema 4");
+    assert_eq!(MIGRATIONS.len(), 12, "eight migrations since schema 4");
     let dir = std::env::temp_dir().join(format!("lucidra-mig-seq-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

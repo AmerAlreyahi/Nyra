@@ -26,7 +26,7 @@ fn ac_tag_1_a_screenshot_and_selfie_rules() {
             None,
             "IMG_0002.png",
             None,
-            true,
+            false,
             false,
         ),
         (
@@ -38,7 +38,7 @@ fn ac_tag_1_a_screenshot_and_selfie_rules() {
             None,
             "IMG_0002r.png",
             None,
-            true,
+            false,
             false,
         ),
         (
@@ -66,7 +66,7 @@ fn ac_tag_1_a_screenshot_and_selfie_rules() {
             false,
         ),
         (
-            "1920x1080 PNG named wallpaper.png (accepted false positive)",
+            "1920x1080 PNG named wallpaper.png is a wallpaper",
             Kind::Image,
             true,
             Some((1920, 1080)),
@@ -74,7 +74,7 @@ fn ac_tag_1_a_screenshot_and_selfie_rules() {
             None,
             "wallpaper.png",
             None,
-            true,
+            false,
             false,
         ),
         (
@@ -163,11 +163,10 @@ fn ac_tag_1_a_screenshot_and_selfie_rules() {
         ),
     ];
 
-    for (name, kind, is_png, size, camera, lens, file_name, uc, want_shot, want_selfie) in cases {
+    // (whether it is a PNG and how big it is says nothing about being a screenshot)
+    for (name, kind, _png, _size, camera, lens, file_name, uc, want_shot, want_selfie) in cases {
         let got_shot = is_screenshot(
             kind == Kind::Image,
-            is_png,
-            size,
             camera.is_some() || lens.is_some(),
             file_name,
             uc,

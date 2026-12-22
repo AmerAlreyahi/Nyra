@@ -118,12 +118,9 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
                 facts.taken_sub_ms = p.taken_sub_ms;
                 facts.camera = p.camera;
                 facts.lens = p.lens;
-                let is_png = p.format == lucidra_media::image::format::Format::Png;
                 let has_cam_or_lens = facts.camera.is_some() || facts.lens.is_some();
                 facts.is_screenshot = crate::categories::is_screenshot(
                     true,
-                    is_png,
-                    p.size,
                     has_cam_or_lens,
                     &file_name,
                     p.user_comment.as_deref(),
