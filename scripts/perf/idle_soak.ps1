@@ -13,7 +13,9 @@ param(
   [double]$Warmup = 10,
   [int]$AppPid = 0,
   [string]$Out = "",
-  [double]$MaxPrivateMb = 125.0,
+  # private bytes, not the working set: 225-234 MB measured idle on a real DX12 GPU (2026-12-22; the working set
+  # there was 136-161 MB, PLAN.md section 2 budget 160 MB)
+  [double]$MaxPrivateMb = 250.0,
   [double]$MaxIdleCpuPct = 1.0,
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Command
 )

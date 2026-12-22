@@ -5,10 +5,10 @@
 #   scripts/perf/idle_soak.sh [-d SECONDS] [-e EVERY] [-w WARMUP] [-o OUT_DIR] [-m MAX_RSS_MB] [-- <nyra_bin> [args...]]
 #   scripts/perf/idle_soak.sh -p PID [-d SECONDS] [-e EVERY] [-o OUT_DIR]
 #
-# Defaults: -d 60 (seconds), -e 2 (sample interval), -w 10 (warmup s), -m 125 (GPU budget; pass 80 for --tiny-skia).
+# Defaults: -d 60 (seconds), -e 2 (sample interval), -w 10 (warmup s), -m 160 (GPU budget, PLAN.md §2: 136–161 MB measured on a real DX12 GPU, ~100 MB the device; pass 80 for --tiny-skia).
 set -euo pipefail
 
-DUR=60 EVERY=2 WARMUP=10 OUT="" PID="" MAX_RSS=125 MAX_CPU=1.0
+DUR=60 EVERY=2 WARMUP=10 OUT="" PID="" MAX_RSS=160 MAX_CPU=1.0
 while [ $# -gt 0 ]; do
   case "$1" in
     -d) DUR="$2"; shift 2 ;;
