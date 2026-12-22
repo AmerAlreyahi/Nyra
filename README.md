@@ -29,12 +29,15 @@ video and audio, written in Rust.
 - **Viewer** — opens JPEG, PNG, WebP, AVIF, JXL, HEIC, GIF, SVG, RAW and more in milliseconds;
   next/previous with no visible load; smooth zoom on huge images.
 - **Player** — video and audio powered by [mpv](https://mpv.io): hardware decoding, subtitles,
-  chapters, A-B loop, resume where you left off, picture-in-picture, gapless audio.
+  A-B loop, resume where you left off, picture-in-picture, gapless audio.
 - **Library ("studio")** — point it at your folders; it indexes in the background and gives you a
-  timeline, albums, smart albums and instant search — without copying a single file.
-- **Organise** — duplicate and near-duplicate finder, burst grouping, a per-monitor wallpaper
-  manager with automatic aspect matching (ultrawide monitors get ultrawide images), batch rename
-  and convert.
+  timeline and instant search — without copying a single file.
+- **Smart categories and People** — screenshots, selfies, bursts, panoramas, 4K and what's in the
+  picture, plus optional face grouping, all computed on your PC.
+- **Select many, Trash and Undo** — one Undo for every delete; Nyra's Trash keeps files restorable
+  for 30 days.
+- **Organise** (planned) — albums, smart albums, a duplicate finder and a per-monitor wallpaper
+  manager.
 - **Self-hosted sources** (planned) — browse and play from Immich, Navidrome/OpenSubsonic and
   Jellyfin in the same views.
 - **Extensions** (planned) — AI features (upscale, semantic search, …) live in optional
@@ -43,13 +46,13 @@ video and audio, written in Rust.
 ### Search that respects power users
 
 ```
-is:ultrawide tag:wallpaper -is:dupe
-type:video duration:>10m res:>=4k
-camera:"pixel 8" year:2024 color:blue
+is:ultrawide res:>=4k
+type:video duration:>10m
+camera:"pixel 8" year:2024 -type:video
 ```
 
-Every filter chip is just a token in the query; save any query as a smart album that updates
-live. Full reference: [docs/query-language.md](docs/query-language.md).
+Filters are plain tokens you type; saving a query as a live smart album comes with the albums
+work. Full reference: [docs/query-language.md](docs/query-language.md).
 
 ## Screenshots
 
@@ -71,7 +74,7 @@ screens and their photo sources: [docs/screenshots](docs/screenshots/).
 2. **Light.** Near-zero CPU when idle; no polling.
 3. **Beautiful.** Calm surfaces, floating controls that hide, two themes (Daylight, Sapphire),
    full right-to-left support (Arabic).
-4. **Smart without AI.** Metadata, a real query language, smart albums.
+4. **Smart, on your PC.** Metadata, a real query language, and small on-device models — no cloud AI.
 5. **Private.** No telemetry, no account, no network call you didn't ask for. See
    [PRIVACY.md](docs/PRIVACY.md).
 
