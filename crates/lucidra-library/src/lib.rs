@@ -494,9 +494,16 @@ impl Core {
         // catalog shows ~100 ms sooner at 100k items; a damaged one fails to load and is
         // replaced below, then loaded again)
         let load_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let reload = self.reader(load_ms.clone());
+        let opened_flag = Arc::new(AtomicBool::new(false));
+        let reload = self.reader(load_ms.clone(), opened_flag.clone());
         let trash_list = self.trash_reader();
         let preloaded = self.data.join(db::FILE).exists();
+        // (the schema the preload reads: older than this build's means the open below migrates it,
+        // and what the preload showed, or failed to show, is not the catalog any more)
+        let before: Option<u32> = preloaded
+            .then(|| db::open_reader(&self.data).ok())
+            .flatten()
+            .and_then(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)).ok());
         if preloaded {
             let _ = reload.send(());
         }
@@ -511,6 +518,7 @@ impl Core {
                 return;
             }
         };
+        opened_flag.store(true, Ordering::Relaxed);
         let fine = opened == db::Opened::Fine;
         self.emit(Event::Opened(Ok(match opened {
             db::Opened::Fine => None,
@@ -554,7 +562,12 @@ impl Core {
             xmp_threads: Vec::new(),
             dirty: false,
         };
-        if !(preloaded && fine) {
+        // Load again unless the preload already showed this very catalog: not when the file was
+        // replaced, migrated (owner 2026-12-22: the first start after an upgrade preloaded the old
+        // schema, failed, and the Timeline stayed empty), or the preload has not succeeded (yet).
+        let migrated = before.is_none_or(|v| (v as usize) < db::MIGRATIONS.len());
+        let preload_ok = run.load_ms.load(Ordering::Relaxed) > 0;
+        if !(preloaded && fine) || migrated || !preload_ok {
             let _ = run.reload.send(());
         }
         self.refresh_states(&mut run);
@@ -700,7 +713,14 @@ impl Core {
     }
 
     /// The reader thread: loads a catalog per request (requests that pile up are one load).
-    fn reader(&self, load_ms: Arc<std::sync::atomic::AtomicU64>) -> Sender<()> {
+    /// `opened`: set once the writer has opened (and migrated) the catalog. A load that fails
+    /// before that is the preload of an older schema, which the load after the open replaces: only
+    /// failures after it are told.
+    fn reader(
+        &self,
+        load_ms: Arc<std::sync::atomic::AtomicU64>,
+        opened: Arc<AtomicBool>,
+    ) -> Sender<()> {
         let (tx, rx) = mpsc::channel::<()>();
         let data = self.data.clone();
         let events = self.events.clone();
@@ -715,9 +735,11 @@ impl Core {
                             Ok(c) => conn = Some(c),
                             Err(e) => {
                                 // (never silent: an empty library with no word is the worst answer)
-                                events(Event::Refused(Refusal::Failed(format!(
-                                    "reading the catalog: {e}"
-                                ))));
+                                if opened.load(Ordering::Relaxed) {
+                                    events(Event::Refused(Refusal::Failed(format!(
+                                        "reading the catalog: {e}"
+                                    ))));
+                                }
                                 continue;
                             }
                         }
@@ -731,9 +753,13 @@ impl Core {
                             events(Event::Catalog(Arc::new(cat)));
                             events(Event::TaggedPhotos(tagged));
                         }
-                        Err(e) => events(Event::Refused(Refusal::Failed(format!(
-                            "reading the catalog: {e}"
-                        )))),
+                        Err(e) => {
+                            if opened.load(Ordering::Relaxed) {
+                                events(Event::Refused(Refusal::Failed(format!(
+                                    "reading the catalog: {e}"
+                                ))));
+                            }
+                        }
                     }
                 }
             });

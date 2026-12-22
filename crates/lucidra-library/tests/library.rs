@@ -853,3 +853,39 @@ fn owner_2026_12_22_a_catalog_that_cannot_be_read_says_so() {
     drop(h);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Owner, 2026-12-22: the first start after an upgrade showed an empty Timeline. The preload read
+/// the catalog before the writer migrated it, failed on the old schema, and no load followed.
+/// A catalog from an older build must show its items on the first start.
+#[test]
+fn owner_2026_12_22_the_first_start_after_an_upgrade_shows_the_catalog() {
+    let base = temp("upgrade-preload");
+    let pics = base.join("p");
+    const N: usize = 5;
+    media(&pics, N);
+    let data = base.join("data");
+    {
+        let mut h = Harness::start(&data, false);
+        h.lib.send(Cmd::AddRoot(pics.clone()));
+        h.settle(N);
+    }
+    // the catalog as the previous build left it (schema 4: before stable identity, owner's PC)
+    {
+        let c = rusqlite_conn(&data);
+        c.execute_batch(db::UNDO_MIGRATION_5).unwrap();
+        c.execute_batch("PRAGMA user_version = 4;").unwrap();
+    }
+    // another connection holds the write lock a moment, so the preload surely reads the old
+    // schema before the writer can migrate it (a big catalog's migration gives it that time)
+    let held = rusqlite_conn(&data);
+    held.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        held.execute_batch("ROLLBACK;").unwrap();
+    });
+    let mut h = Harness::start(&data, false);
+    h.until("the upgraded catalog's items", |h| h.items() == N);
+    release.join().unwrap();
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
