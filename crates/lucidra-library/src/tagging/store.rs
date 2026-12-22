@@ -2,9 +2,11 @@
 //! The one place that writes model results (guard `ac_tag_guard_one_writer`): `INSERT INTO tags`,
 //! `DELETE FROM tags` and the `ml_done` rows live here and nowhere else. Everything runs in the
 //! library writer's transaction (ENG-10), keyed by the permanent item id.
+use lucidra_tag::cats;
 use rusqlite::{Connection, params};
 
-use crate::search;
+use crate::kind::Kind;
+use crate::{categories, pathbytes, search};
 
 /// `ml_done.job` of the categories.
 pub const JOB_CATEGORIES: i64 = 1;
@@ -44,7 +46,13 @@ pub fn apply(conn: &Connection, w: &Write, now: i64) -> rusqlite::Result<()> {
     match &w.outcome {
         Outcome::Unchanged => {}
         Outcome::Tagged { phash, tags } => {
-            replace_tags(conn, &w.item, &w.model, tags)?;
+            // (a screen shows other pictures: it gets no scene category)
+            let screen = is_capture(conn, &w.item)?;
+            let tags: Vec<_> = (tags.iter())
+                .filter(|(tag, _)| !screen || tag == cats::SCREENSHOT)
+                .cloned()
+                .collect();
+            replace_tags(conn, &w.item, &w.model, &tags)?;
             conn.prepare_cached("UPDATE assets SET phash = ?2 WHERE id = ?1")?
                 .execute(params![w.item, phash.to_le_bytes().as_slice()])?;
         }
@@ -60,6 +68,31 @@ pub fn apply(conn: &Connection, w: &Write, now: i64) -> rusqlite::Result<()> {
         search::fts::reindex(conn, &w.item)?;
     }
     Ok(())
+}
+
+/// Whether the rules know `item` as a screenshot (unless the user said it is not) or, by its
+/// name, a screen recording.
+fn is_capture(conn: &Connection, item: &str) -> rusqlite::Result<bool> {
+    let mut st = conn.prepare_cached(
+        "SELECT a.kind, coalesce(a.is_screenshot, 0) = 1 AND NOT EXISTS(SELECT 1 FROM tags t \
+         WHERE t.asset_id = a.id AND t.tag = 'screenshot' AND t.rejected = 1), p.rel_path \
+         FROM assets a LEFT JOIN asset_paths p ON p.asset_id = a.id WHERE a.id = ?1",
+    )?;
+    let mut rows = st.query(params![item])?;
+    while let Some(r) = rows.next()? {
+        let kind: String = r.get(0)?;
+        let name: Option<Vec<u8>> = r.get(2)?;
+        let recording = kind == Kind::Video.as_str()
+            && name.is_some_and(|n| {
+                let path = pathbytes::from_bytes(&n);
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                categories::is_screen_recording(&file)
+            });
+        if r.get(1)? || recording {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `ml_done`: `job` was done on `item` (whatever job: categories here, faces in `people`). The one

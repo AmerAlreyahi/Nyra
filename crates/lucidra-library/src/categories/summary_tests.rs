@@ -224,3 +224,28 @@ fn ac_cat_3_every_category_has_english_arabic_and_a_query() {
     }
     assert!(ALL.iter().filter(|c| c.source != Source::Model).count() < 63);
 }
+
+/// AC-CAT-2: a tile knows whether it holds a video (its count then says "items").
+#[test]
+fn ac_cat_2_a_tile_says_whether_it_holds_a_video() {
+    let mut f = Fix::new("videos");
+    let still = f.put(Kind::Image, (4000, 3000), false);
+    let film = f.put(Kind::Video, (3840, 2160), false);
+    let hex = |n: u8| crate::ident::hex(&[n; 32]);
+    f.sql(&format!(
+        "INSERT INTO tags(asset_id, tag, source, model) VALUES
+            ('{s}', 'cat', 1, 'm'), ('{s}', 'sky', 1, 'm'), ('{v}', 'sky', 1, 'm');",
+        s = hex(still),
+        v = hex(film)
+    ));
+    let videos: Vec<_> = f.tiles().iter().map(|t| (t.id, t.videos)).collect();
+    assert_eq!(
+        videos,
+        [
+            ("res_4k", true),
+            ("horizontal", false),
+            ("cat", false),
+            ("sky", true)
+        ]
+    );
+}

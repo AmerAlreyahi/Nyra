@@ -4,7 +4,6 @@
 //! One source of truth for all 92 categories (12 rule-only, 2 shared rule+model, 78 model-only),
 //! their English and Arabic names, and their search query expressions.
 pub mod bursts;
-pub mod screens;
 pub mod summary;
 
 use crate::kind::Kind;
@@ -743,11 +742,11 @@ const SCREENSHOT_NAMES: &[&str] = &[
 ];
 
 /// Screenshot rule (`docs/specs/tagging.md`): photo, no `Make`/`Model`/`LensModel`, AND name /
-/// EXIF `UserComment = "Screenshot"` / PNG with known screen size.
+/// EXIF `UserComment = "Screenshot"`. Never the size: a PNG as big as a screen is as often a
+/// wallpaper (owner 2026-12-23: 110 of 409 "screenshots" were); the picture model finds the
+/// screenshots nobody named.
 pub fn is_screenshot(
     is_image: bool,
-    is_png: bool,
-    size: Option<(u32, u32)>,
     has_camera_or_lens: bool,
     file_name: &str,
     user_comment: Option<&str>,
@@ -756,12 +755,6 @@ pub fn is_screenshot(
         return false;
     }
     if user_comment.is_some_and(|u| u.trim().eq_ignore_ascii_case("screenshot")) {
-        return true;
-    }
-    if is_png
-        && let Some((w, h)) = size
-        && screens::is_screen_size(w, h)
-    {
         return true;
     }
     let low = file_name.to_lowercase();
@@ -779,6 +772,23 @@ pub fn is_screenshot(
         start += rel + 1;
     }
     false
+}
+
+const RECORDING_NAMES: &[&str] = &[
+    "screen recording",
+    "screen_recording",
+    "screen-recording",
+    "screenrecording",
+    "screenrecorder",
+    "screen_record",
+    "screencast",
+    "تسجيل الشاشة",
+];
+
+/// Whether a video's file name says it records a screen (there is no other fact to go by).
+pub fn is_screen_recording(file_name: &str) -> bool {
+    let low = file_name.to_lowercase();
+    RECORDING_NAMES.iter().any(|p| low.contains(p))
 }
 
 /// Selfie rule (`docs/specs/tagging.md`): photo whose EXIF `LensModel` contains "front" (any case)

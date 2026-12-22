@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::{Rig, jpeg, write};
 use lucidra_library::gate::Gate;
+use lucidra_library::pathbytes;
 use lucidra_library::tagging::driver::{Engine, Event, MakeThumb, Sink, Switches, Tagger};
 use lucidra_library::tagging::hold::{Holds, USER};
 use lucidra_library::tagging::pending::{self, Kinds};
@@ -78,6 +79,9 @@ impl Engine for Fake {
             .unwrap()
             .to_str()
             .unwrap()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
             .parse()
             .unwrap();
         self.calls.fetch_add(1, Ordering::SeqCst);
@@ -381,6 +385,57 @@ fn ac_tag_6_d_a_changed_file_sends_its_old_hash_and_unchanged_keeps_its_tags() {
             .iter()
             .all(|(_, old)| old.is_none())
     );
+}
+
+/// AC-TAG-9: a screenshot (the rule's flag) and a screen recording (by name) keep no scene
+/// category from the model; a screenshot the user said is not one keeps them.
+#[test]
+fn ac_tag_9_a_screenshot_or_screen_recording_gets_no_scene_category() {
+    let w = World::new("tag-9-screen", 4, |_| {});
+    let ids: Vec<String> = {
+        let rig = w.rig.lock().unwrap();
+        (0..4)
+            .map(|n| rig.item(w.root, &format!("{n}.jpg")).unwrap())
+            .collect()
+    };
+    {
+        let rig = w.rig.lock().unwrap();
+        let (a, b, c) = (&ids[0], &ids[1], &ids[2]);
+        rig.exec(&format!(
+            "UPDATE assets SET is_screenshot = 1 WHERE id IN ('{a}', '{b}');
+             INSERT INTO tags(asset_id, tag, source, rejected) VALUES('{b}', 'screenshot', 2, 1);
+             UPDATE assets SET kind = 'video' WHERE id = '{c}'"
+        ));
+        let name = pathbytes::to_bytes(Path::new("Screen Recording 2.mp4"));
+        let name: String = name.iter().map(|x| format!("{x:02x}")).collect();
+        rig.exec(&format!(
+            "UPDATE asset_paths SET rel_path = X'{name}' WHERE asset_id = '{c}'"
+        ));
+    }
+    let fake = Fake::new(|n| {
+        let mut r = tagged(n);
+        if let Reply::Tagged { tags, .. } = &mut r {
+            tags.push(Scored {
+                id: "screenshot".into(),
+                score: 0.4,
+            });
+        }
+        Ok(r)
+    });
+    let t = w.tagger(fake, MODEL);
+    assert!(t.start());
+    w.end();
+    let of = |n: usize| {
+        w.q::<String>(&format!(
+            "SELECT group_concat(tag) FROM (SELECT tag FROM tags WHERE source = 1 \
+             AND asset_id = '{}' ORDER BY tag)",
+            ids[n]
+        ))
+    };
+    assert_eq!(of(0), "screenshot");
+    assert_eq!(of(1), "dog,screenshot", "the user said it is no screenshot");
+    assert_eq!(of(2), "screenshot");
+    assert_eq!(of(3), "dog,screenshot");
 }
 
 /// AC-TAG-6e: a new model id makes every item pending again; each item's rows are replaced when it

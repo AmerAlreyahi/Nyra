@@ -48,7 +48,7 @@ pub const FACES_ID: &str = "yunet-320.1/sface-2021dec.1";
 
 /// The id stored with every category result (`tags.model`, `ml_done.model`): the model and the
 /// category table. A new one makes every item pending again (AC-TAG-6e).
-pub const CATEGORIES_ID: &str = "pe-core-t16-384.1/cats.1";
+pub const CATEGORIES_ID: &str = "pe-core-t16-384.1/cats.2";
 
 /// The release the files are downloaded from: ours, pinned by name, never `latest` (the updater's
 /// "latest" must not point at it).

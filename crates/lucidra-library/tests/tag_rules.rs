@@ -96,13 +96,13 @@ fn ac_tag_1_a_e2e_probe_and_rules_index_correctly() {
     );
     std::fs::write(pics.join("IMG_0001.jpg"), selfie_jpg).unwrap();
 
-    // 2. PNG 1170x2532 no EXIF -> is_screenshot = 1
+    // 2. PNG 1170x2532 no EXIF -> is_screenshot = 0 (its size says nothing)
     std::fs::write(pics.join("IMG_0002.png"), png(1170, 2532)).unwrap();
 
     // 3. Screenshot filename -> is_screenshot = 1
     std::fs::write(pics.join("Screenshot_20241012-101500.png"), png(64, 64)).unwrap();
 
-    // 4. 1920x1080 PNG named wallpaper.png -> is_screenshot = 1
+    // 4. 1920x1080 PNG named wallpaper.png -> is_screenshot = 0
     std::fs::write(pics.join("wallpaper.png"), png(1920, 1080)).unwrap();
 
     // 5. JPEG with UserComment = "Screenshot" (no Make/Model/LensModel) -> is_screenshot = 1
@@ -157,9 +157,9 @@ fn ac_tag_1_a_e2e_probe_and_rules_index_correctly() {
     assert_eq!((ss, sf), (0, 1));
     assert_eq!(lens.as_deref(), Some("iPhone 15 front TrueDepth camera"));
 
-    assert_eq!(check_name("IMG_0002.png").0, 1);
+    assert_eq!(check_name("IMG_0002.png").0, 0);
     assert_eq!(check_name("Screenshot_20241012-101500.png").0, 1);
-    assert_eq!(check_name("wallpaper.png").0, 1);
+    assert_eq!(check_name("wallpaper.png").0, 0);
     assert_eq!(check_name("ios_shot.jpg").0, 1);
 
     let burst0 = check_name("PXL_0.jpg");
@@ -177,9 +177,9 @@ fn ac_tag_1_a_e2e_probe_and_rules_index_correctly() {
             .unwrap()
             .len()
     };
-    assert_eq!(count("is:screenshot"), 4);
-    assert_eq!(count("tag:screenshot"), 4);
-    assert_eq!(count("Screenshots"), 4);
+    assert_eq!(count("is:screenshot"), 2);
+    assert_eq!(count("tag:screenshot"), 2);
+    assert_eq!(count("Screenshots"), 2);
     assert_eq!(count("is:selfie"), 1);
     assert_eq!(count("Selfies"), 1);
     assert_eq!(count("is:burst"), 5);
@@ -388,5 +388,46 @@ fn ac_tag_2_b_c_tags_table_fts_and_negation() {
     assert!(!not_cat.contains(&id_cat));
 
     drop(w);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Owner, 2026-12-23: 110 of 409 "Screenshots" were wallpapers, marked for their size alone. A
+/// library that has them so puts them right at its next scan; a real screenshot stays one.
+#[test]
+fn owner_2026_12_23_wallpapers_marked_as_screenshots_are_put_right() {
+    let base = temp("wallshots");
+    let pics = base.join("pics");
+    let data = base.join("data");
+    std::fs::create_dir_all(&pics).unwrap();
+    std::fs::write(pics.join("wall.png"), png(1920, 1080)).unwrap();
+    std::fs::write(pics.join("Screenshot_1.png"), png(64, 64)).unwrap();
+    let mut h = Harness::start(&data);
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(2);
+    drop(h);
+    let shots = || -> i64 {
+        db::open_reader(&data)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM assets WHERE is_screenshot = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    {
+        // (as schema 11 left it: the wallpaper marked, nothing to read again)
+        let c = Connection::open(data.join(db::FILE)).unwrap();
+        c.execute_batch(
+            "UPDATE assets SET is_screenshot = 1; UPDATE asset_paths SET rekey = 0;
+             PRAGMA user_version = 11;",
+        )
+        .unwrap();
+    }
+    assert_eq!(shots(), 2);
+    let mut h = Harness::start(&data);
+    h.settle(2);
+    assert_eq!(shots(), 1, "only the named one is a screenshot");
+    drop(h);
     let _ = std::fs::remove_dir_all(&base);
 }

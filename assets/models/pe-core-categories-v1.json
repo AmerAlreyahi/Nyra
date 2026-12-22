@@ -3,8 +3,8 @@
   "model": "PE-Core-T16-384",
   "source": "hf-hub:timm/PE-Core-T-16-384",
   "binary": "pe-core-categories-v1.f16.bin",
-  "binary_bytes": 81936,
-  "binary_sha256": "0720cd7e8c5d8d70cc6f663e662ccfa57ac0d9935421a3153f5d3edc27e6529b",
+  "binary_bytes": 89104,
+  "binary_sha256": "1b987e824af983922f8154a4098474ef3dec94f8fd6597e9d7782e5a115c835f",
   "format": "NYRACAT1",
   "header_bytes": 16,
   "dtype": "float16_le",
@@ -13,11 +13,10 @@
   "logit_scale": 100.0,
   "default_threshold": 0.385,
   "recommended_gating": {
-    "cosine_floor": "per_category_threshold",
     "softmax_temperature": 100.0,
-    "softmax_min_prob": 0.05,
-    "high_precision_softmax_min_prob": 0.1,
-    "min_margin_over_median": 0.065
+    "cosine_floor": "per_category threshold",
+    "probability_floor": "per_category min_prob, over categories and background rows",
+    "background_top_means": "no category"
   },
   "min_f16_cosine": 0.99999988,
   "categories": [
@@ -31,7 +30,8 @@
         "a photo of a person",
         "a photo of people",
         "a candid photograph of a person"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 1,
@@ -43,7 +43,8 @@
         "a portrait photo of a person",
         "a close-up headshot portrait of someone",
         "a studio portrait photograph"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 2,
@@ -55,7 +56,8 @@
         "a selfie photo taken with a front camera",
         "a person taking a selfie",
         "a close-up selfie photograph"
-      ]
+      ],
+      "min_prob": 0.484
     },
     {
       "index": 3,
@@ -67,7 +69,8 @@
         "a group photo of friends or colleagues",
         "a posed photograph of a group of people",
         "people posing together for a group picture"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 4,
@@ -79,7 +82,8 @@
         "a photo of a baby",
         "a photograph of a newborn infant",
         "a close-up photo of a cute baby"
-      ]
+      ],
+      "min_prob": 0.211
     },
     {
       "index": 5,
@@ -91,7 +95,8 @@
         "a photo of a young child",
         "a photo of children playing",
         "a candid photograph of a kid"
-      ]
+      ],
+      "min_prob": 0.721
     },
     {
       "index": 6,
@@ -103,7 +108,8 @@
         "a family photo with parents and children",
         "a warm portrait of a family together",
         "a photograph of family members"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 7,
@@ -115,7 +121,8 @@
         "a photo of a romantic couple together",
         "two people posing together as a couple",
         "a photograph of a couple"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 8,
@@ -127,7 +134,8 @@
         "a photo of a large crowd of people",
         "a crowded public gathering",
         "many people gathered in a crowd"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 9,
@@ -139,7 +147,8 @@
         "a photo of an animal",
         "a wildlife photograph of a wild animal",
         "a photo of a creature in nature"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 10,
@@ -151,7 +160,8 @@
         "a photo of a household pet",
         "a photo of a pet animal at home",
         "a cute domestic pet"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 11,
@@ -163,7 +173,8 @@
         "a photo of a cat",
         "a close-up photo of a domestic cat",
         "a photograph of a kitten"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 12,
@@ -175,7 +186,8 @@
         "a photo of a dog",
         "a close-up photo of a dog",
         "a photograph of a puppy"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 13,
@@ -187,7 +199,8 @@
         "a photo of a bird",
         "a wildlife photo of a bird perched or flying",
         "a close-up photograph of a wild bird"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 14,
@@ -199,7 +212,8 @@
         "a photo of a horse",
         "a photograph of horses in a field",
         "a photo of a horse outdoors"
-      ]
+      ],
+      "min_prob": 0.94
     },
     {
       "index": 15,
@@ -211,7 +225,8 @@
         "a photo of a fish",
         "an underwater photo of fish swimming",
         "a photo of fish in an aquarium"
-      ]
+      ],
+      "min_prob": 0.314
     },
     {
       "index": 16,
@@ -223,7 +238,8 @@
         "a macro photo of a butterfly",
         "a close-up photo of an insect or beetle",
         "a photograph of a butterfly on a flower"
-      ]
+      ],
+      "min_prob": 0.158
     },
     {
       "index": 17,
@@ -235,7 +251,8 @@
         "a wide landscape photograph of nature",
         "a scenic outdoor landscape view",
         "a natural scenery landscape photo"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 18,
@@ -247,7 +264,8 @@
         "a photo of mountains",
         "a landscape photo of mountain peaks",
         "a scenic view of a mountain range"
-      ]
+      ],
+      "min_prob": 0.151
     },
     {
       "index": 19,
@@ -259,7 +277,8 @@
         "a photo of a sandy beach",
         "a coastal beach by the ocean",
         "a seaside beach scene"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 20,
@@ -271,7 +290,8 @@
         "a photo of the sea",
         "a photograph of open ocean waves",
         "a view of the blue sea"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 21,
@@ -283,7 +303,8 @@
         "a photo of a calm lake",
         "a photo of a flowing river",
         "a scenic view of a lake surrounded by nature"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 22,
@@ -295,7 +316,8 @@
         "a photo of a waterfall",
         "a scenic waterfall cascading over rocks",
         "a nature photograph of a waterfall"
-      ]
+      ],
+      "min_prob": 0.587
     },
     {
       "index": 23,
@@ -307,7 +329,8 @@
         "a photo of the sky with clouds",
         "a wide view of blue sky and white clouds",
         "a photograph looking up at the sky"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 24,
@@ -319,7 +342,8 @@
         "a photo of a colorful sunset",
         "a sunset sky over the horizon",
         "golden hour sunset light"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 25,
@@ -331,7 +355,8 @@
         "a night photograph",
         "a dark outdoor scene taken at night",
         "a photo of illuminated streets at night"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 26,
@@ -343,7 +368,8 @@
         "a photo of a starry night sky",
         "a photograph of the moon in the night sky",
         "astrophotography of the Milky Way and stars"
-      ]
+      ],
+      "min_prob": 0.493
     },
     {
       "index": 27,
@@ -355,7 +381,8 @@
         "a photo of snow in winter",
         "a snowy winter landscape",
         "ground and trees covered in white snow"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 28,
@@ -367,7 +394,8 @@
         "a photo of a desert",
         "sand dunes in an arid desert landscape",
         "a wide view of a dry desert"
-      ]
+      ],
+      "min_prob": 0.808
     },
     {
       "index": 29,
@@ -379,7 +407,8 @@
         "a photo of a dense forest",
         "woodland trees inside a forest",
         "a trail through a green forest"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 30,
@@ -391,7 +420,8 @@
         "a photo of a tree",
         "a large tree with leaves and branches",
         "a photograph of trees outdoors"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 31,
@@ -403,7 +433,8 @@
         "a photo of a flower",
         "a close-up photograph of blooming flowers",
         "colorful flower petals"
-      ]
+      ],
+      "min_prob": 0.297
     },
     {
       "index": 32,
@@ -415,7 +446,8 @@
         "a photo of a green plant",
         "a close-up of indoor or outdoor plants and leaves",
         "a potted plant with foliage"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 33,
@@ -427,7 +459,8 @@
         "a photo of a public park or botanical garden",
         "a landscaped backyard garden with greenery",
         "a scenic park pathway with trees and grass"
-      ]
+      ],
+      "min_prob": 0.222
     },
     {
       "index": 34,
@@ -439,7 +472,8 @@
         "a photo of rain falling",
         "wet streets and raindrops on a rainy day",
         "people with umbrellas in the rain"
-      ]
+      ],
+      "min_prob": 0.446
     },
     {
       "index": 35,
@@ -451,7 +485,8 @@
         "a photo of a city skyline",
         "an urban cityscape with tall buildings",
         "a wide view of a city"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 36,
@@ -463,7 +498,8 @@
         "a photo of a city street",
         "a street view with sidewalks and buildings",
         "a paved road or urban street scene"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 37,
@@ -475,7 +511,8 @@
         "a photo of a building",
         "the exterior facade of a building",
         "a photograph of a multi-story building"
-      ]
+      ],
+      "min_prob": 0.363
     },
     {
       "index": 38,
@@ -487,7 +524,8 @@
         "an architectural photograph of a structure",
         "detailed building architecture and facade",
         "geometric modern or classic architecture"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 39,
@@ -499,7 +537,8 @@
         "a photo of a bridge",
         "a bridge spanning over water or a valley",
         "a suspension or arch bridge photograph"
-      ]
+      ],
+      "min_prob": 0.624
     },
     {
       "index": 40,
@@ -511,7 +550,8 @@
         "a photo of a mosque",
         "Islamic mosque architecture with domes and minarets",
         "an exterior or interior photo of a mosque"
-      ]
+      ],
+      "min_prob": 0.922
     },
     {
       "index": 41,
@@ -523,7 +563,8 @@
         "a photo of a church",
         "a cathedral or church building",
         "historic church architecture"
-      ]
+      ],
+      "min_prob": 0.753
     },
     {
       "index": 42,
@@ -535,7 +576,8 @@
         "a photo of a historic castle or fortress",
         "ancient stone ruins or heritage monument",
         "a medieval castle exterior"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 43,
@@ -547,7 +589,8 @@
         "an interior photo of a room inside a house",
         "a living room interior with furniture",
         "indoor home interior design"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 44,
@@ -559,7 +602,8 @@
         "a photo of a home kitchen",
         "a kitchen counter with stove and cabinets",
         "an indoor kitchen room"
-      ]
+      ],
+      "min_prob": 0.638
     },
     {
       "index": 45,
@@ -571,7 +615,8 @@
         "a photo of a bedroom",
         "a cozy bedroom with a bed and pillows",
         "an indoor hotel or home bedroom"
-      ]
+      ],
+      "min_prob": 0.141
     },
     {
       "index": 46,
@@ -583,7 +628,8 @@
         "a photo of an office desk workspace",
         "an indoor office room with desks and chairs",
         "a computer desk setup in a workspace"
-      ]
+      ],
+      "min_prob": 0.834
     },
     {
       "index": 47,
@@ -595,7 +641,8 @@
         "a photo of food",
         "a plate with a cooked meal",
         "a close-up photograph of delicious food"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 48,
@@ -607,7 +654,8 @@
         "a photo of a drink in a glass",
         "a cold beverage or juice glass",
         "a refreshing drink on a table"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 49,
@@ -619,7 +667,8 @@
         "a photo of a cup of coffee",
         "a latte or espresso cup on a table",
         "a hot cup of tea or coffee"
-      ]
+      ],
+      "min_prob": 0.503
     },
     {
       "index": 50,
@@ -631,7 +680,8 @@
         "a photo of a sweet dessert or cake",
         "pastries, cookies, or ice cream dessert",
         "a close-up of a dessert plate"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 51,
@@ -643,7 +693,8 @@
         "a photo of fresh fruit",
         "apples, oranges, berries, or bananas",
         "a bowl of fresh ripe fruit"
-      ]
+      ],
+      "min_prob": 0.349
     },
     {
       "index": 52,
@@ -655,7 +706,8 @@
         "a photo inside a restaurant or cafe",
         "a dining table set at a restaurant",
         "an outdoor cafe seating area"
-      ]
+      ],
+      "min_prob": 0.471
     },
     {
       "index": 53,
@@ -667,7 +719,8 @@
         "a photo of cooking food in a pan or pot",
         "preparing ingredients on a kitchen cutting board",
         "someone cooking in a kitchen"
-      ]
+      ],
+      "min_prob": 0.215
     },
     {
       "index": 54,
@@ -679,7 +732,8 @@
         "a photo of a car",
         "an automobile parked or driving on a road",
         "a photograph of a passenger car"
-      ]
+      ],
+      "min_prob": 0.314
     },
     {
       "index": 55,
@@ -691,7 +745,8 @@
         "a photo of a bicycle",
         "a person riding a bicycle",
         "a parked pedal bike"
-      ]
+      ],
+      "min_prob": 0.542
     },
     {
       "index": 56,
@@ -703,7 +758,8 @@
         "a photo of a motorcycle",
         "a motorbike parked or on a road",
         "someone riding a motorcycle"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 57,
@@ -715,7 +771,8 @@
         "a photo of a public transit bus",
         "a city bus or coach on a street",
         "a photograph of a passenger bus"
-      ]
+      ],
+      "min_prob": 0.752
     },
     {
       "index": 58,
@@ -727,7 +784,8 @@
         "a photo of a train",
         "a passenger train on railway tracks",
         "a train at a railway station"
-      ]
+      ],
+      "min_prob": 0.202
     },
     {
       "index": 59,
@@ -739,7 +797,8 @@
         "a photo of an airplane",
         "a commercial jet aircraft in the sky or at an airport",
         "an airplane wing view or plane taking off"
-      ]
+      ],
+      "min_prob": 0.539
     },
     {
       "index": 60,
@@ -751,7 +810,8 @@
         "a photo of a boat on the water",
         "a sailboat or ship on the sea",
         "a small boat docked in a harbor"
-      ]
+      ],
+      "min_prob": 0.433
     },
     {
       "index": 61,
@@ -763,7 +823,8 @@
         "a photo of a camping tent pitched outdoors",
         "a campsite with a tent and campfire",
         "people camping in tents in the woods"
-      ]
+      ],
+      "min_prob": 0.282
     },
     {
       "index": 62,
@@ -775,7 +836,8 @@
         "a photo of a painting or fine artwork",
         "an oil or watercolor painting on canvas",
         "a drawing or artistic illustration"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 63,
@@ -787,7 +849,8 @@
         "a photo of a statue or sculpture",
         "a carved stone or bronze sculpture",
         "a public monument statue"
-      ]
+      ],
+      "min_prob": 0.714
     },
     {
       "index": 64,
@@ -799,7 +862,8 @@
         "a photo inside a museum or art gallery",
         "museum exhibition hall with display cases",
         "visitors looking at exhibits in a museum"
-      ]
+      ],
+      "min_prob": 0.399
     },
     {
       "index": 65,
@@ -811,7 +875,8 @@
         "a photo of a sports game or match",
         "athletes playing sport on a field or court",
         "people exercising or doing fitness sports"
-      ]
+      ],
+      "min_prob": 0.545
     },
     {
       "index": 66,
@@ -823,7 +888,8 @@
         "a photo of a swimming pool",
         "people swimming in a pool",
         "clear blue water in an outdoor pool"
-      ]
+      ],
+      "min_prob": 0.549
     },
     {
       "index": 67,
@@ -835,7 +901,8 @@
         "a photo of a live music concert on stage",
         "a musician playing a musical instrument",
         "a guitar, piano, or band performance"
-      ]
+      ],
+      "min_prob": 0.966
     },
     {
       "index": 68,
@@ -847,7 +914,8 @@
         "a photo of a birthday party or celebration",
         "people celebrating at a party with balloons or cake",
         "a festive indoor celebration"
-      ]
+      ],
+      "min_prob": 0.778
     },
     {
       "index": 69,
@@ -859,7 +927,8 @@
         "a wedding photograph of a bride and groom",
         "a wedding ceremony or reception",
         "wedding flowers, rings, or wedding celebration"
-      ]
+      ],
+      "min_prob": 0.549
     },
     {
       "index": 70,
@@ -871,7 +940,8 @@
         "a photo of colorful fireworks in the night sky",
         "fireworks bursting over a city at night",
         "a night photograph of a fireworks display"
-      ]
+      ],
+      "min_prob": 0.338
     },
     {
       "index": 71,
@@ -883,7 +953,8 @@
         "a photo or scan of a printed paper document",
         "a page with printed text and paragraphs",
         "a photograph of paperwork or an official form"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 72,
@@ -895,7 +966,8 @@
         "a photo of a paper shopping receipt",
         "a printed store receipt or cash register bill",
         "an invoice or itemized paper receipt"
-      ]
+      ],
+      "min_prob": 0.773
     },
     {
       "index": 73,
@@ -907,7 +979,8 @@
         "a screenshot of a computer desktop user interface",
         "a mobile phone screen screenshot showing an app",
         "a digital software window or web browser screenshot"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 74,
@@ -919,7 +992,8 @@
         "a photo of handwritten notes on a whiteboard",
         "a notebook page with handwritten notes or diagrams",
         "a classroom blackboard or whiteboard with writing"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 75,
@@ -931,7 +1005,8 @@
         "a photo of an open book",
         "a stack of books on a table or shelf",
         "a close-up photograph of a printed book"
-      ]
+      ],
+      "min_prob": 0.194
     },
     {
       "index": 76,
@@ -943,7 +1018,8 @@
         "a photo of a laptop computer on a desk",
         "a desktop computer monitor and keyboard",
         "someone working on a laptop"
-      ]
+      ],
+      "min_prob": 0.599
     },
     {
       "index": 77,
@@ -955,7 +1031,8 @@
         "a photo of a smartphone held in a hand",
         "a mobile phone lying on a table",
         "a close-up of a smartphone device"
-      ]
+      ],
+      "min_prob": 0.1
     },
     {
       "index": 78,
@@ -967,7 +1044,8 @@
         "a photo of a digital camera or lens",
         "a DSLR or mirrorless photography camera",
         "a close-up of a camera body and lens"
-      ]
+      ],
+      "min_prob": 0.229
     },
     {
       "index": 79,
@@ -979,6 +1057,67 @@
         "a photo inside a retail shop or supermarket",
         "an outdoor street market with stalls and goods",
         "store shelves or storefront display"
+      ],
+      "min_prob": 0.938
+    }
+  ],
+  "background": [
+    {
+      "id": "bg_abstract",
+      "prompts": [
+        "abstract art",
+        "an abstract wallpaper with colorful shapes",
+        "a fractal pattern",
+        "an abstract 3D render"
+      ]
+    },
+    {
+      "id": "bg_gradient",
+      "prompts": [
+        "a smooth color gradient background",
+        "a blurry plain color background",
+        "a plain solid colored background"
+      ]
+    },
+    {
+      "id": "bg_texture",
+      "prompts": [
+        "a repeating texture or pattern",
+        "a close-up of a surface texture",
+        "a geometric pattern wallpaper"
+      ]
+    },
+    {
+      "id": "bg_logo",
+      "prompts": [
+        "a logo",
+        "a company logo on a plain background",
+        "an icon or emblem with text"
+      ]
+    },
+    {
+      "id": "bg_illustration",
+      "prompts": [
+        "a digital illustration",
+        "a cartoon drawing",
+        "anime artwork",
+        "a digital painting or concept art"
+      ]
+    },
+    {
+      "id": "bg_render",
+      "prompts": [
+        "a 3D rendered image",
+        "computer generated graphics",
+        "a video game scene"
+      ]
+    },
+    {
+      "id": "bg_text",
+      "prompts": [
+        "an image containing only text",
+        "a poster with large typography",
+        "a quote written on a plain background"
       ]
     }
   ]

@@ -21,14 +21,16 @@ use crate::thumbs;
 pub struct Tile {
     pub id: &'static str,
     pub count: u32,
+    /// Whether any of them is a video (the count then says "items", not "photos").
+    pub videos: bool,
     /// The newest item's content id (what its thumbnail is cached under).
     pub cover: Id,
 }
 
-/// A category's running total: items, and the newest (date, row).
-type Sum = (u32, (i64, i64));
+/// A category's running total: items, the newest (date, row), and whether one is a video.
+type Sum = (u32, (i64, i64), bool);
 
-const NONE: Sum = (0, (i64::MIN, 0));
+const NONE: Sum = (0, (i64::MIN, 0), false);
 
 /// The most parts the rule pass is read in (each on its own connection).
 const PARTS: usize = 4;
@@ -49,16 +51,17 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Vec<Tile>> {
             let part = part
                 .join()
                 .unwrap_or_else(|p| std::panic::resume_unwind(p))?;
-            for (sum, (count, newest)) in sums.iter_mut().zip(part) {
+            for (sum, (count, newest, videos)) in sums.iter_mut().zip(part) {
                 sum.0 += count;
                 sum.1 = sum.1.max(newest);
+                sum.2 |= videos;
             }
         }
         Ok::<_, rusqlite::Error>(())
     })?;
     let mut out = Vec::new();
     let mut key = conn.prepare("SELECT coalesce(content_id, id) FROM assets WHERE rowid = ?1")?;
-    for (c, (count, (_, row))) in ALL.iter().zip(sums) {
+    for (c, (count, (_, row), videos)) in ALL.iter().zip(sums) {
         if count == 0 {
             continue;
         }
@@ -67,6 +70,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Vec<Tile>> {
             out.push(Tile {
                 id: c.id,
                 count,
+                videos,
                 cover,
             });
         }
@@ -109,7 +113,7 @@ fn rules<'s>(
     // ponytail: one i64 holds 63 rule categories; a second column when there are more.
     debug_assert!(who.len() < 63);
     let sql = format!(
-        "SELECT a.rowid, a.sort_date, {} FROM assets a NOT INDEXED \
+        "SELECT a.rowid, a.sort_date, {}, a.kind = 'video' FROM assets a NOT INDEXED \
          WHERE a.missing_since IS NULL AND a.rowid BETWEEN ? AND ?",
         bits.join(" | ")
     );
@@ -151,10 +155,12 @@ fn part(
             continue;
         }
         let at = (r.get::<_, Option<i64>>(1)?.unwrap_or(0), r.get(0)?);
+        let video: bool = r.get::<_, Option<bool>>(3)?.unwrap_or(false);
         while mask != 0 {
             let sum = &mut sums[who[mask.trailing_zeros() as usize]];
             sum.0 += 1;
             sum.1 = sum.1.max(at);
+            sum.2 |= video;
             mask &= mask - 1;
         }
     }
@@ -170,7 +176,9 @@ fn model(conn: &Connection, sums: &mut [Sum]) -> rusqlite::Result<()> {
         .map(|(i, c)| (c.id, i))
         .collect();
     let mut count = conn.prepare(
-        "SELECT tag, count(DISTINCT asset_id) FROM tags WHERE rejected = 0 AND asset_id NOT IN \
+        "SELECT tag, count(DISTINCT asset_id), \
+         max(asset_id IN (SELECT id FROM assets WHERE kind = 'video')) FROM tags \
+         WHERE rejected = 0 AND asset_id NOT IN \
          (SELECT id FROM assets WHERE missing_since IS NOT NULL) GROUP BY tag",
     )?;
     let mut newest = conn.prepare(
@@ -190,6 +198,7 @@ fn model(conn: &Connection, sums: &mut [Sum]) -> rusqlite::Result<()> {
             continue;
         };
         sums[i].0 = r.get(1)?;
+        sums[i].2 = r.get(2)?;
         if sums[i].0 > RARE {
             wanted.insert(tag, i);
         } else {

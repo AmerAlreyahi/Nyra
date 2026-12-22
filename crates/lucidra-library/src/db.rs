@@ -196,6 +196,10 @@ pub const MIGRATIONS: &[&str] = &[
     // 11: the rejected tags alone. "Not rejected" is asked by every rule category; without it each
     // question read the whole tags table (300k rows: 50 ms of the Categories page's numbers).
     "CREATE INDEX tags_rejected ON tags(tag, asset_id) WHERE rejected = 1;",
+    // 12: the screenshot rule no longer guesses by size (wallpapers): what it marked is read again
+    // by the next scan.
+    "UPDATE asset_paths SET rekey = 1
+        WHERE asset_id IN (SELECT id FROM assets WHERE is_screenshot = 1);",
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,

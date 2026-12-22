@@ -52,11 +52,35 @@ pub fn section_words(day: i64, today: i64, n: usize, s: &Strings) -> (String, St
 
 /// "N items" (Arabic counts one, two, a few and many apart).
 pub fn items(n: usize, s: &Strings) -> String {
+    plural(
+        n,
+        [s.l_items_one, s.l_items_two, s.l_items_few, s.l_items_many],
+    )
+}
+
+/// "N photos", or "N items" when some of them are videos.
+pub fn counted(n: usize, videos: bool, s: &Strings) -> String {
+    match videos {
+        true => items(n, s),
+        false => plural(
+            n,
+            [
+                s.cats_photos_one,
+                s.cats_photos_two,
+                s.cats_photos_few,
+                s.cats_photos_many,
+            ],
+        ),
+    }
+}
+
+/// Picks `[one, two, few, many]` for `n`. Few is Arabic's 3 to 10, also 103 to 110 and so on.
+fn plural(n: usize, [one, two, few, many]: [&str; 4]) -> String {
     match n {
-        1 => s.l_items_one.to_string(),
-        2 => s.l_items_two.to_string(),
-        3..=10 => i18n::fmt(s.l_items_few, &[&group(n as u64)]),
-        _ => i18n::fmt(s.l_items_many, &[&group(n as u64)]),
+        1 => one.to_string(),
+        2 => two.to_string(),
+        _ if matches!(n % 100, 3..=10) => i18n::fmt(few, &[&group(n as u64)]),
+        _ => i18n::fmt(many, &[&group(n as u64)]),
     }
 }
 

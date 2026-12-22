@@ -496,7 +496,7 @@ fn ac_tag_8_the_real_model_agrees_with_its_reference_and_tags_the_fixtures() {
 /// '|'>` per line), makes the 320 px tier of each image the way the library does, tags it with the
 /// real model and prints per-category precision (a tag counts when it is among the acceptable ids).
 /// A category with at least 10 samples and precision under 0.70 is printed as "FAILS": it goes into
-/// `cats::DISABLED` (or gets a `cats.2` threshold). Scripts and the result: docs/perf.md.
+/// `cats::DISABLED` (or gets another `min_prob`). The result: docs/perf.md.
 #[test]
 #[ignore = "needs the model files (NYRA_MODELS) and NYRA_EVAL_CSV"]
 fn ac_tag_9_category_precision_on_an_evaluation_set() {
@@ -505,6 +505,8 @@ fn ac_tag_9_category_precision_on_an_evaluation_set() {
         std::fs::read_to_string(std::env::var("NYRA_EVAL_CSV").expect("NYRA_EVAL_CSV")).unwrap();
     let pe = lucidra_tag::pe::Pe::load(&models).unwrap();
     let table = lucidra_tag::cats::table();
+    let mut dump = std::env::var_os("NYRA_EVAL_EMBEDDINGS")
+        .map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
     use std::collections::BTreeMap;
     let mut per: BTreeMap<String, (u32, u32)> = BTreeMap::new();
     let (mut photos, mut tagged, mut hit) = (0u32, 0u32, 0u32);
@@ -520,7 +522,16 @@ fn ac_tag_9_category_precision_on_an_evaluation_set() {
             continue;
         };
         photos += 1;
-        let tags = table.score(&pe.embed(&rgba).unwrap());
+        let embedding = pe.embed(&rgba).unwrap();
+        if let Some(out) = &mut dump {
+            // (the path, then the raw f32 embedding: what the floors are fitted on)
+            use std::io::Write as _;
+            writeln!(out, "{path}").unwrap();
+            for x in &embedding {
+                out.write_all(&x.to_le_bytes()).unwrap();
+            }
+        }
+        let tags = table.score(&embedding);
         if tags.iter().any(|t| ok.contains(&t.id.as_str())) {
             hit += 1;
         }
