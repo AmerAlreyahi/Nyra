@@ -58,12 +58,12 @@ pub fn layer<'a>(
 }
 
 /// The menu's rows' (label, hint, submenu).
-fn labels(menu: &Menu, s: &'static Strings) -> Vec<(&'static str, Option<&'static str>, bool)> {
+fn labels<'a>(menu: &'a Menu, s: &'static Strings) -> Vec<(&'a str, Option<&'static str>, bool)> {
     menu.rows
         .iter()
         .map(|r| {
             let v = vocab(r.action, s);
-            (v.label, v.key, v.submenu)
+            (menu.label(r.action, s), v.key, v.submenu)
         })
         .collect()
 }
@@ -108,7 +108,7 @@ fn cards<'a>(
         }
         items.push(kit::row(kit::Row {
             icon: v.icon,
-            label: v.label,
+            label: menu.label(r.action, s),
             hint: if v.submenu { None } else { v.key },
             submenu: v.submenu,
             checked: r.checked,

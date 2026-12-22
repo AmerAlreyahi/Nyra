@@ -30,12 +30,12 @@ pub enum PeopleCmd {
         id: i64,
         hidden: bool,
     },
-    /// "Not this person": the faces of `person` in the photo `asset` (its permanent id).
+    /// "Not this person": the faces of `person` in the photos `assets` (their permanent ids).
     NotThisPerson {
         person: i64,
-        asset: String,
+        assets: Vec<String>,
     },
-    UndoReject(RejectUndo),
+    UndoReject(Vec<RejectUndo>),
     /// "Use as <name>'s photo".
     UseAsPhoto {
         person: i64,
@@ -66,7 +66,7 @@ pub enum PeopleDone {
     },
     Rejected {
         person: i64,
-        undo: RejectUndo,
+        undo: Vec<RejectUndo>,
     },
     Cover {
         person: i64,
@@ -140,14 +140,21 @@ pub fn run(w: &mut Writer, c: PeopleCmd) -> rusqlite::Result<PeopleDone> {
             true => PeopleDone::Hidden { id, hidden },
             false => PeopleDone::Nothing,
         },
-        PeopleCmd::NotThisPerson { person, asset } => {
-            match reject_photo(w, PersonId(person), &asset)? {
-                Some(undo) => PeopleDone::Rejected { person, undo },
-                None => PeopleDone::Nothing,
+        PeopleCmd::NotThisPerson { person, assets } => {
+            let mut undo = Vec::new();
+            for asset in &assets {
+                undo.extend(reject_photo(w, PersonId(person), asset)?);
+            }
+            match undo.is_empty() {
+                false => PeopleDone::Rejected { person, undo },
+                true => PeopleDone::Nothing,
             }
         }
         PeopleCmd::UndoReject(u) => {
-            undo_reject(w, &u)?;
+            // (newest first: the cover the first rejection cleared comes back)
+            for one in u.iter().rev() {
+                undo_reject(w, one)?;
+            }
             PeopleDone::Undone
         }
         PeopleCmd::UseAsPhoto { person, asset } => {

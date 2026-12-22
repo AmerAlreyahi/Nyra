@@ -186,6 +186,16 @@ impl Selection {
         self.changed();
     }
 
+    /// `key` alone selected (a right-click outside the selection).
+    pub fn only(&mut self, which: Which, key: Key) {
+        self.enter(which);
+        self.keys.clear();
+        self.keys.insert(key);
+        self.anchor = Some(key);
+        self.cursor = Some(key);
+        self.changed();
+    }
+
     fn enter(&mut self, which: Which) {
         if self.grid != Some(which) {
             self.keys.clear();

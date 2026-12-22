@@ -103,7 +103,7 @@ impl State {
 
     /// ♥ on every selected item, or off when all of them already are: one write per item on the
     /// database's thread, one catalog copy for the batch.
-    pub(super) fn favorite_selected(&mut self) -> Task<Message> {
+    pub(crate) fn favorite_selected(&mut self) -> Task<Message> {
         let Some(which) = self.select.grid() else {
             return Task::none();
         };

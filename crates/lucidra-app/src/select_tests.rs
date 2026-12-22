@@ -687,3 +687,106 @@ fn ac_sel_2_the_edge_scrolls_faster_the_closer_the_pointer() {
     );
     assert!(super::drag::scroll_speed(2.0, h) < super::drag::scroll_speed(30.0, h));
 }
+
+/// The tile menu of item `i`, right-clicked.
+fn menu_on(s: &mut State, i: u32) {
+    use crate::context::{Msg as C, Place};
+    let k = key(s, i);
+    let place = Place::Tile {
+        item: i,
+        id: k.asset,
+        file: k.file,
+        from: From::Timeline,
+    };
+    let _ = s.update(Message::Ctx(C::Open(
+        place,
+        iced::Point::new(100.0, 100.0),
+        false,
+    )));
+}
+
+/// Picks `action`'s row in the open menu.
+fn pick(s: &mut State, action: crate::context::Action) {
+    let rows = &s.ctx.as_ref().expect("a menu").rows;
+    let i = rows.iter().position(|r| r.action == action).expect("a row");
+    let _ = s.update(Message::Ctx(crate::context::Msg::Pick(i)));
+}
+
+fn rows_of(s: &State) -> Vec<crate::context::Action> {
+    let m = s.ctx.as_ref().expect("a menu");
+    m.rows.iter().map(|r| r.action).collect()
+}
+
+/// AC-SEL-5: a right-click on a selected tile is a menu for the whole selection: one-item rows
+/// are not there, the Trash row says the count, and ♥ and Copy take every selected item.
+#[test]
+fn ac_sel_5_the_menu_on_a_selected_tile_acts_on_every_selected_item() {
+    use crate::context::Action as A;
+    let mut s = state(10);
+    for i in [1, 2, 4] {
+        press(&mut s, i, Modifiers::COMMAND);
+    }
+    menu_on(&mut s, 2);
+    assert_eq!(s.select.len(), 3, "the selection stays");
+    // (one-item actions hidden for many: no Open, Select, Show in folder, Open with)
+    assert_eq!(rows_of(&s), [A::AddFavorite, A::Copy, A::MoveToTrash]);
+    assert_eq!(
+        s.ctx
+            .as_ref()
+            .unwrap()
+            .label(A::MoveToTrash, crate::i18n::s()),
+        "Move 3 to Trash"
+    );
+    let k = key(&s, 2);
+    assert_eq!(s.tile_targets(2, k, true), [1, 2, 4], "Copy's files");
+    let before = s.library.sent_count();
+    pick(&mut s, A::AddFavorite);
+    assert_eq!(s.library.sent_count() - before, 3, "one write per item");
+}
+
+/// AC-SEL-5: a right-click outside the selection replaces it with that tile (as file managers
+/// do); with nothing selected it starts no selection.
+#[test]
+fn ac_sel_5_a_right_click_outside_the_selection_replaces_it() {
+    use crate::context::Action as A;
+    let mut s = state(10);
+    menu_on(&mut s, 5);
+    assert!(!s.select.active(), "no mode from a right-click");
+    press(&mut s, 1, Modifiers::COMMAND);
+    press(&mut s, 2, Modifiers::COMMAND);
+    menu_on(&mut s, 5);
+    assert_eq!(s.select.len(), 1);
+    assert!(s.select.has(&key(&s, 5)));
+    for one in [A::Open, A::ShowInFolder, A::OpenWith] {
+        assert!(rows_of(&s).contains(&one), "{one:?}");
+    }
+    assert_eq!(
+        s.ctx
+            .as_ref()
+            .unwrap()
+            .label(A::MoveToTrash, crate::i18n::s()),
+        "Move to trash"
+    );
+    pick(&mut s, A::MoveToTrash);
+    let files = &s.prefs.trash.as_ref().expect("the card").ask.files;
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, PathBuf::from("/pics/IMG_000005.jpg"));
+}
+
+/// AC-SEL-5, AC-SEL-6: Move to Trash from the menu is the Del key's path: one card for the batch,
+/// one Undo batch.
+#[test]
+fn ac_sel_6_a_menu_trash_is_one_batch_with_one_undo() {
+    let mut s = state(10);
+    for i in [1, 2, 4] {
+        press(&mut s, i, Modifiers::COMMAND);
+    }
+    menu_on(&mut s, 4);
+    pick(&mut s, crate::context::Action::MoveToTrash);
+    let files = s.prefs.trash.as_ref().expect("the card").ask.files.clone();
+    assert_eq!(files.len(), 3);
+    let answers = files.iter().map(|t| (t.path.clone(), Ok(()))).collect();
+    let _ = s.update(Message::Select(Msg::Trashed(files, answers)));
+    assert_eq!(s.undo.take_last_batch(s.now).len(), 3);
+    assert!(s.undo.is_empty());
+}

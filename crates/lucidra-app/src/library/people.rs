@@ -48,7 +48,7 @@ pub enum Banner {
     /// "Removed from Sara · Undo".
     Rejected {
         person: Option<String>,
-        undo: RejectUndo,
+        undo: Vec<RejectUndo>,
     },
     /// "Same person?": `id` was given `name`, which `other` already has.
     Same { id: i64, name: String },
@@ -67,7 +67,8 @@ pub enum PeopleMsg {
     MergeCancel,
     Hide(i64, bool),
     /// The photo at this catalog item on the open person's page.
-    NotThisPerson(Id),
+    /// The photos (permanent item ids): one rejection batch, one Undo.
+    NotThisPerson(Vec<Id>),
     UseAsPhoto(Id),
     Undo,
     Dismiss,
@@ -233,15 +234,19 @@ impl Library {
                 }
             }
             PeopleMsg::Hide(id, hidden) => self.people_cmd(PeopleCmd::Hide { id, hidden }),
-            PeopleMsg::NotThisPerson(item) | PeopleMsg::UseAsPhoto(item) => {
+            PeopleMsg::NotThisPerson(items) => {
+                let Some(person) = self.open_person_id() else {
+                    return;
+                };
+                let assets = items.iter().map(lucidra_library::ident::hex).collect();
+                self.people_cmd(PeopleCmd::NotThisPerson { person, assets });
+            }
+            PeopleMsg::UseAsPhoto(item) => {
                 let Some(person) = self.open_person_id() else {
                     return;
                 };
                 let asset = lucidra_library::ident::hex(&item);
-                self.people_cmd(match m {
-                    PeopleMsg::UseAsPhoto(_) => PeopleCmd::UseAsPhoto { person, asset },
-                    _ => PeopleCmd::NotThisPerson { person, asset },
-                });
+                self.people_cmd(PeopleCmd::UseAsPhoto { person, asset });
             }
             PeopleMsg::Undo => match self.people.banner.take() {
                 Some(Banner::Merged { undo, .. }) => self.people_cmd(PeopleCmd::UndoMerge(undo)),

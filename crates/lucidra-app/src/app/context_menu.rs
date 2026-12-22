@@ -22,12 +22,21 @@ impl State {
                 {
                     return Task::none();
                 }
-                // AC-CTX-3: the target follows the selection; outside selection mode a
-                // right-click acts on that one item and changes no mode
-                // ponytail: no selection mode yet (SEL); the selection's own menu comes with it.
+                // the file-manager rule: a right-click outside the selection replaces it with that
+                // tile; on a selected tile the menu is the selection's (`context::picked`). With
+                // nothing selected it acts on the one tile and starts no mode (AC-CTX-3).
+                if let Place::Tile { id, file, .. } = place
+                    && let Some(which) = self.library_grid()
+                    && self.select.active_in(which)
+                {
+                    let key = crate::select::Key { asset: id, file };
+                    if !self.select.has(&key) {
+                        self.select.only(which, key);
+                    }
+                }
                 let rows = context::rows(&place, self);
-                self.ctx =
-                    (!rows.is_empty()).then(|| context::Menu::new(place, at, rows, keyboard));
+                self.ctx = (!rows.is_empty())
+                    .then(|| context::Menu::new(place, at, rows, keyboard).counted(self));
             }
             context::Msg::KeyOpen => {
                 if self.modal != Modal::None {
@@ -155,9 +164,10 @@ impl State {
                         }
                     }
                     Key::Letter(c) => {
-                        let labels: Vec<&str> = (m.rows.iter())
-                            .map(|r| context::vocab(r.action, s).label)
+                        let labels: Vec<String> = (m.rows.iter())
+                            .map(|r| m.label(r.action, s).to_string())
                             .collect();
+                        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
                         m.typed(c, Instant::now(), &labels);
                     }
                 }
@@ -185,11 +195,35 @@ impl State {
         Task::none()
     }
 
+    /// The catalog items a tile's menu acts on: the whole selection (`many`), else the tile's own,
+    /// found again by its key (a catalog may have come in between).
+    pub(crate) fn tile_targets(&self, item: u32, key: crate::select::Key, many: bool) -> Vec<u32> {
+        let Some(cat) = self.library.catalog.as_ref() else {
+            return vec![];
+        };
+        if many {
+            return self.select.grid().map_or_else(Vec::new, |w| {
+                self.select.items_in(cat, self.library.items_of(w))
+            });
+        }
+        let same = |it: &lucidra_library::Item| crate::select::Key::of(it) == key;
+        match cat.items.get(item as usize) {
+            Some(it) if same(it) => vec![item],
+            _ => cat
+                .items
+                .iter()
+                .position(same)
+                .map(|i| i as u32)
+                .into_iter()
+                .collect(),
+        }
+    }
+
     /// Does what a picked row says, on what the menu was opened on.
     pub(super) fn ctx_act(&mut self, place: Place, action: Action) -> Task<Message> {
         use lucidra_kit::float_player::Press as Fp;
         use lucidra_kit::now_playing::Press as Np;
-        let file = |path: Option<std::path::PathBuf>, open: bool| -> Task<Message> {
+        let file_job = |path: Option<std::path::PathBuf>, open: bool| -> Task<Message> {
             let Some(path) = path else {
                 return Task::none();
             };
@@ -226,7 +260,7 @@ impl State {
             (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
             (Place::ViewerImage, Action::HideControls) => self.viewer_msg(viewer::Msg::Zen),
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
-                file(self.viewer.current().cloned(), false)
+                file_job(self.viewer.current().cloned(), false)
             }
             (Place::ViewerImage | Place::ViewerError, Action::Rename) => {
                 self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Rename))
@@ -234,7 +268,9 @@ impl State {
             (Place::ViewerImage | Place::ViewerError, Action::MoveToTrash) => {
                 self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Ask))
             }
-            (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
+            (Place::ViewerImage, Action::OpenWith) => {
+                file_job(self.viewer.current().cloned(), true)
+            }
             (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
             (Place::ViewerImage, Action::AddFavorite | Action::RemoveFavorite) => {
                 self.favourite_shown()
@@ -251,16 +287,6 @@ impl State {
             (Place::Person(id), Action::HidePerson | Action::ShowPerson) => self.library_msg(
                 library::Msg::People(PeopleMsg::Hide(id, action == Action::HidePerson)),
             ),
-            (Place::Tile { item, .. }, Action::UseAsPhoto | Action::NotThisPerson) => {
-                // (the permanent item id: what the faces are keyed by)
-                match self.library.catalog.as_ref().map(|c| c.item_id(item)) {
-                    Some(id) => self.library_msg(library::Msg::People(match action {
-                        Action::UseAsPhoto => PeopleMsg::UseAsPhoto(id),
-                        _ => PeopleMsg::NotThisPerson(id),
-                    })),
-                    None => Task::none(),
-                }
-            }
             // a library tile
             (
                 Place::Tile {
@@ -277,40 +303,61 @@ impl State {
                     file,
                 }))
             }
-            (Place::Tile { id, file, .. }, Action::MoveToTrash) => {
+            // the rest act on every tile the menu is for: the selection, or this one (`targets`)
+            (ref place @ Place::Tile { item, id, file, .. }, action) => {
+                let many = context::picked(place, self) > 1;
                 let key = crate::select::Key { asset: id, file };
-                self.select_msg(match self.select.has(&key) {
-                    true => crate::select::Msg::Trash,
-                    false => crate::select::Msg::TrashTile(key),
-                })
-            }
-            (Place::Tile { id, .. }, Action::AddFavorite | Action::RemoveFavorite) => {
-                self.library_msg(library::Msg::Favorite(id, action == Action::AddFavorite))
-            }
-            (Place::Tile { item, id, .. }, Action::Copy) => {
-                // ponytail: one tile (no selection yet); Copy acts on the selection with SEL
-                let path = self.library.catalog.as_ref().and_then(|c| {
-                    let i = match c.items.get(item as usize) {
-                        Some(it) if it.id == id => item,
-                        _ => c.items.iter().position(|it| it.id == id)? as u32,
-                    };
-                    c.path(i)
-                });
-                match path {
-                    Some(p) => copy(lucidra_platform::clipboard::Content::Files(vec![p])),
-                    None => Task::none(),
+                match action {
+                    Action::MoveToTrash => self.select_msg(match self.select.has(&key) {
+                        true => crate::select::Msg::Trash,
+                        false => crate::select::Msg::TrashTile(key),
+                    }),
+                    Action::AddFavorite | Action::RemoveFavorite if many => {
+                        self.favorite_selected()
+                    }
+                    Action::AddFavorite | Action::RemoveFavorite => {
+                        self.library_msg(library::Msg::Favorite(id, action == Action::AddFavorite))
+                    }
+                    _ => {
+                        let targets = self.tile_targets(item, key, many);
+                        let Some(cat) = self.library.catalog.as_ref() else {
+                            return Task::none();
+                        };
+                        let first = targets.first().copied();
+                        match action {
+                            Action::Copy => {
+                                let paths: Vec<_> = targets
+                                    .iter()
+                                    .filter(|&&i| !self.library.offline(i))
+                                    .filter_map(|&i| cat.path(i))
+                                    .collect();
+                                match paths.is_empty() {
+                                    true => Task::none(),
+                                    false => {
+                                        copy(lucidra_platform::clipboard::Content::Files(paths))
+                                    }
+                                }
+                            }
+                            Action::ShowInFolder | Action::OpenWith => file_job(
+                                first.and_then(|i| cat.path(i)),
+                                action == Action::OpenWith,
+                            ),
+                            Action::UseAsPhoto | Action::NotThisPerson => {
+                                // (the permanent item ids: what the faces are keyed by)
+                                let ids: Vec<_> = targets.iter().map(|&i| cat.item_id(i)).collect();
+                                let msg = match (action, ids.first()) {
+                                    (Action::UseAsPhoto, Some(&id)) => PeopleMsg::UseAsPhoto(id),
+                                    (Action::NotThisPerson, Some(_)) => {
+                                        PeopleMsg::NotThisPerson(ids)
+                                    }
+                                    _ => return Task::none(),
+                                };
+                                self.library_msg(library::Msg::People(msg))
+                            }
+                            _ => Task::none(),
+                        }
+                    }
                 }
-            }
-            (Place::Tile { item, id, .. }, Action::ShowInFolder | Action::OpenWith) => {
-                // (the item found again by its id: a catalog may have come in between)
-                let path = self.library.catalog.as_ref().and_then(|c| {
-                    let i = match c.items.get(item as usize) {
-                        Some(it) if it.id == id => item,
-                        _ => c.items.iter().position(|it| it.id == id)? as u32,
-                    };
-                    c.path(i)
-                });
-                file(path, action == Action::OpenWith)
             }
             // a folder, a root
             (Place::Folder { dir, .. }, Action::Open) => {
@@ -319,7 +366,7 @@ impl State {
             (Place::Folder { dir, .. }, Action::ShowInFolder) => {
                 // (a folder shows itself in its parent, selected)
                 let path = self.library.catalog.as_ref().and_then(|c| c.dir_path(dir));
-                file(path, false)
+                file_job(path, false)
             }
             (Place::Folder { dir, .. }, Action::Rescan | Action::RemoveFolder) => {
                 let root = self.library.catalog.as_ref().and_then(|c| {
