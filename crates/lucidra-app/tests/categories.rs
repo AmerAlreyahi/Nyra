@@ -90,8 +90,13 @@ fn open(s: &mut State, list: &[(&'static str, u32)]) {
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
 }
 
+/// The words on screen, without direction marks: the direction is one for the whole process, and
+/// the right-to-left test beside this one sets it.
 fn texts(s: &State) -> Vec<String> {
     shot::texts(lucidra_app::view::view(s))
+        .into_iter()
+        .map(|t| t.trim_start_matches('\u{200f}').to_string())
+        .collect()
 }
 
 #[test]
