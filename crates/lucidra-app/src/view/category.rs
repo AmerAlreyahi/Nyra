@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Smart category page (`docs/specs/tagging.md`, AC-TAG-3): title, `"{} photos"` subtitle,
+//! Smart category page (`docs/specs/tagging.md`, AC-TAG-3): title, `"{} photos"` (or items) subtitle,
 //! Timeline's chips (All / Photos / Videos) and justified dated grid, or the empty state. Pure.
 use iced::widget::{Space, column, responsive};
 use iced::{Center, Element, Fill};
@@ -11,11 +11,11 @@ use lucidra_kit::themes::c;
 use lucidra_kit::tokens::Role;
 
 use crate::app::{Message, State};
-use crate::i18n::{self, Strings};
-use crate::library::{Msg, Which};
+use crate::i18n::Strings;
+use crate::library::{Filter, Msg, Which};
 use crate::route::Route;
 
-use super::library::{Body, dated_grid, group, head_pad, layout_switch, media_chips};
+use super::library::{Body, counted, dated_grid, head_pad, layout_switch, media_chips};
 
 pub fn page<'a>(state: &'a State, s: &'static Strings, id: &'static str) -> Element<'a, Message> {
     let title = Route::Category(id).title(s);
@@ -25,8 +25,10 @@ pub fn page<'a>(state: &'a State, s: &'static Strings, id: &'static str) -> Elem
     let heading: Element<'a, Message> = match kind == Body::Waiting {
         true => text::line(Role::PAGE, title, c().text),
         false => {
-            let count = group(state.library.category.ord.order.len() as u64);
-            let sub = i18n::fmt(s.cat_page_sub, &[&count]);
+            // ("items" while the category holds a video and the Photos chip is not on)
+            let videos = state.library.category.filter != Filter::Photos
+                && (state.library.categories.tiles.iter()).any(|t| t.id == id && t.videos);
+            let sub = counted(state.library.category.ord.order.len(), videos, s);
             column![
                 text::line(Role::PAGE, title, c().text),
                 text::sub(Role::META, sub),

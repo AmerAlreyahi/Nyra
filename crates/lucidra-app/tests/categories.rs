@@ -61,6 +61,7 @@ fn read(list: &[(&'static str, u32)]) -> CategoriesRead {
             .map(|(i, &(id, count))| Tile {
                 id,
                 count,
+                videos: id.starts_with("res_"),
                 cover: [i as u8; 32],
             })
             .collect(),
@@ -130,7 +131,7 @@ fn ac_cat_8_groups_hide_the_empty_ones_and_keep_their_order() {
         "Vertical",
         "Wallpapers",
         "Desktop wallpapers",
-        "From the camera",
+        "Captures",
         "Screenshots",
         "Selfies",
     ];
@@ -139,6 +140,45 @@ fn ac_cat_8_groups_hide_the_empty_ones_and_keep_their_order() {
     assert!(found.windows(2).all(|w| w[0] < w[1]), "{found:?} {t:?}");
     for hidden in ["8K", "2K", "Horizontal", "Bursts", "Phone wallpapers"] {
         assert!(at(hidden).is_none(), "{hidden}: {t:?}");
+    }
+}
+
+/// The counts: "photos", or "items" for a category that holds a video (here the resolutions),
+/// with Arabic's one, two, few and many, and the captures group named in both languages.
+#[test]
+fn ac_cat_8_counts_say_items_only_where_there_are_videos() {
+    let list = [
+        ("beach", 1),
+        ("food", 2),
+        ("cat", 103),
+        ("square", 11),
+        ("res_4k", 5),
+        ("screenshot", 1),
+    ];
+    let mut s = state();
+    open(&mut s, &list);
+    let t = texts(&s);
+    for want in [
+        "1 photo",
+        "2 photos",
+        "103 photos",
+        "11 photos",
+        "5 items",
+        "Captures",
+    ] {
+        assert!(t.iter().any(|x| x == want), "{want}: {t:?}");
+    }
+    s.settings.appearance.language = "ar".into();
+    let t = texts(&s);
+    for want in [
+        "صورة واحدة",
+        "صورتان",
+        "103 صور",
+        "11 صورة",
+        "5 عناصر",
+        "اللقطات",
+    ] {
+        assert!(t.iter().any(|x| x == want), "{want}: {t:?}");
     }
 }
 

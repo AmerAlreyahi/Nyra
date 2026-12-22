@@ -10,10 +10,10 @@ use lucidra_kit::{dir, focus, text, themes::c};
 use lucidra_library::categories::summary::Tile;
 use lucidra_library::categories::{self, Source};
 
-use super::library::{PAD_X, group, head_pad};
+use super::library::{PAD_X, counted, head_pad};
 use super::music::covers::tiles;
 use crate::app::{Message, SettingsPage, State};
-use crate::i18n::{self, Strings};
+use crate::i18n::Strings;
 use crate::library::music_layout::{CAPTION, GAP, Geo};
 use crate::route::Route;
 use crate::settings_search::{Spot, Words};
@@ -27,7 +27,7 @@ pub(crate) const GROUPS: [(Words, &[&str]); 4] = [
         &["vertical", "horizontal", "square", "ultrawide", "panorama"],
     ),
     (|s| s.cats_g_wall, &["wallpaper_desktop", "wallpaper_phone"]),
-    (|s| s.cats_g_camera, &["screenshot", "selfie", "burst"]),
+    (|s| s.cats_g_captures, &["screenshot", "selfie", "burst"]),
 ];
 /// A group heading's line with its room below.
 const HEADING: f32 = 36.0;
@@ -141,7 +141,7 @@ fn tile<'a>(
     let art = focus::press(art, radius::CARD, Some(open.clone()));
     let art = Reactive::new(art, Look::MEDIA).radius(radius::CARD);
     let name = categories::by_id(t.id).map_or("", |x| x.name(s.app_name == "نيرا"));
-    let count = i18n::fmt(s.people_n_photos, &[&group(u64::from(t.count))]);
+    let count = counted(t.count as usize, t.videos, s);
     let caption = button(
         container(
             column![
