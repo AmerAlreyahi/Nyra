@@ -582,12 +582,24 @@ fn window_buttons<'a>(state: &State, s: &'static Strings) -> Element<'a, Message
     )
 }
 
+/// Whether the dialog layer draws the window buttons now (every dialog but Search, its fade
+/// out included): the page under it then draws none of its own.
+fn dialog_captions(state: &State) -> bool {
+    let shown = state.fades.dialog_look(state.modal, Point::ORIGIN);
+    let modal = shown.map_or(Modal::None, |look| look.0);
+    !matches!(modal, Modal::None | Modal::Search)
+}
+
 /// Over a dialog's dim: the window buttons, still working (the window can be minimised,
 /// maximised or closed while a dialog is open). No drag space: a press on the dim closes the
 /// dialog, as everywhere else on it.
 fn caption_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let buttons: Element<'a, Message> = match NATIVE_BUTTONS {
         true => Space::new().into(),
+        // (over a film they stay light in a light theme too, as the Player's own)
+        false if state.video.covers() => {
+            lucidra_kit::media::chrome_dark(|| window_buttons(state, s))
+        }
         false => window_buttons(state, s),
     };
     dir::row([Space::new().width(Fill).into(), buttons])

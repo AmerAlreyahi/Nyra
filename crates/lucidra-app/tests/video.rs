@@ -899,3 +899,45 @@ fn ac_vz_6_video_size_submenu_of_the_picture_menu() {
     check("ctx-stage-size", REVIEW, prepare);
     check_oled("ctx-stage-size", prepare);
 }
+
+/// Player review 7: a dialog over the film has one set of window buttons (its own, over the
+/// dim), not a second one under them. Seen as the glyphs in the top corner, over the film's
+/// black letterbox: one glyph's height, not two sets' offset ones.
+#[test]
+fn review_one_set_of_window_buttons_under_a_dialog() {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    let settings = Modal::Settings(lucidra_app::app::SettingsPage::Player);
+    for (modal, theme) in [
+        (Modal::Shortcuts, ThemeId::Sapphire),
+        (settings, ThemeId::Sapphire),
+        // (a light app theme too: the glyphs stay light over the film)
+        (Modal::Shortcuts, ThemeId::Daylight),
+        (settings, ThemeId::Daylight),
+    ] {
+        let mut s = state(theme, Direction::Ltr, REVIEW);
+        s.modal = modal;
+        let (w, _, px) = testing::render_rgba(
+            || lucidra_app::view::view(&s),
+            REVIEW,
+            1.0,
+            theme,
+            Direction::Ltr,
+        );
+        let rows: Vec<u32> = (4..40)
+            .filter(|y| {
+                (w - 116..w - 6).any(|x| {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i..i + 3].iter().any(|c| *c > 60)
+                })
+            })
+            .collect();
+        let tall = rows.last().zip(rows.first()).map_or(0, |(l, f)| l - f + 1);
+        assert!(
+            (1..=14).contains(&tall),
+            "{modal:?} {}: {rows:?}",
+            theme.id()
+        );
+    }
+}
