@@ -114,18 +114,20 @@ fn stacked<'a>(n: usize, open: bool, s: &'static Strings) -> Element<'a, Message
     ])
     .spacing(space::GAP)
     .align_y(Center);
-    let pill = glass::round(container(row).padding([4.0, 14.0]));
+    // (over the library's own pictures: solid where there is no glass, or they show through)
+    let pill = glass::card(container(row).padding([4.0, 14.0]), f32::INFINITY);
     match open {
         // (the list is open: the plates would only crowd it)
         true => pill,
-        false => column![
-            gw::plate(width - 48.0, 6.0, 0.14),
-            gw::plate(width - 24.0, 6.0, 0.22),
-            pill
-        ]
-        .align_x(Center)
-        .into(),
+        false => column![behind(width - 48.0, 0.5), behind(width - 24.0, 0.75), pill]
+            .align_x(Center)
+            .into(),
     }
+}
+
+/// A toast of the stack behind the front one: its top edge, fainter the further back.
+fn behind<'a>(w: f32, alpha: f32) -> Element<'a, Message> {
+    lucidra_kit::fade::drawn(alpha, lucidra_kit::fade::Shift::NONE, glass::peek(w, 6.0))
 }
 
 /// One file's toast: thumbnail, "name moved to Trash", its Undo (and ✕ when it is the only one).
@@ -143,8 +145,9 @@ fn item<'a>(state: &'a State, e: &'a Entry, s: &'static Strings) -> Element<'a, 
         parts.push(glass::divider());
         parts.push(gw::close_bare(um(Msg::Close)));
     }
-    glass::round(
+    glass::card(
         container(dir::row(parts).spacing(space::GAP).align_y(Center)).padding([4.0, 14.0]),
+        f32::INFINITY,
     )
 }
 

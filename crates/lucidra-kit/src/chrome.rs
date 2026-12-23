@@ -67,6 +67,47 @@ pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     )
 }
 
+/// The top `h` px of a round surface of `HEIGHT`, `w` wide: a bar that stands behind another and
+/// peeks out above it (the Undo toast's stack). The same glass and the same round shoulders as the
+/// bar in front (owner 2026-12-23: "why this part wasnt glass?"; it was a flat pale strip).
+pub fn peek<'a, M: 'a>(w: f32, h: f32) -> Element<'a, M> {
+    wrap::wrap(iced::widget::Space::new().width(w).height(h), Peek)
+}
+
+struct Peek;
+
+impl<M> wrap::Hook<M> for Peek {
+    fn draw(
+        &self,
+        _: &Element<'_, M>,
+        _: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let b = layout.bounds();
+        let Some(seen) = b.intersection(viewport) else {
+            return;
+        };
+        let whole = Rectangle {
+            height: len(k::HEIGHT),
+            ..b
+        };
+        let bar = Surface {
+            radius: Some(f32::INFINITY),
+            solid: true,
+            rim: false,
+        };
+        renderer.with_layer(seen, |r| {
+            bar.paint(r, theme, style, whole);
+        });
+    }
+}
+
 /// The flat face, its hairline and a bar's divider in the theme being drawn: light glass on light
 /// themes, dark glass on dark ones (owner 2026-12-07: "the glass face follows the theme").
 /// Inside a `fade` scope, at its opacity.
@@ -111,42 +152,18 @@ struct Surface {
     rim: bool,
 }
 
-impl<M> wrap::Hook<M> for Surface {
-    /// A floating surface has the pointer over all of it: iced's `stack` hides the pointer from
-    /// the layers under it only where a layer above reports a look, so the padding and the
-    /// picture must report one too (else the list under a floating card keeps hovering).
-    fn mouse_interaction(
+impl Surface {
+    /// Draws the surface itself at `b`; whether glass was drawn (its content then goes in a layer
+    /// after it).
+    fn paint(
         &self,
-        content: &Element<'_, M>,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        match content
-            .as_widget()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
-        {
-            mouse::Interaction::None if cursor.is_over(layout.bounds()) => mouse::Interaction::Idle,
-            look => look,
-        }
-    }
-
-    fn draw(
-        &self,
-        content: &Element<'_, M>,
-        tree: &Tree,
         renderer: &mut iced::Renderer,
         theme: &iced::Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
+        b: Rectangle,
+    ) -> bool {
         use iced::advanced::Renderer as _;
         fade::note_renderer(renderer);
-        let b = layout.bounds();
         let r = match self.radius {
             Some(r) => r.min(b.width.min(b.height) / 2.0),
             None => corner(b),
@@ -186,13 +203,52 @@ impl<M> wrap::Hook<M> for Surface {
                 fill,
             );
         }
+        let dark = !themes::current().light;
+        glass::draw(renderer, theme, style, b, r, dark, rim_on)
+    }
+}
+
+impl<M> wrap::Hook<M> for Surface {
+    /// A floating surface has the pointer over all of it: iced's `stack` hides the pointer from
+    /// the layers under it only where a layer above reports a look, so the padding and the
+    /// picture must report one too (else the list under a floating card keeps hovering).
+    fn mouse_interaction(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        match content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        {
+            mouse::Interaction::None if cursor.is_over(layout.bounds()) => mouse::Interaction::Idle,
+            look => look,
+        }
+    }
+
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let glass = self.paint(renderer, theme, style, layout.bounds());
         let draw = |r: &mut iced::Renderer| {
             content
                 .as_widget()
                 .draw(tree, r, theme, style, layout, cursor, viewport)
         };
-        let dark = !themes::current().light;
-        match glass::draw(renderer, theme, style, b, r, dark, rim_on) {
+        match glass {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),
@@ -204,6 +260,16 @@ impl<M> wrap::Hook<M> for Surface {
 /// A chrome bar (`HEIGHT` tall, a capsule): `groups` of 34 px buttons side by side in reading
 /// order (mirrored in RTL), parted by [`divider`]s, on ONE surface.
 pub fn bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    surface(capsule(groups))
+}
+
+/// [`bar`] over the app's own page (the selection's actions over the grid): solid where there is no
+/// glass (Saver mode, Reduce transparency), or the pictures show through its words.
+pub fn page_bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    card(capsule(groups), half(k::RADIUS))
+}
+
+fn capsule<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> container::Container<'a, M> {
     let mut items: Vec<Element<'a, M>> = Vec::new();
     // (a group with no buttons is not drawn, nor its divider)
     for (i, group) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
@@ -217,12 +283,10 @@ pub fn bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
                 .into(),
         );
     }
-    surface(
-        container(dir::row(items).align_y(Center))
-            .height(len(k::HEIGHT))
-            .center_y(len(k::HEIGHT))
-            .padding([0.0, len(k::PAD)]),
-    )
+    container(dir::row(items).align_y(Center))
+        .height(len(k::HEIGHT))
+        .center_y(len(k::HEIGHT))
+        .padding([0.0, len(k::PAD)])
 }
 
 /// A bar of `content` (a title, a figure): `HEIGHT` tall, `TEXT_PAD` from its ends.

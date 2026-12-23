@@ -3,8 +3,8 @@
 //! toast: `design/canvas/LibrarySelection.dc.html`, `docs/research/2026-12-17-undo-stack-mock-
 //! v3.png`): a transparent capsule with a label, lighter under the pointer, in the colour of its
 //! tone; never a tile behind an icon. One focus stop each.
-use iced::widget::{Space, button, container};
-use iced::{Border, Center, Element};
+use iced::widget::{button, container};
+use iced::{Border, Element};
 
 use super::icon::{Icon, icon};
 use super::scale::len;
@@ -94,17 +94,4 @@ pub fn close_bare<'a, M: Clone + 'a>(on_press: M) -> Element<'a, M> {
         Some(on_press),
     )
     .into()
-}
-
-/// A little plate of `h` px under a stacked toast, `alpha` of the surface (the plates peeking
-/// above it, variant 1): inert, no content.
-pub fn plate<'a, M: 'a>(w: f32, h: f32, alpha: f32) -> Element<'a, M> {
-    container(Space::new().width(w).height(h))
-        .style(move |_| container::Style {
-            background: Some(c().text.scale_alpha(alpha).into()),
-            border: Border::default().rounded(h / 2.0),
-            ..container::Style::default()
-        })
-        .align_y(Center)
-        .into()
 }

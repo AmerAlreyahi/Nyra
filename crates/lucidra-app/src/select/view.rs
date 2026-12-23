@@ -64,7 +64,7 @@ pub fn action_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mess
         false => s.sel_favorite,
     };
     let count = text(Role::CTA, sel.label()).color(c().text);
-    let bar = chrome::bar(vec![
+    let bar = chrome::page_bar(vec![
         vec![container(count).padding([0.0, 8.0]).into()],
         vec![
             gw::word(fav, Tone::Plain, sm(Msg::Favorite)),
