@@ -446,6 +446,14 @@ pub mod player {
     /// A-B loop: the `accent_soft` band's height and the two `accent` marks (2 × 10).
     pub const AB_BAND: f32 = 10.0;
     pub const AB_MARK: [f32; 2] = [2.0, 10.0];
+    /// The bar over a film (approved 2026-12-23): its round buttons and their glyph.
+    pub const BUTTON: f32 = 40.0;
+    pub const GLYPH: f32 = 20.0;
+    /// "Back / forward 10 s": the arrow's glyph and the figure in it.
+    pub const JUMP_GLYPH: f32 = 26.0;
+    pub const JUMP_FIGURE: f32 = 9.0;
+    /// The part of a bright rail not played yet: `text` at this alpha (3:1 on the glass).
+    pub const BRIGHT_ALPHA: f32 = 0.4;
     /// Between a timecode and the rail.
     pub const TIME_GAP: f32 = 12.0;
     /// The hover preview: the thumbnail's width (height by aspect, clamped), its card's frame

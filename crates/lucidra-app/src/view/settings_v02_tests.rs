@@ -91,7 +91,8 @@ fn ac_set2_7_every_row_is_searchable() {
             | Spot::OpenShortcuts
             | Spot::ShowWelcome
             | Spot::Reset => Some(P::General),
-            Spot::Hwdec
+            Spot::BarStyle
+            | Spot::Hwdec
             | Spot::AutoNext
             | Spot::Gapless
             | Spot::ReplayGain

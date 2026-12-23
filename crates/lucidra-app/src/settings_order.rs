@@ -50,6 +50,7 @@ pub const PLAYER: &[Sect] = &[
     Sect {
         head: |s| s.sec_video,
         rows: &[
+            Spot::BarStyle,
             Spot::Hwdec,
             Spot::AutoNext,
             Spot::ResumeMode,

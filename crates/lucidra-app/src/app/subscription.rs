@@ -143,6 +143,7 @@ impl State {
             || self.viewer.holding()
             || self.select.sweeping()
             || self.video.zoom_gliding()
+            || self.video.loading(self.now)
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
             || self.viewer.slideshow.fading(self.now)

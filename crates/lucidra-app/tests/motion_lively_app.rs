@@ -185,7 +185,7 @@ fn scenarios() -> Vec<(&'static str, Act)> {
         ("video speed menu (MENU)", |s| {
             use lucidra_app::video::{Menu, Msg};
             open_video(s);
-            let _ = s.update(Message::Video(Msg::Menu(Menu::Speed)));
+            let _ = s.update(Message::Video(Msg::Menu(Menu::More)));
         }),
         ("video subtitle menu, then closed (MENU)", |s| {
             use lucidra_app::video::{Menu, Msg};

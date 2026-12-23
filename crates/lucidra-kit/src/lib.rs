@@ -7,6 +7,7 @@
 //! config and no clock (animation progress comes in as an `f32`).
 
 pub mod height_of;
+pub mod loading_ring;
 pub mod looks;
 pub mod motion;
 pub mod themes;

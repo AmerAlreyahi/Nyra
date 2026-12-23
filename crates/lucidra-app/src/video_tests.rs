@@ -69,6 +69,12 @@ impl VideoEngine for Fake {
     fn set_subtitle_position(&self, percent: u32) {
         self.log(format!("sub-pos {percent}"));
     }
+    fn set_subtitle_delay(&self, secs: f64) {
+        self.log(format!("sub-delay {secs}"));
+    }
+    fn set_subtitle_scale(&self, scale: f64) {
+        self.log(format!("sub-scale {scale}"));
+    }
     fn set_view(&self, view: lucidra_player::View) {
         self.log(format!(
             "view {:?} {:.3} {:.3} {:.3}",
@@ -188,7 +194,7 @@ fn ac_video_3_the_chrome_hides_after_idle_but_not_while_over_or_in_a_menu() {
     p.idle_since(t0);
     send(&mut p, Msg::Beat(t0 + IDLE), &mut s);
     assert!(!p.chrome && !p.needs_beat());
-    for hold in [Msg::Over(region::CARD, true), Msg::Menu(Menu::Speed)] {
+    for hold in [Msg::Over(region::CARD, true), Msg::Menu(Menu::More)] {
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, hold, &mut s);
         v.idle_since(t0);
@@ -197,7 +203,7 @@ fn ac_video_3_the_chrome_hides_after_idle_but_not_while_over_or_in_a_menu() {
     }
     // a menu picked under the pointer: its hover goes with it, the chrome may hide again
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
-    send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+    send(&mut v, Msg::Menu(Menu::More), &mut s);
     send(&mut v, Msg::Over(region::MENU, true), &mut s);
     send(&mut v, Msg::Speed(2.0), &mut s);
     assert!(!v.over.any() && v.may_hide());
@@ -443,7 +449,7 @@ fn ac_video_6_speed_steps_within_the_range() {
         send(&mut v, Msg::Key(Key::Slower), &mut s);
     }
     assert_eq!(v.speed, SPEED_MIN);
-    send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+    send(&mut v, Msg::Menu(Menu::More), &mut s);
     send(&mut v, Msg::Speed(1.5), &mut s);
     assert_eq!(v.menu, None, "picking closes the menu");
     assert_eq!(calls(&f).last().unwrap(), "speed 1.5");
@@ -810,7 +816,7 @@ fn owner_2026_12_23_a_click_never_pauses_and_a_double_click_is_full_screen() {
     assert!(!v.fullscreen);
     // the click that closes a menu closes it only
     v.last_press = None;
-    send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+    send(&mut v, Msg::Menu(Menu::More), &mut s);
     send(&mut v, Msg::StagePress, &mut s);
     assert!(v.menu.is_none() && v.last_press.is_none());
     assert!(calls(&f).is_empty(), "the film played on all along");
@@ -1302,4 +1308,114 @@ fn owner_2026_12_23_hidden_by_hand_they_come_back_at_the_bar() {
         send(&mut v, back, &mut s);
         assert!(v.chrome && !v.away);
     }
+}
+
+/// Owner's approved design, 2026-12-23: a key says what it did, with the controls away too.
+#[test]
+fn design_a_a_key_answers_in_a_few_words() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 7200.0, &mut s);
+    v.position = 100.0;
+    v.position_at = None;
+    v.tracks = vec![track(TrackKind::Subtitle, 1, false)];
+    v.labels = vec!["English".into()];
+    let seek = |forward, fine| Key::Seek { forward, fine };
+    for (key, says) in [
+        (seek(true, false), "\u{2066}+5 s · 0:01:45\u{2069}"),
+        (seek(false, true), "\u{2066}\u{2212}1 s · 0:01:44\u{2069}"),
+        (
+            Key::Jump { forward: true },
+            "\u{2066}+10 s · 0:01:54\u{2069}",
+        ),
+        (Key::Faster, "1.25×"),
+        (Key::NextSubtitle, "Subtitles: English"),
+        (Key::LoopFile, "Loop this video: On"),
+        (Key::Size(VideoSize::Fill), "Fill (crop)"),
+    ] {
+        send(&mut v, Msg::Key(key), &mut s);
+        assert_eq!(v.said.as_deref(), Some(says), "{key:?}");
+        assert!(v.volume_note.is_some());
+    }
+    // the volume takes the place back, and the line goes by itself
+    send(&mut v, Msg::Key(Key::VolumeUp), &mut s);
+    assert!(v.said.is_none() && v.volume_note.is_some());
+    send(&mut v, Msg::Key(Key::Faster), &mut s);
+    send(
+        &mut v,
+        Msg::Beat(Instant::now() + VOLUME_NOTE_FOR * 2),
+        &mut s,
+    );
+    assert!(v.said.is_none() && v.volume_note.is_none());
+}
+
+/// The loading sign: not for a normal open or seek, yes for a slow one and for a film that stops
+/// getting its data; never at rest (no beat then).
+#[test]
+fn design_a_the_loading_sign_waits_half_a_second() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    let now = Instant::now();
+    assert!(!v.loading(now + WAIT_SHOWN * 4), "loaded: no wait");
+    send(&mut v, Msg::Engine(VideoEvent::Waiting(true)), &mut s);
+    assert!(!v.loading(Instant::now()) && v.needs_beat());
+    assert!(v.loading(Instant::now() + WAIT_SHOWN));
+    send(&mut v, Msg::Engine(VideoEvent::Waiting(false)), &mut s);
+    assert!(!v.loading(Instant::now() + WAIT_SHOWN));
+    // the same place a second later, playing: stalled; it moves on: not
+    send(&mut v, Msg::Engine(VideoEvent::Position(5.0)), &mut s);
+    v.position_at = Some(Instant::now() - Duration::from_secs(1));
+    send(&mut v, Msg::Engine(VideoEvent::Position(5.0)), &mut s);
+    assert!(v.loading(Instant::now() + WAIT_SHOWN), "stalled");
+    send(&mut v, Msg::Engine(VideoEvent::Position(6.0)), &mut s);
+    assert!(!v.loading(Instant::now() + WAIT_SHOWN));
+    // a new film: waiting until it is loaded
+    let _ = v.open(PathBuf::from("/films/slow.mkv"), &mut s);
+    assert!(v.loading(Instant::now() + WAIT_SHOWN));
+}
+
+/// Subtitle timing goes in 0.1 s steps and is the film's; the size is every film's.
+#[test]
+fn design_a_subtitle_timing_and_size() {
+    use lucidra_core::settings_v02::SubSize;
+    let mut s = Settings::default();
+    let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+    let _ = calls(&f);
+    for _ in 0..3 {
+        send(&mut v, Msg::SubDelay(true), &mut s);
+    }
+    send(&mut v, Msg::SubDelay(false), &mut s);
+    assert_eq!(v.sub_delay, 0.2);
+    send(&mut v, Msg::SubSize(SubSize::Large), &mut s);
+    assert_eq!(
+        calls(&f),
+        [
+            "sub-delay 0.1",
+            "sub-delay 0.2",
+            "sub-delay 0.3",
+            "sub-delay 0.2",
+            "sub-scale 1.35"
+        ]
+    );
+    assert_eq!(s.video.sub_size, SubSize::Large);
+    // the next film: its own timing (none), the same size (the engine has it already)
+    let _ = v.open(PathBuf::from("/films/b.mkv"), &mut s);
+    let c = calls(&f);
+    assert!(c.contains(&"sub-delay 0".to_string()), "{c:?}");
+    assert!(!c.iter().any(|x| x.starts_with("sub-scale")), "{c:?}");
+}
+
+/// The preview names the chapter under the pointer.
+#[test]
+fn design_a_chapters_reach_the_seek_bar() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    let list = vec![
+        (0.0, Some("One".into())),
+        (40.0, None),
+        (60.0, Some("Three".into())),
+    ];
+    send(&mut v, Msg::Engine(VideoEvent::Chapters(list)), &mut s);
+    assert_eq!(v.chapter_at(10.0), Some("One"));
+    assert_eq!(v.chapter_at(50.0), None);
+    assert_eq!(v.chapter_at(99.0), Some("Three"));
 }

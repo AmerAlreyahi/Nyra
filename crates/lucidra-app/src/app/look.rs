@@ -373,11 +373,7 @@ impl State {
 
     /// The notes over the media turn toward what the state asks (AC-ML-5).
     pub(super) fn follow_notes(&mut self, now: Instant) {
-        let p = &self.settings.player;
-        let volume = crate::notes::Volume {
-            silent: p.muted || p.volume() == 0,
-            percent: p.volume(),
-        };
+        let volume = crate::notes::Volume::of(self);
         let asked = crate::notes::Asked {
             wrap: self
                 .viewer

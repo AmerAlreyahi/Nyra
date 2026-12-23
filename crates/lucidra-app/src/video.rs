@@ -36,7 +36,9 @@ const MOVE_SLOP: f32 = 3.0;
 /// Seek steps (s): ← / →, Shift, J / L (design spec §10.3).
 pub const SEEK: f64 = 5.0;
 pub const SEEK_FINE: f64 = 1.0;
-pub const SEEK_LONG: f64 = 10.0;
+pub const SEEK_LONG: f64 = JUMP_SECS as f64;
+/// The figure on the bar's two jump buttons.
+pub const JUMP_SECS: u8 = 10;
 /// Volume keys step (%).
 pub const VOLUME_STEP: u8 = 5;
 /// Speed: `[` / `]` step and the range (AC-VIDEO-6).
@@ -53,6 +55,11 @@ pub const WATCHED: f64 = 0.95;
 /// The resume card resumes by itself after this (AC-VIDEO-9).
 pub const RESUME_AFTER: Duration = lucidra_kit::motion::RESUME_AFTER;
 /// Two presses on the stage within this are a double-click (fullscreen).
+/// A wait shorter than this shows nothing (a normal open or seek is over by then).
+pub const WAIT_SHOWN: Duration = Duration::from_millis(500);
+/// One press of the subtitle timing's − or +, and its ends (s).
+const SUB_DELAY_STEP: f64 = 0.1;
+const SUB_DELAY_MAX: f64 = 60.0;
 const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 /// How long the volume indicator stays after the last wheel notch.
 pub const VOLUME_NOTE_FOR: Duration = lucidra_kit::motion::VOLUME_NOTE_FOR;
@@ -82,7 +89,6 @@ pub const CPU_FRAME_EVERY: Duration = lucidra_kit::motion::CPU_FRAME_EVERY;
 pub enum Menu {
     Subtitles,
     Audio,
-    Speed,
     /// The narrow window's `⋯` (the end cluster's items).
     More,
     /// Video size: Fit, Fill, Stretch, 100 % (docs/specs/video-zoom.md AC-VZ-6).
@@ -211,6 +217,9 @@ pub enum Msg {
     Fullscreen,
     /// The controls away on purpose, or back (H, the picture's menu).
     Hide,
+    /// The subtitles later (`true`) or earlier by a step, and their size.
+    SubDelay(bool),
+    SubSize(lucidra_core::settings_v02::SubSize),
     /// × (the controls card, the floating player): stop, the place remembered, the Player gone.
     Close,
     /// Back, ⌄, Esc: the expanded Player collapses into the floating player's card (AC-FP-3).
@@ -329,6 +338,18 @@ pub struct Video {
     /// The volume indicator: when the wheel last changed the volume (AC-UXF-5).
     // ponytail: appears and goes without a fade; motion-lively animates it.
     pub volume_note: Option<Instant>,
+    /// What the note says instead of the volume (a key's answer: "+5 s · 0:41:12").
+    pub said: Option<String>,
+    /// The film's chapters: where each starts (s) and its title.
+    pub chapters: Vec<(f32, Option<String>)>,
+    /// Since when the engine waits for the film's data (an open, a seek, a starved source), and
+    /// since when a playing film has not moved on: the loading sign shows after `WAIT_SHOWN`.
+    waiting: Option<Instant>,
+    stalled: Option<Instant>,
+    /// The subtitles' delay (s, this film's) and size (every film's), and what the engine has.
+    pub sub_delay: f64,
+    sub_scale: f64,
+    sub_sent: (f64, f64),
     /// This film's remembered tracks and speed are applied (once, when its tracks arrive).
     prefs_done: bool,
     /// The sleep hold while playing (AC-VIDEO-11).
@@ -409,6 +430,13 @@ impl Default for Video {
             by_hand: crate::hide::ByHand::default(),
             before_click: None,
             volume_note: None,
+            said: None,
+            chapters: Vec::new(),
+            waiting: None,
+            stalled: None,
+            sub_delay: 0.0,
+            sub_scale: 1.0,
+            sub_sent: (0.0, 1.0),
             prefs_done: false,
             awake: None,
             keep_awake: true,

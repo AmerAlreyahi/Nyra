@@ -9,11 +9,24 @@ use lucidra_kit::motion::{self, Moving};
 
 use crate::viewer::Wrap;
 
-/// What the volume indicator says: muted (or zero), else the percent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the Player's one note says: what a key just did, else the volume (muted or zero, or the
+/// percent).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Volume {
     pub silent: bool,
     pub percent: u8,
+    pub said: Option<String>,
+}
+
+impl Volume {
+    pub fn of(state: &crate::app::State) -> Volume {
+        let p = &state.settings.player;
+        Volume {
+            silent: p.muted || p.volume() == 0,
+            percent: p.volume(),
+            said: state.video.said.clone(),
+        }
+    }
 }
 
 /// The card centred over the Player: the error, or the Resume offer (at this many seconds).

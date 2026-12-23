@@ -41,6 +41,7 @@ pub enum Spot {
     Volume,
     Skip,
     MediaKeys,
+    BarStyle,
     ResumeMode,
     KeepAwake,
     SubLang,
@@ -143,7 +144,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 55] = [
+pub static INDEX: [Entry; 56] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -317,6 +318,13 @@ pub static INDEX: [Entry; 55] = [
         |s| s.hwdec,
         |s| s.hwdec_d,
         |s| s.kw_hwdec,
+    ),
+    row(
+        P::Player,
+        Spot::BarStyle,
+        |s| s.bar_style,
+        |s| s.bar_style_d,
+        |s| s.kw_bar_style,
     ),
     row(
         P::Player,

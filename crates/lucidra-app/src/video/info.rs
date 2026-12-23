@@ -93,6 +93,38 @@ impl Video {
             && !self.dialog
     }
 
+    /// Since when the film has waited for its data, while the Player shows it.
+    fn wait(&self) -> Option<Instant> {
+        let since = match (self.waiting, self.stalled) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        since.filter(|_| self.covers() && self.failure.is_none())
+    }
+
+    /// When the wait began (the sign's turn counts from it).
+    pub fn wait_from(&self) -> Instant {
+        self.wait().unwrap_or_else(Instant::now)
+    }
+
+    /// Goldens and tests: the film has waited long enough for the sign (its turn a quarter round).
+    #[doc(hidden)]
+    pub fn test_wait(&mut self) {
+        self.waiting = Some(Instant::now() - WAIT_SHOWN - Duration::from_millis(100));
+    }
+
+    /// The loading sign shows: the wait is longer than a normal open or seek.
+    pub fn loading(&self, now: Instant) -> bool {
+        self.wait()
+            .is_some_and(|since| now.saturating_duration_since(since) >= WAIT_SHOWN)
+    }
+
+    /// The chapter at `at` seconds, when it has a title.
+    pub fn chapter_at(&self, at: f32) -> Option<&str> {
+        let n = self.chapters.partition_point(|c| c.0 <= at);
+        self.chapters.get(n.checked_sub(1)?)?.1.as_deref()
+    }
+
     /// The pointer is hidden over the film: with the controls, unless they are hidden on purpose
     /// and the mouse has just moved.
     pub fn pointer_hidden(&self) -> bool {
@@ -118,6 +150,7 @@ impl Video {
     pub fn needs_beat(&self) -> bool {
         self.may_hide()
             || (self.covers() && self.away && self.by_hand.pointer())
+            || self.wait().is_some()
             || self.next_card.is_some()
             || (self.covers() && self.volume_note.is_some())
             || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))

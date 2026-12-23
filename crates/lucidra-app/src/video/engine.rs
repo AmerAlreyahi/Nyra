@@ -4,6 +4,10 @@
 use super::*;
 use lucidra_core::track_lang;
 
+/// Two position reports of a playing film are about a second apart: the same place twice, at
+/// least this far apart, is a stall (not a report sent again by a seek).
+const STUCK_AFTER: Duration = Duration::from_millis(700);
+
 impl Video {
     pub(super) fn engine_event(
         &mut self,
@@ -18,6 +22,8 @@ impl Video {
                 }
                 self.loaded = true;
                 self.ended = false;
+                self.waiting = None;
+                self.stalled = None;
                 self.duration = duration.or(self.duration);
                 // a saved place past the watched mark: no card, from the start
                 if let (Some(r), Some(d)) = (self.resume, self.duration)
@@ -39,7 +45,21 @@ impl Video {
                 self.no_picture();
             }
             VideoEvent::Duration(d) => self.duration = Some(d),
+            VideoEvent::Chapters(list) => {
+                self.chapters = (list.into_iter())
+                    .map(|(at, title)| (at as f32, title))
+                    .collect();
+            }
+            VideoEvent::Waiting(on) => {
+                self.waiting = on.then(|| self.waiting.unwrap_or_else(Instant::now));
+            }
             VideoEvent::Position(t) => {
+                // (a playing film whose place is the same a second later is not getting its data)
+                let stuck = self.playing()
+                    && !self.scrubbing
+                    && (t - self.position).abs() < 0.01
+                    && (self.position_at).is_some_and(|at| at.elapsed() >= STUCK_AFTER);
+                self.stalled = stuck.then(|| self.stalled.unwrap_or_else(Instant::now));
                 if !self.scrubbing {
                     self.place(t);
                 }

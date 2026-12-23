@@ -29,6 +29,7 @@ impl State {
             // (the flag follows at once: glass, loops and the library's hold)
             Msg::Saver(mode) => self.set_saver_mode(mode),
             Msg::ResumeMode(m) => s.video.resume_mode = m,
+            Msg::BarStyle(b) => s.player.bar = b,
             Msg::KeepAwake(on) => {
                 s.video.keep_awake = on;
                 self.video.set_keep_awake(on);

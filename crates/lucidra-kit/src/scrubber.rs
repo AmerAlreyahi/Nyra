@@ -77,6 +77,8 @@ pub struct Scrubber<'a, M> {
     pub focused: bool,
     /// The end timecode shows the time left (`−1:35:21`) instead of the total.
     pub remaining: bool,
+    /// The part not played yet is bright (over a film, where the quiet rail is lost).
+    pub bright: bool,
     /// The preview's gap above the rail (more in a card: it clears the card's edge).
     pub lift: f32,
     on_seek: Option<Rc<dyn Fn(f32) -> M + 'a>>,
@@ -97,6 +99,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             dragging: false,
             focused: false,
             remaining: false,
+            bright: false,
             lift: p::PREVIEW_GAP,
             on_seek: None,
             on_hover: None,
@@ -140,6 +143,10 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
     }
     pub fn remaining(mut self, remaining: bool) -> Self {
         self.remaining = remaining;
+        self
+    }
+    pub fn bright(mut self) -> Self {
+        self.bright = true;
         self
     }
     /// The preview's gap above the rail (a host whose rail sits inside a card passes the
@@ -227,6 +234,12 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             h.thumb = None;
         }
         self.rail(Look::THIN)
+    }
+
+    /// The rail alone, as wide as its room (the full-width bar: its times stand under it).
+    pub fn alone(self) -> Element<'a, M> {
+        let _ltr = dir::scope(false);
+        self.rail(Look::FULL)
     }
 
     fn rail(self, look: Look) -> Element<'a, M> {
@@ -483,7 +496,13 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
             let lit = (s.hover.as_ref()).is_some_and(|h| h.at >= t0 && h.at < t1.max(t0 + 0.001));
             let h = if lit { hot } else { rail };
             let round = h / 2.0;
-            quad(r, bar(x0, x1, cy, h), control(), round, Some(c().rim));
+            match s.bright {
+                true => {
+                    let fill = faded(c().text, p::BRIGHT_ALPHA);
+                    quad(r, bar(x0, x1, cy, h), fill, round, None);
+                }
+                false => quad(r, bar(x0, x1, cy, h), control(), round, Some(c().rim)),
+            }
             let upto = |t: f32| x0.max(self.x(b, t).min(x1));
             if let (true, Some(buf)) = (known, s.buffered) {
                 let end = upto(buf);

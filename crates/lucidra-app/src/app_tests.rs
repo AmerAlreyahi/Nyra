@@ -738,7 +738,7 @@ fn ac_uxf_1_closing_a_menu_restarts_the_idle_clock() {
     // the film's speed menu, closed by Esc
     let (mut s, _f) = film_playing();
     s.video.chrome = true;
-    let _ = s.update(Message::Video(video::Msg::Menu(video::Menu::Speed)));
+    let _ = s.update(Message::Video(video::Msg::Menu(video::Menu::More)));
     s.video.last_move = old;
     let _ = s.update(Message::Escape);
     assert!(s.video.menu.is_none());

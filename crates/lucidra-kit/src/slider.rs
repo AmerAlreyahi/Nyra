@@ -62,7 +62,21 @@ pub fn plain<'a, Message: Clone + 'a>(
     width: f32,
     on_change: impl Fn(u8) -> Message + 'a,
 ) -> Element<'a, Message> {
-    container(line_with(range, value, false, true, on_change))
+    container(line_with(range, value, false, true, control(), on_change))
+        .width(width)
+        .into()
+}
+
+/// [`bare`] over a film: the part above the value is as bright as the seek bar's
+/// (`player::BRIGHT_ALPHA`), or it is lost on the glass.
+pub fn bright<'a, Message: Clone + 'a>(
+    range: RangeInclusive<u8>,
+    value: u8,
+    width: f32,
+    on_change: impl Fn(u8) -> Message + 'a,
+) -> Element<'a, Message> {
+    let rest = super::button::faded(c().text, super::tokens::player::BRIGHT_ALPHA);
+    container(line_with(range, value, false, false, rest, on_change))
         .width(width)
         .into()
 }
@@ -73,7 +87,7 @@ fn line<'a, Message: Clone + 'a>(
     dim: bool,
     on_change: impl Fn(u8) -> Message + 'a,
 ) -> Element<'a, Message> {
-    line_with(range, value, dim, false, on_change)
+    line_with(range, value, dim, false, control(), on_change)
 }
 
 fn line_with<'a, Message: Clone + 'a>(
@@ -81,6 +95,7 @@ fn line_with<'a, Message: Clone + 'a>(
     value: u8,
     dim: bool,
     plain: bool,
+    rest: Color,
     on_change: impl Fn(u8) -> Message + 'a,
 ) -> Element<'a, Message> {
     let alpha = if dim { 0.45 } else { 1.0 };
@@ -100,7 +115,7 @@ fn line_with<'a, Message: Clone + 'a>(
         },
         false => c().accent,
     };
-    let filled = (fade(fill).into(), control().into());
+    let filled = (fade(fill).into(), rest.into());
     let backgrounds = match rtl {
         true => (filled.1, filled.0),
         false => filled,

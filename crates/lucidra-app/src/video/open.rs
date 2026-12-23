@@ -44,6 +44,8 @@ impl Video {
             // (the size preset stays for the session; the zoom starts again at 100 %, AC-VZ-4)
             size: self.size,
             sent: self.sent,
+            sub_sent: self.sub_sent,
+            sub_scale: settings.video.sub_size.scale(),
             window: self.window,
             viewport: self.viewport,
             awake: self.awake.take(),
@@ -66,6 +68,8 @@ impl Video {
     /// Loads the film into the engine, or makes the engine first.
     pub(super) fn load(&mut self, start: f64, paused: bool, settings: &Settings) -> Task<Msg> {
         self.loaded = false;
+        self.waiting = Some(Instant::now());
+        self.stalled = None;
         self.prefs_done = false;
         self.failure = None;
         match (&self.engine, &self.path) {
@@ -240,6 +244,7 @@ impl Video {
     pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         self.keep_awake = settings.video.keep_awake;
+        self.sub_scale = settings.video.sub_size.scale();
         let had = (self.menu.is_some(), self.resume.is_some());
         // a click, key, scrub or menu action restarts the idle clock (AC-UXF-1)
         if !matches!(

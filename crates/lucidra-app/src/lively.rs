@@ -10,7 +10,7 @@ use lucidra_core::music_view::MusicView;
 use lucidra_core::settings::{
     GridLayout, Library, ReplayGain, SaverMode, SlideshowTransition, ViewerZoom,
 };
-use lucidra_core::settings_v02::{Close, OpenIn, ResumeMode};
+use lucidra_core::settings_v02::{BarStyle, Close, OpenIn, ResumeMode};
 use lucidra_kit::anim::Thumb;
 use lucidra_kit::motion::Moving;
 use lucidra_kit::segmented;
@@ -46,10 +46,12 @@ pub enum Pick {
     OpeningSize,
     /// Auto | On | Off (Settings › General › Saver mode).
     Saver,
+    /// Card | Full width (Settings › Player › Player controls).
+    BarStyle,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 14] = [
+    pub const ALL: [Pick; 15] = [
         Pick::Layout,
         Pick::MusicView,
         Pick::ReplayGain,
@@ -64,6 +66,7 @@ impl Pick {
         Pick::ResumeMode,
         Pick::OpeningSize,
         Pick::Saver,
+        Pick::BarStyle,
     ];
 
     /// The index of the option the state has chosen.
@@ -104,6 +107,10 @@ impl Pick {
             Pick::StartPage => usize::from(s.settings.general.start_last),
             Pick::CloseChoice => usize::from(s.settings.general.close() == Close::Quit),
             Pick::OpenIn => usize::from(s.settings.general.open_in == OpenIn::Library),
+            Pick::BarStyle => match s.settings.player.bar {
+                BarStyle::Card => 0,
+                BarStyle::Wide => 1,
+            },
             Pick::ResumeMode => match s.settings.video.resume_mode {
                 ResumeMode::Ask => 0,
                 ResumeMode::Always => 1,
@@ -125,7 +132,7 @@ impl Pick {
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 14]);
+pub struct Thumbs([Thumb; 15]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -135,7 +142,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 14])
+        Thumbs([Thumb::new(0, now); 15])
     }
 
     /// Points every thumb at the state's choice (call after each message).

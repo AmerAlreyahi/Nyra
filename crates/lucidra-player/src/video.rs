@@ -123,6 +123,10 @@ pub enum VideoEvent {
     Speed(f64),
     /// The file's tracks (and which are selected) changed.
     Tracks(Vec<Track>),
+    /// The film's chapters, in order: where each starts (s) and its title, if it has one.
+    Chapters(Vec<(f64, Option<String>)>),
+    /// The film waits for its data: a seek is under way, or a slow source has not kept up.
+    Waiting(bool),
     /// The file played to its end (the last frame stays, paused).
     Ended,
     /// The file could not be played (mpv's own message).
@@ -162,6 +166,10 @@ pub trait VideoEngine: Send + Sync {
     /// The subtitles' place, % of the picture's height from its top (mpv `sub-pos`; 100 = its
     /// default, at the bottom): raised over the controls card while it shows.
     fn set_subtitle_position(&self, percent: u32);
+    /// The subtitles' delay (s): positive shows them later (mpv `sub-delay`).
+    fn set_subtitle_delay(&self, secs: f64);
+    /// The subtitles' size, 1.0 as the film or mpv has it (mpv `sub-scale`).
+    fn set_subtitle_scale(&self, scale: f64);
     /// The film's size preset, zoom and pan (docs/specs/video-zoom.md). Anything but Fit at 100 %
     /// makes the engine render at the stage's size, so the stage is filled by mpv itself.
     fn set_view(&self, view: crate::video_view::View);

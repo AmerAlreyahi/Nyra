@@ -8,20 +8,20 @@
 //! §9.4). Pure: a function of `State`.
 use iced::widget::{Space, column, container, mouse_area, shader, stack};
 use iced::{Center, Element, Fill, Length, Padding, mouse};
+use lucidra_core::settings_v02::{BarStyle, SubSize};
 use lucidra_kit::error_card::{ErrorCard, Words, error_card};
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::icon::Icon;
 use lucidra_kit::media::{self, Stage};
-use lucidra_kit::scrubber::{Hover, Scrubber, timecode};
+use lucidra_kit::scrubber::timecode;
 use lucidra_kit::themes::c;
-use lucidra_kit::tokens::{Role, media as m, size};
-use lucidra_kit::{
-    button, chip, chrome, dir, glass, keycap, modal, option_list, slider, text, tooltip,
-};
+use lucidra_kit::tokens::{Role, media as m};
+use lucidra_kit::{button, chrome, dir, glass, keycap, modal, option_list, segmented, text};
 use lucidra_player::{TrackKind, VideoSize};
 
 use super::surface::Surface;
+use super::video_bar;
 use super::video_zoom::{size_label, zoom_pill};
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
@@ -41,10 +41,6 @@ pub(super) const TRANSPORT_H: f32 = 56.0;
 pub(super) const CARD_H: f32 = 96.0;
 /// Room a menu leaves over itself: the top bar and a gap (design `player`).
 pub(super) const TOP_ROOM: f32 = lucidra_kit::tokens::viewer::TOP_BAR + MENU_GAP;
-/// Between the buttons of a cluster.
-const GAP: f32 = 2.0;
-/// The volume slider beside its button.
-const VOLUME_W: f32 = 72.0;
 /// Between the card and a menu that opens above it.
 const MENU_GAP: f32 = 8.0;
 /// The resume card's and the error card's widths (design `player/resume`, `player/error`).
@@ -109,12 +105,32 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ))
     });
     let menu = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s);
+    // the loading sign, over the picture whether the controls show or not
+    let sign: Option<Element<'a, Message>> = v.loading(state.now).then(|| {
+        media::chrome_dark(|| {
+            let turn = lucidra_kit::motion::spin(state.now.duration_since(v.wait_from()));
+            let still = state.settings.appearance.reduce_motion;
+            container(lucidra_kit::loading_ring::loading_ring(turn, still))
+                .center(Fill)
+                .into()
+        })
+    });
     if alpha <= 0.0 {
         // (a menu shows the chrome; the stage alone has no glass to draw it on)
-        return match menu {
-            Some(menu) => glass::scope(stack![stage, menu].width(Fill).height(Fill)),
-            None => stage,
-        };
+        if menu.is_none() && sign.is_none() && !note_on_screen(state) {
+            return stage;
+        }
+        let none = || Space::new().into();
+        return glass::scope(
+            stack![
+                stage,
+                sign.unwrap_or_else(none),
+                volume_note(state, s),
+                menu.unwrap_or_else(none)
+            ]
+            .width(Fill)
+            .height(Fill),
+        );
     }
     // (the scrims fade with the chrome, the picture under them does not)
     let mut layers = stack![
@@ -124,10 +140,24 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             true,
             true
         )),
+        // (the full-width bar has no card behind it: a deeper shade under it, or a bright film
+        // takes the seek bar)
+        match state.settings.player.bar {
+            BarStyle::Wide => faded(alpha, || container(media::scrim_edge(
+                false, WIDE_SHADE, 0.0
+            ))
+            .height(Fill)
+            .align_bottom(Fill)
+            .into()),
+            BarStyle::Card => Space::new().into(),
+        },
         ride(alpha, Edge::Top, || container(top_bar(state, s))
             .align_top(Fill)
             .into()),
-        ride(alpha, Edge::Bottom, || bottom_of(state, card(v, state, s))),
+        ride(alpha, Edge::Bottom, || bottom_of(
+            state,
+            video_bar::bar(v, state, s)
+        )),
         // (the zoom pill: a plain fade, hidden with the chrome, AC-VZ-3; never while the volume note
         // is on screen, its way out included: one label at a time, owner 2026-12-23)
         faded(
@@ -140,6 +170,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     ]
     .width(Fill)
     .height(Fill);
+    if let Some(sign) = sign {
+        layers = layers.push(sign);
+    }
     // the Up next / Info panel floats over the picture at the end side (AC-FP-8)
     if state.settings.player.panel || state.fades.panel.visible() {
         layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
@@ -202,19 +235,16 @@ pub(super) fn note_on_screen(state: &State) -> bool {
 /// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
 /// copy (AC-ML-5).
 fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let p = &state.settings.player;
-    let now_volume = crate::notes::Volume {
-        silent: p.muted || p.volume() == 0,
-        percent: p.volume(),
-    };
+    let now_volume = crate::notes::Volume::of(state);
     crate::notes::drawn(
         &state.notes.volume,
         state.video.volume_note.map(|_| now_volume),
         state.now,
         |v| {
-            let words = match v.silent {
-                true => s.v_muted.to_string(),
-                false => i18n::fmt(s.v_volume_n, &[&v.percent]),
+            let words = match (&v.said, v.silent) {
+                (Some(words), _) => words.clone(),
+                (None, true) => s.v_muted.to_string(),
+                (None, false) => i18n::fmt(s.v_volume_n, &[&v.percent]),
             };
             container(chrome::text_bar(
                 text::own(Role::ROW_TITLE, words).color(c().text),
@@ -229,7 +259,11 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     )
 }
 
-/// The top bar: back at the start, the window buttons at the end, on glass (no text on the
+/// The film's name is cut past this, and before it reaches the window buttons.
+const TITLE_MAX: f32 = 520.0;
+const TITLE_CLEAR: f32 = 280.0;
+
+/// The top bar: back and the film's name at the start, the window buttons at the end, on glass (no text on the
 /// scrim); its free space drags the window (ADR 0009). macOS keeps its own traffic lights.
 fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let maximised = state.settings.window.maximized;
@@ -245,6 +279,9 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             "Esc",
             Some(vm(Msg::Collapse)),
         )));
+        // (the film's name beside it: the bar below is for the controls)
+        let room = (state.window_size.width - TITLE_CLEAR).clamp(60.0, TITLE_MAX);
+        start.push(ft::title(&state.video.title(), None, room));
         // (a dialog draws its own over its dim: one set, never two)
         let none = cfg!(target_os = "macos") || super::dialog_captions(state);
         let end: Vec<Element<'a, Message>> = match none {
@@ -271,59 +308,6 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .into()
 }
 
-fn act<'a>(icon: Icon, label: &'a str, keys: &'a str, on: Option<Msg>) -> Action<'a, Message> {
-    Action::new(icon, label, keys, on.map(vm))
-}
-
-/// The transport cluster: previous video, back 10 s, play / pause, forward 10 s, next video. Its
-/// order and glyphs never mirror (spec §6.2): laid out left to right in both directions. Previous
-/// and next dim at the ends of the folder (AC-NV-1: no repeat).
-fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
-    let _ltr = dir::scope(false);
-    let live = v.playable();
-    let glyph = match (v.ended, v.playing()) {
-        (true, _) => Icon::RotateCcw,
-        (false, true) => Icon::Pause,
-        (false, false) => Icon::Play,
-    };
-    let when = |m: Msg| live.then_some(m);
-    dir::row(vec![
-        ft::action(act(
-            Icon::SkipBack,
-            s.p_prev_video,
-            "Shift+N",
-            v.list.previous().map(|_| Msg::Step(false)),
-        )),
-        ft::action(act(
-            Icon::Rewind,
-            s.p_back_10,
-            "J",
-            when(Msg::Key(crate::video::Key::Jump { forward: false })),
-        )),
-        container(media::primary_button(
-            glyph,
-            live.then_some(vm(Msg::PlayPause)),
-        ))
-        .padding([0.0, 4.0])
-        .into(),
-        ft::action(act(
-            Icon::FastForward,
-            s.p_forward_10,
-            "L",
-            when(Msg::Key(crate::video::Key::Jump { forward: true })),
-        )),
-        ft::action(act(
-            Icon::SkipForward,
-            s.p_next_video,
-            "N",
-            v.list.next().map(|_| Msg::Step(true)),
-        )),
-    ])
-    .spacing(GAP)
-    .align_y(Center)
-    .into()
-}
-
 /// The speed as the readout shows it (`1×`, `1.25×`).
 pub fn speed_label(speed: f64) -> String {
     let t = format!("{speed:.2}");
@@ -331,253 +315,13 @@ pub fn speed_label(speed: f64) -> String {
     format!("{t}×")
 }
 
-/// The mute button and the volume slider (the end cluster's, and the `⋯` menu's when narrow).
-fn volume_control<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
-    let p = &state.settings.player;
-    let mute_glyph = match (p.muted, p.volume()) {
-        (true, _) | (_, 0) => Icon::VolumeX,
-        _ => Icon::Volume2,
-    };
-    dir::row(vec![
-        ft::action(act(mute_glyph, s.w_mute, "M", Some(Msg::Mute))),
-        container(slider::bare(
-            0..=100,
-            match p.muted {
-                true => 0,
-                false => p.volume(),
-            },
-            VOLUME_W,
-            false,
-            |x| vm(Msg::Volume(x)),
-        ))
-        .padding(dir::pad(Padding::ZERO.right(6.0)))
-        .into(),
-    ])
-    .spacing(GAP)
-    .align_y(Center)
-    .into()
-}
-
-/// The Up next button (it opens the list: a side panel, or the sheet when narrow).
-fn up_next_button<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
-    ft::action(
-        Action::new(
-            Icon::ListVideo,
-            s.up_next,
-            "",
-            Some(Message::Current(crate::current::Msg::Panel)),
-        )
-        .on(state.settings.player.panel),
-    )
-}
-
-/// The end cluster: volume (+ its slider), subtitles, audio track, speed, picture in picture,
-/// fullscreen; or, narrow, Up next and `⋯` (which holds volume, subtitles, speed).
-fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let open = |menu| v.menu == Some(menu);
-    let stop = ft::bare(Action::new(
-        Icon::Close,
-        s.fp_stop,
-        "",
-        Some(Message::Current(crate::current::Msg::Press(
-            lucidra_kit::float_player::Press::Stop,
-        ))),
-    ));
-    // the one `⋯` of both bars (AC-MORE-1): its menu is `menu_layer`'s `Menu::More`
-    let more = ft::action(
-        act(Icon::More, s.w_more, "", Some(Msg::Menu(Menu::More))).chosen(open(Menu::More)),
-    );
-    if v.narrow() {
-        // (volume, speed and subtitles are in `⋯`, AC-NV-5; the list's button stays)
-        return dir::row(vec![up_next_button(state, s), more, stop])
-            .spacing(GAP)
-            .align_y(Center)
-            .into();
-    }
-    let subs = v.subtitles_on();
-    let cc = match subs {
-        true => Icon::Captions,
-        false => Icon::CaptionsOff,
-    };
-    let full = match v.fullscreen {
-        true => (Icon::ExitFullscreen, s.p_exit_fullscreen),
-        false => (Icon::Fullscreen, s.p_fullscreen),
-    };
-    dir::row(vec![
-        volume_control(state, s),
-        ft::action(
-            act(cc, s.p_subtitles, "C", Some(Msg::Menu(Menu::Subtitles)))
-                .on(subs)
-                .chosen(open(Menu::Subtitles)),
-        ),
-        ft::action(
-            act(
-                Icon::AudioLines,
-                s.p_audio_track,
-                "A",
-                Some(Msg::Menu(Menu::Audio)),
-            )
-            .chosen(open(Menu::Audio)),
-        ),
-        ft::readout(
-            speed_label(v.speed),
-            s.p_speed,
-            Some(vm(Msg::Menu(Menu::Speed))),
-        ),
-        // ponytail: picture-in-picture (Icon::PictureInPicture, s.p_pip, "P") is hidden until
-        // the mini player exists (AC-UXF-7).
-        ft::action(act(full.0, full.1, "F", Some(Msg::Fullscreen))),
-        // rev 4 §3.2: Up next (the panel), ⌄ collapse, × stop
-        up_next_button(state, s),
-        ft::action(act(
-            Icon::ChevronDown,
-            s.fp_collapse,
-            "Ctrl+Shift+P",
-            Some(Msg::Collapse),
-        )),
-        // (Video size, speed and the other overflow rows: the same menu as the narrow bar's)
-        more,
-        stop,
-    ])
-    .spacing(GAP)
-    .align_y(Center)
-    .into()
-}
-
-/// The scrubber: the film's length and position; click / drag / wheel seek (AC-VIDEO-4).
-fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
-    let d = match (v.failure.is_some(), v.duration) {
-        (false, Some(d)) => d as f32,
-        _ => 0.0,
-    };
-    let mut sc = Scrubber::new(d, v.position as f32)
-        .handle(v.over.any() || v.scrubbing)
-        .dragging(v.scrubbing)
-        // the preview clears the card: the rail's distance to the card's top edge + the gap
-        .lift(PAD[0] + 14.0 + lucidra_kit::tokens::player::PREVIEW_GAP)
-        .on_seek(|t| vm(Msg::Seek(t)))
-        .on_release(|t| vm(Msg::SeekDone(t)))
-        .on_hover(|t| vm(Msg::Hover(t)));
-    if let Some((a, b)) = v.abloop.span_f32() {
-        sc = sc.ab_span(a, b);
-    }
-    if let Some(at) = v.hover {
-        // (the picture of the hovered slot, else the nearest made, else the timecode alone)
-        sc = sc.hover(Hover {
-            at,
-            // ponytail: no chapter title on the card; the Player does not read mpv chapters yet
-            chapter: None,
-            thumb: v.seek_thumb(at),
-        });
-    }
-    sc
-}
-
-/// One clickable status chip (`A–B`, `A…`, `Loop`) built on the kit's `chip::ab_chip`.
-fn status_chip<'a>(label: &'a str, tip: &'a str, msg: Msg) -> Element<'a, Message> {
-    let face = mouse_area(chip::ab_chip(label))
-        .on_press(vm(msg))
-        .interaction(mouse::Interaction::Pointer);
-    tooltip::tip(face, tip, iced::widget::tooltip::Position::Top)
-}
-
-/// The active A-B and file-loop chip labels, tooltips, and click actions.
-fn loop_chip_specs(v: &Video, s: &'static Strings) -> Vec<(&'static str, &'static str, Msg)> {
-    let mut out = Vec::new();
-    if v.abloop.has_ab() {
-        let label = match v.abloop.active() {
-            true => "A–B",
-            false => "A…",
-        };
-        out.push((label, s.p_ab_clear, Msg::AbLoop(AbAction::ClearAb)));
-    }
-    if v.abloop.loop_file {
-        out.push((
-            s.p_loop_chip,
-            s.p_loop_video,
-            Msg::AbLoop(AbAction::ToggleLoop),
-        ));
-    }
-    out
-}
-
-/// The active A-B and file-loop chips for `v` (shared by the controls card and the floating
-/// player so both read the one `Video::abloop` state, AC-AB-2..4).
-pub(super) fn loop_chips<'a>(v: &Video, s: &'static Strings) -> Vec<Element<'a, Message>> {
-    loop_chip_specs(v, s)
-        .into_iter()
-        .map(|(label, tip, msg)| status_chip(label, tip, msg))
-        .collect()
-}
-
-/// The controls card (a floating card over media, `card_edge`, radius 18), dark in both themes.
-fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let card_w = geometry(state).0;
-    let card = media::chrome_dark(move || {
-        let chips = loop_chips(v, s);
-        let role = Role::ROW_TITLE;
-        let line = text::cut(
-            &v.title(),
-            text::size(role),
-            text::font(role),
-            title_room(card_w, v, s),
-        );
-        let title = text::text(role, line).color(c().text);
-        let mut items: Vec<Element<'a, Message>> = vec![transport(v, s)];
-        items.extend(chips);
-        items.push(
-            container(title)
-                .padding([0.0, 12.0])
-                .width(Fill)
-                .align_x(dir::start())
-                .into(),
-        );
-        items.push(end_cluster(v, state, s));
-        let row = dir::row(items)
-            .spacing(4)
-            .align_y(Center)
-            .height(TRANSPORT_H)
-            .width(Fill);
-        let body = column![scrubber(v).full(), row].width(Fill);
-        // the controls card: the one chrome surface (glass), the card's own padding kept
-        chrome::surface(
-            container(body)
-                .padding(Padding {
-                    top: PAD[0],
-                    right: PAD[1],
-                    bottom: PAD[2],
-                    left: PAD[1],
-                })
-                .width(Fill),
-        )
-    });
-    mouse_area(card)
-        .on_enter(vm(Msg::Over(region::CARD, true)))
-        .on_exit(vm(Msg::Over(region::CARD, false)))
-        .into()
-}
-
-/// The title's room in the transport row: the card's inside less both clusters (and any active
-/// loop chips, measured via `chip::ab_chip_width`) and their gaps.
-fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
-    let inner = card_w - 2.0 * PAD[1];
-    let transport = 4.0 * size::ICON_BUTTON + m::CONTROL_PRIMARY + 8.0 + 4.0 * GAP;
-    let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
-    let end = match v.narrow() {
-        true => 3.0 * (GAP + size::ICON_BUTTON),
-        false => volume + 8.0 * size::ICON_BUTTON + 44.0 + 9.0 * GAP,
-    };
-    let chips_w: f32 = loop_chip_specs(v, s)
-        .iter()
-        .map(|(label, _, _)| chip::ab_chip_width(label) + chip::AB_GAP)
-        .sum();
-    (inner - transport - end - chips_w - 3.0 * 4.0 - 24.0).max(40.0)
-}
-
-/// The controls card's width and its distance from the window's end edge: centred on the
-/// window, at most 1200, whether or not the Up next panel is open (owner, 2026-12-15: the bar
-/// never moves or changes width).
+/// The controls' width and their distance from the window's end edge: centred on the window,
+/// whether or not the Up next panel is open (owner, 2026-12-15: the bar never moves or changes
+/// width). A film's are `video_bar`'s; the song stage's card is at most 1200.
 pub(super) fn geometry(state: &State) -> (f32, f32) {
+    if state.video.covers() {
+        return super::video_bar::geometry(state);
+    }
     let cw = (state.window_size.width - 2.0 * CARD_SIDE).min(CARD_MAX);
     (cw, (state.window_size.width - cw) / 2.0)
 }
@@ -601,16 +345,89 @@ pub(super) fn bottom_of<'a>(state: &State, card: Element<'a, Message>) -> Elemen
         .align_x(dir::end())
         .align_bottom(Fill)
         .padding(dir::pad(Padding {
-            bottom: EDGE,
+            // (the full-width bar stands on the window's edge, no card to float)
+            bottom: match gap > 0.0 {
+                true => EDGE,
+                false => 4.0,
+            },
             right: gap,
             ..Padding::ZERO
         }))
         .into()
 }
 
-/// The room the end cluster's last `n` 34 px buttons (and `extra` px) take, with their gaps.
-fn buttons_w(n: f32, extra: f32) -> f32 {
-    n * size::ICON_BUTTON + n * GAP + extra
+/// The full-width bar's own shade, from the window's foot.
+const WIDE_SHADE: f32 = 200.0;
+
+/// The menus' width; their distance from the window's edge where they step aside for the
+/// subtitle; half a long subtitle line; the audio track's name in its row.
+const MENU_W: f32 = 320.0;
+const MENU_EDGE: f32 = 24.0;
+const SUBTITLE_HALF: f32 = 260.0;
+const AUDIO_ROOM: f32 = 130.0;
+
+/// A menu row that is a control of its own: its name, then `control` at the end.
+fn control_row<'a>(name: &'a str, control: Element<'a, Message>) -> Element<'a, Message> {
+    dir::row(vec![
+        container(text::text(Role::MENU, name))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        control,
+    ])
+    .align_y(Center)
+    .height(44)
+    .padding([0.0, 10.0])
+    .into()
+}
+
+/// Subtitle timing: earlier, the delay, later (0.1 s a press).
+fn delay_row<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
+    let _ltr = dir::scope(false);
+    let step = |icon, later| ft::bare(Action::new(icon, "", "", Some(vm(Msg::SubDelay(later)))));
+    let sign = match v.sub_delay {
+        d if d > 0.0 => "+",
+        d if d < 0.0 => "\u{2212}",
+        _ => "",
+    };
+    let words = format!("{sign}{:.1} s", v.sub_delay.abs());
+    let control = dir::row(vec![
+        step(Icon::Minus, false),
+        container(text::own(Role::FIGURE, words))
+            .center_x(56)
+            .into(),
+        step(Icon::Plus, true),
+    ])
+    .align_y(Center);
+    drop(_ltr);
+    control_row(s.p_delay, control.into())
+}
+
+/// Subtitle size: S, M, L (letters everyone reads, not translated).
+fn size_row<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
+    let now = state.settings.video.sub_size;
+    let options = [
+        (SubSize::Small, "S"),
+        (SubSize::Medium, "M"),
+        (SubSize::Large, "L"),
+    ];
+    let pick = segmented::inline(&options, now, now, 1.0, |x| vm(Msg::SubSize(x)));
+    control_row(s.p_size, pick)
+}
+
+/// The speeds side by side.
+fn speed_row<'a>(v: &Video) -> Element<'a, Message> {
+    let options: Vec<(i32, &str)> = SPEEDS
+        .iter()
+        .map(|x| (x * 100.0).round() as i32)
+        .zip(["0.5", "0.75", "1", "1.25", "1.5", "2"])
+        .collect();
+    let now = (v.speed * 100.0).round() as i32;
+    let _ltr = dir::scope(false);
+    let pick = segmented::spread(MENU_W - 40.0, &options, now, now, 1.0, |x| {
+        vm(Msg::Speed(f64::from(x) / 100.0))
+    });
+    container(pick).padding([4.0, 10.0]).into()
 }
 
 /// A menu's caption row (`SECTION`, in `text_sub`).
@@ -631,15 +448,6 @@ fn menu_layer<'a>(
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let window = state.window_size;
-    // (from the card's inner end edge: Up next, ⌄, ⋯ and × sit after the menus' buttons; `⋯`'s
-    // own menu hangs from the button before ×, as the narrow bar's, and so does Video size, which only it opens)
-    let after = buttons_w(4.0, 0.0);
-    let from_end = match (menu, v.narrow()) {
-        (Menu::More | Menu::VideoSize, _) | (_, true) => buttons_w(1.0, 0.0),
-        (Menu::Subtitles, _) => after + buttons_w(3.0, 44.0 + 2.0),
-        (Menu::Audio, _) => after + buttons_w(2.0, 44.0 + 2.0),
-        (Menu::Speed, _) => after + buttons_w(2.0, 0.0),
-    };
     let rows = move || -> Vec<Element<'a, Message>> {
         let item = |label: &'a str, current: bool, hint: Option<String>, msg: Msg| {
             option_list::floating_item(label, false, hint, false, current, vm(msg))
@@ -670,8 +478,8 @@ fn menu_layer<'a>(
                 }
                 rows.push(item(s.p_load_file, false, None, Msg::LoadSubtitle));
                 rows.push(option_list::floating_separator());
-                // ponytail: subtitle delay and size (s.p_delay, s.p_size) are hidden until built
-                // (AC-UXF-7: no dimmed rows that do nothing)
+                rows.push(delay_row(v, s));
+                rows.push(size_row(state, s));
                 rows
             }
             Menu::Audio => {
@@ -681,22 +489,6 @@ fn menu_layer<'a>(
                         rows.push(item(label, t.selected, None, Msg::Audio(Some(t.id))));
                     }
                 }
-                rows
-            }
-            Menu::Speed => {
-                let mut rows = vec![caption(s.p_speed)];
-                for (x, label) in SPEEDS
-                    .iter()
-                    .zip(["0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"])
-                {
-                    rows.push(item(
-                        label,
-                        (v.speed - x).abs() < 1e-6,
-                        (*x == 1.0).then(|| "\\".to_string()),
-                        Msg::Speed(*x),
-                    ));
-                }
-                push_loop_rows(&mut rows);
                 rows
             }
             Menu::VideoSize => {
@@ -717,64 +509,72 @@ fn menu_layer<'a>(
                 rows
             }
             Menu::More => {
-                let mut rows = vec![
-                    // the volume the narrow bar lost (AC-NV-5)
-                    container(volume_control(state, s))
-                        .padding([2.0, 6.0])
-                        .into(),
-                    item(
-                        s.p_subtitles,
+                let mut rows = vec![caption(s.p_speed), speed_row(v)];
+                if v.narrow() {
+                    // (what the narrow bar has no room for, AC-NV-5)
+                    rows.push(option_list::floating_separator());
+                    rows.push(
+                        container(video_bar::volume(state, s, true))
+                            .padding([2.0, 2.0])
+                            .into(),
+                    );
+                    rows.push(option_list::floating_item(
+                        s.up_next,
                         false,
-                        Some("C".into()),
-                        Msg::Menu(Menu::Subtitles),
-                    ),
-                    item(
-                        s.p_audio_track,
+                        None,
                         false,
-                        Some("A".into()),
-                        Msg::Menu(Menu::Audio),
-                    ),
-                    item(
-                        s.p_speed,
                         false,
-                        Some(speed_label(v.speed)),
-                        Msg::Menu(Menu::Speed),
-                    ),
-                    item(
-                        s.p_video_size,
-                        false,
-                        Some(size_label(v.size, s).to_string()),
-                        Msg::Menu(Menu::VideoSize),
-                    ),
-                    item(
-                        match v.fullscreen {
-                            true => s.p_exit_fullscreen,
-                            false => s.p_fullscreen,
-                        },
-                        false,
-                        Some("F".into()),
-                        Msg::Fullscreen,
-                    ),
-                ];
+                        Message::Current(crate::current::Msg::Panel),
+                    ));
+                }
+                rows.push(option_list::floating_separator());
+                let audio = (v.tracks.iter().zip(&v.labels))
+                    .find(|(t, _)| t.kind == TrackKind::Audio && t.selected)
+                    .map(|(_, l)| {
+                        let role = Role::MENU;
+                        text::cut(l, text::size(role), text::font(role), AUDIO_ROOM)
+                    });
+                rows.push(item(
+                    s.p_audio_track,
+                    false,
+                    audio.or(Some("A".into())),
+                    Msg::Menu(Menu::Audio),
+                ));
+                rows.push(item(
+                    s.p_video_size,
+                    false,
+                    Some(size_label(v.size, s).to_string()),
+                    Msg::Menu(Menu::VideoSize),
+                ));
                 push_loop_rows(&mut rows);
+                rows.push(option_list::floating_separator());
+                rows.push(option_list::floating_item(
+                    s.shortcuts_title,
+                    false,
+                    Some("?".into()),
+                    false,
+                    false,
+                    Message::ToggleShortcuts,
+                ));
                 rows
             }
         }
     };
     // a long list scrolls under the top bar (breaker 6: 18+ subtitle tracks ran off the window)
     let room = window.height - (EDGE + CARD_H + MENU_GAP) - TOP_ROOM;
-    let list = media::chrome_dark(|| {
-        chrome::menu_scrolling(
-            lucidra_kit::tokens::widget_e::MENU_W,
-            room.max(120.0),
-            rows(),
-        )
-    });
+    let list = media::chrome_dark(|| chrome::menu_scrolling(MENU_W, room.max(120.0), rows()));
     let list: Element<'a, Message> = mouse_area(list)
         .on_enter(vm(Msg::Over(region::MENU, true)))
         .on_exit(vm(Msg::Over(region::MENU, false)))
         .into();
-    let side = geometry(state).1 + PAD[1] + from_end;
+    // at the controls' end, or (where it would lie over the subtitle in the middle) nearer the
+    // window's edge: a subtitle can be read while its timing and size are set
+    let gap = geometry(state).1;
+    let clear = window.width / 2.0 - gap - MENU_W >= SUBTITLE_HALF;
+    let side = match clear {
+        true => gap.max(MENU_EDGE),
+        false => gap.clamp(EDGE, MENU_EDGE),
+    };
     let pad = dir::pad(Padding {
         right: side,
         bottom: EDGE + CARD_H + MENU_GAP,

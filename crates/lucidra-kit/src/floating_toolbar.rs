@@ -24,7 +24,9 @@ use super::icon::{self, Icon};
 use super::icon_button::quiet_style;
 use super::scale::{half, len};
 use super::themes::c;
-use super::tokens::{Role, chrome as ck, fixed, media as m, radius, size, viewer as v, widget_e};
+use super::tokens::{
+    Role, chrome as ck, fixed, media as m, player as pt, radius, size, viewer as v, widget_e,
+};
 use super::tooltip::{self, Why};
 use super::{chrome, dir, focus, media, text};
 
@@ -94,14 +96,35 @@ pub fn bare<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
     round(a, None)
 }
 
+/// [`action`] at the film bar's size (`player::BUTTON` 40, a 20 px glyph), brighter at rest: over a
+/// film the quiet grey is lost.
+pub fn large<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
+    sized(a, Some(Position::Top), LARGE)
+}
+
 fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Option<Position>) -> Element<'a, M> {
+    sized(a, side, SMALL)
+}
+
+/// A round button's side, its glyph, and whether it is bright at rest.
+#[derive(Clone, Copy)]
+struct Sized(f32, f32, bool);
+
+const SMALL: Sized = Sized(size::ICON_BUTTON, size::ICON, false);
+const LARGE: Sized = Sized(pt::BUTTON, pt::GLYPH, true);
+
+fn sized<'a, M: Clone + 'a>(
+    a: Action<'a, M>,
+    side: Option<Position>,
+    Sized(edge, px, bright): Sized,
+) -> Element<'a, M> {
     let live = a.on_press.is_some();
     let (on, chosen) = (a.on, a.chosen);
-    let edge = len(size::ICON_BUTTON);
+    let edge = len(edge);
     let corner = edge / 2.0;
     let face: Element<'a, M> = match (on && live, filled(a.icon)) {
-        (true, true) => glyph_filled(a.icon, size::ICON),
-        _ => icon::icon(a.icon, size::ICON).into(),
+        (true, true) => glyph_filled(a.icon, px),
+        _ => icon::icon(a.icon, px).into(),
     };
     let b = button(container(face).center(Fill))
         .width(edge)
@@ -111,6 +134,7 @@ fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Option<Position>) -> Element
             let rest = match () {
                 _ if !live => faded(c().text_muted, 0.6),
                 _ if on || chosen => c().accent,
+                _ if bright => c().text,
                 _ => c().text_sub,
             };
             let status = if live { status } else { button::Status::Active };
@@ -120,12 +144,61 @@ fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Option<Position>) -> Element
             }
             s
         });
-    let stop =
-        focus::press(b, corner, a.on_press).glyph(a.icon.glyph(), len(size::ICON), c().accent);
+    let stop = focus::press(b, corner, a.on_press).glyph(a.icon.glyph(), len(px), c().accent);
     match side {
         Some(side) => named(Some(a.icon), stop, a.label, a.keys, side),
         None => stop.into(),
     }
+}
+
+/// "Back `secs` s" or "forward `secs` s" on the film bar: a round arrow with the figure in it, so
+/// the button says how far it goes. Never mirrored (the timeline is not).
+pub fn jump<'a, M: Clone + 'a>(
+    forward: bool,
+    secs: u8,
+    label: &'a str,
+    keys: &'a str,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let live = on_press.is_some();
+    let edge = len(pt::BUTTON);
+    let corner = edge / 2.0;
+    let arrow = match forward {
+        true => Icon::RotateCw,
+        false => Icon::RotateCcw,
+    };
+    let figure = iced::widget::text(secs.to_string())
+        .size(len(pt::JUMP_FIGURE))
+        .font(text::font(Role::ROW_TITLE))
+        .line_height(1.0);
+    // (the arrow's circle sits a hair under the glyph box's middle)
+    let figure = container(figure).center(Fill).padding(iced::Padding {
+        top: len(1.0),
+        ..iced::Padding::ZERO
+    });
+    let face = iced::widget::stack![
+        container(icon::icon(arrow, pt::JUMP_GLYPH)).center(Fill),
+        figure
+    ];
+    let b = button(face)
+        .width(edge)
+        .height(edge)
+        .padding(0)
+        .style(move |_, status| {
+            let rest = match live {
+                true => c().text,
+                false => faded(c().text_muted, 0.6),
+            };
+            let status = if live { status } else { button::Status::Active };
+            quiet_style(false, false, corner, rest, status)
+        });
+    named(
+        None,
+        focus::press(b, corner, on_press),
+        label,
+        keys,
+        Position::Top,
+    )
 }
 
 /// Glyphs the icon font has no form for, drawn on Lucide's 24 grid: the canvas designs'

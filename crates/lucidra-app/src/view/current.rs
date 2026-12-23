@@ -102,7 +102,7 @@ fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         return base;
     }
     let badge = media::chrome_dark(|| {
-        container(lucidra_kit::dir::row(super::video::loop_chips(v, s)).spacing(4))
+        container(lucidra_kit::dir::row(super::video_bar::loop_chips(v, s)).spacing(4))
             .padding(8)
             .width(Fill)
             .height(Fill)

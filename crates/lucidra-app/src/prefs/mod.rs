@@ -3,7 +3,7 @@
 //! the messages they send and the little state they keep. The handlers are `update.rs`; the
 //! update row's states and words are `updates_row.rs`.
 use lucidra_core::settings::ViewerZoom;
-use lucidra_core::settings_v02::{Close, OpenIn, ResumeMode};
+use lucidra_core::settings_v02::{BarStyle, Close, OpenIn, ResumeMode};
 
 pub mod langs;
 pub mod update;
@@ -27,6 +27,8 @@ pub enum Msg {
     Saver(lucidra_core::settings::SaverMode),
     /// Player › Resume playback, Keep the screen awake.
     ResumeMode(ResumeMode),
+    /// Settings › Player › Player controls.
+    BarStyle(BarStyle),
     KeepAwake(bool),
     /// Player › Preferred subtitle / audio language (ISO 639-2/T; "" = Automatic / Original).
     SubLang(String),

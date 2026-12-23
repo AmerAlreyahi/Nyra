@@ -37,6 +37,7 @@ pub mod song;
 pub mod storage;
 pub(crate) mod surface;
 pub mod video;
+mod video_bar;
 pub mod video_zoom;
 mod videos;
 pub mod viewer;

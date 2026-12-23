@@ -503,6 +503,9 @@ pub struct Player {
     /// most), and it works with the library off; the queue lives here too.
     #[serde(deserialize_with = "lenient_recent")]
     pub recent: Vec<Played>,
+    /// Settings › Player › Player controls: the look of the bar over a film.
+    #[serde(deserialize_with = "lenient")]
+    pub bar: crate::settings_v02::BarStyle,
 }
 
 /// A song played (the Music page's Recently played).
@@ -602,6 +605,7 @@ impl Default for Player {
             background_music: true,
             autoplay_next: true,
             corner: Corner::End,
+            bar: Default::default(),
             panel: false,
             stopped: false,
             recent: Vec::new(),
@@ -642,6 +646,9 @@ pub struct Video {
     /// The playback speed of the last film (0.25–4; junk reads as 1).
     #[serde(deserialize_with = "lenient_speed")]
     pub speed: f64,
+    /// The subtitles' size (the Player's subtitle menu), for every film.
+    #[serde(deserialize_with = "lenient")]
+    pub sub_size: crate::settings_v02::SubSize,
 }
 
 impl Default for Video {
@@ -654,6 +661,7 @@ impl Default for Video {
             resume_mode: Default::default(),
             keep_awake: true,
             speed: 1.0,
+            sub_size: Default::default(),
         }
     }
 }

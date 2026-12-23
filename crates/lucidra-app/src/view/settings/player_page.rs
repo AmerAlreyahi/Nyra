@@ -4,7 +4,7 @@
 use super::*;
 use crate::prefs::Msg as Prefs;
 use lucidra_core::settings::{SLIDESHOW_INTERVALS, SlideshowTransition, ViewerZoom};
-use lucidra_core::settings_v02::ResumeMode;
+use lucidra_core::settings_v02::{BarStyle, ResumeMode};
 
 /// Player (`SettingsPlayer-v02`, AC-SET2-1): Playback, Video, Subtitles and audio tracks, Music,
 /// built from `settings_order::PLAYER`.
@@ -70,6 +70,18 @@ pub(super) fn player<'a>(
             switch(s.nv_auto, p.autoplay_next, s, |on| {
                 Message::Video(crate::video::Msg::AutoNext(on))
             }),
+            spot,
+        ),
+        Spot::BarStyle => line(
+            s.bar_style,
+            s.bar_style_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::BarStyle,
+                &[(BarStyle::Card, s.bar_card), (BarStyle::Wide, s.bar_wide)],
+                p.bar,
+                move |b| prefs(Prefs::BarStyle(b)),
+            ),
             spot,
         ),
         Spot::ResumeMode => line(

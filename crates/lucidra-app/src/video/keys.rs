@@ -2,13 +2,78 @@
 //! The Player's keys, the chrome's beat and small state helpers.
 
 use super::*;
+use crate::view::video::speed_label;
 
 impl Video {
     pub(super) fn key(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
         // the volume keys say what they did, as the wheel does (in the expanded Player)
         if matches!(key, Key::VolumeUp | Key::VolumeDown | Key::Mute) && self.covers() {
             self.volume_note = Some(Instant::now());
+            self.said = None;
         }
+        let task = self.key_step(key, settings, fx);
+        if let Some(words) = self.answer(key) {
+            self.say(words);
+        }
+        task
+    }
+
+    /// A short line over the film (one place, one at a time: it takes the volume's).
+    pub(super) fn say(&mut self, words: String) {
+        if self.covers() {
+            self.said = Some(words);
+            self.volume_note = Some(Instant::now());
+        }
+    }
+
+    /// What `key` just did, in a few words: a key pressed with the controls away is never a guess
+    /// (owner's approved design, 2026-12-23). `None`: the film or the volume says it.
+    fn answer(&self, key: Key) -> Option<String> {
+        if !self.playable() {
+            return None;
+        }
+        let s = crate::i18n::s();
+        let at = || {
+            lucidra_kit::scrubber::timecode(
+                self.position as f32,
+                self.duration.unwrap_or(self.position) as f32,
+            )
+        };
+        let jump = |forward: bool, by: f64| {
+            let sign = if forward { '+' } else { '\u{2212}' };
+            // (left to right in every language: a signed number and a clock)
+            Some(format!("\u{2066}{sign}{by} s · {}\u{2069}", at()))
+        };
+        let on = |name: &str, on: bool| format!("{name}: {}", if on { s.on } else { s.off });
+        match key {
+            Key::Seek { forward, fine } => jump(forward, if fine { SEEK_FINE } else { SEEK }),
+            Key::Jump { forward } => jump(forward, SEEK_LONG),
+            Key::Start | Key::End => Some(at()),
+            Key::Slower | Key::Faster | Key::NormalSpeed => Some(speed_label(self.speed)),
+            Key::NextSubtitle => {
+                let name = self.next_subtitle().and_then(|id| {
+                    let sub = |t: &Track| t.kind == TrackKind::Subtitle && t.id == id;
+                    let i = self.tracks.iter().position(sub)?;
+                    self.labels.get(i).cloned()
+                });
+                Some(format!(
+                    "{}: {}",
+                    s.p_subtitles,
+                    name.as_deref().unwrap_or(s.off)
+                ))
+            }
+            Key::LoopFile => Some(on(s.p_loop_video, self.abloop.loop_file)),
+            Key::AbLoop => Some(match (self.abloop.has_ab(), self.abloop.active()) {
+                (true, true) => "A–B".to_string(),
+                (true, false) => "A…".to_string(),
+                _ => on(s.p_ab_loop, false),
+            }),
+            Key::Size(size) => Some(crate::view::video_zoom::size_label(size, s).to_string()),
+            _ => None,
+        }
+    }
+
+    fn key_step(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
         let msg = match key {
             Key::PlayPause => Msg::PlayPause,
             Key::Seek { forward, fine } => {
@@ -149,6 +214,7 @@ impl Video {
             .is_some_and(|at| now.saturating_duration_since(at) >= VOLUME_NOTE_FOR)
         {
             self.volume_note = None;
+            self.said = None;
         }
         self.by_hand.beat(now, self.last_move);
         if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {

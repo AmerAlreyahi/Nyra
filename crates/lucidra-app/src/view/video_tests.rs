@@ -8,9 +8,9 @@ fn ac_video_6_the_readout_shows_the_speed() {
 }
 
 #[test]
-fn review_ab_1_chip_matches_design_height_and_uses_measured_width() {
+fn review_ab_1_chip_matches_design_height() {
     let px = lucidra_kit::testing::shot::render(
-        iced::widget::container(super::status_chip(
+        iced::widget::container(crate::view::video_bar::status_chip(
             "A–B",
             "Clear A-B loop",
             crate::video::Msg::AbLoop(crate::video::abloop::Action::ClearAb),
@@ -32,46 +32,6 @@ fn review_ab_1_chip_matches_design_height_and_uses_measured_width() {
     assert!(
         h >= 23,
         "expected design ab_chip height >= 23 px (Role::CONTROL + 4x10 pad), got {h} px"
-    );
-    let s = crate::i18n::s();
-    let base = crate::video::Video::default();
-    let without = super::title_room(1200.0, &base, s);
-
-    // A-only chip ("A…")
-    let mut a_only = crate::video::Video::default();
-    a_only.abloop.a = Some(10.0);
-    let expected_a = lucidra_kit::chip::ab_chip_width("A…") + lucidra_kit::chip::AB_GAP;
-    assert!(
-        (without - super::title_room(1200.0, &a_only, s) - expected_a).abs() < 0.01,
-        "A-only title_room must deduct measured ab_chip_width(\"A…\") + gap"
-    );
-
-    // A–B chip ("A–B")
-    let mut ab = crate::video::Video::default();
-    ab.abloop.a = Some(10.0);
-    ab.abloop.b = Some(20.0);
-    let expected_ab = lucidra_kit::chip::ab_chip_width("A–B") + lucidra_kit::chip::AB_GAP;
-    assert!(
-        (without - super::title_room(1200.0, &ab, s) - expected_ab).abs() < 0.01,
-        "A–B title_room must deduct measured ab_chip_width(\"A–B\") + gap"
-    );
-
-    // Loop chip ("Loop")
-    let mut loop_only = crate::video::Video::default();
-    loop_only.abloop.loop_file = true;
-    let expected_loop = lucidra_kit::chip::ab_chip_width(s.p_loop_chip) + lucidra_kit::chip::AB_GAP;
-    assert!(
-        (without - super::title_room(1200.0, &loop_only, s) - expected_loop).abs() < 0.01,
-        "Loop title_room must deduct measured ab_chip_width(loop) + gap"
-    );
-
-    // Both chips together
-    let mut both = ab;
-    both.abloop.loop_file = true;
-    assert!(
-        (without - super::title_room(1200.0, &both, s) - (expected_ab + expected_loop)).abs()
-            < 0.01,
-        "combined title_room must deduct the sum of both measured chips"
     );
 }
 
@@ -169,7 +129,7 @@ fn review_ab_5_floating_player_shows_same_chip_and_click_clears() {
 }
 
 #[test]
-fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
+fn review_ab_5_settings_menu_rows_send_cycle_ab_and_toggle_loop() {
     use iced::advanced::clipboard;
     use iced::{Event, Point, Size, mouse};
     use iced_runtime::user_interface::{Cache, UserInterface};
@@ -184,19 +144,19 @@ fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
     state.video.duration = Some(100.0);
     state.video.position = 15.0;
     state.video.path = Some("/films/clip.mkv".into());
-    state.video.menu = Some(crate::video::Menu::Speed);
+    state.video.menu = Some(crate::video::Menu::More);
 
     let s = crate::i18n::s();
     let mut r = lucidra_kit::testing::shot::renderer();
     let mut saw_cycle = false;
     let mut saw_loop = false;
 
-    // Probe vertical slices through the Speed menu (anchored above the 1x button on the right)
+    // Probe vertical slices through the playback settings menu (at the end, above the bar)
     // to click both the "A-B loop" row and the "Loop this video" row.
     let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
     let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
-    let menu_x = 920.0;
-    for y in (420..680).step_by(12) {
+    let menu_x = 1000.0;
+    for y in (420..700).step_by(12) {
         let mut ui = UserInterface::build(super::view(&state, s), bounds, Cache::default(), &mut r);
         let mut out = Vec::new();
         let _ = ui.update(
@@ -230,11 +190,11 @@ fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
     }
     assert!(
         saw_cycle,
-        "clicking 'A-B loop' row in Speed menu must send CycleAb"
+        "clicking 'A-B loop' row in the settings menu must send CycleAb"
     );
     assert!(
         saw_loop,
-        "clicking 'Loop this video' row in Speed menu must send ToggleLoop"
+        "clicking 'Loop this video' row in the settings menu must send ToggleLoop"
     );
 }
 

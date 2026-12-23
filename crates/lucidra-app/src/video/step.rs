@@ -32,6 +32,18 @@ impl Video {
         // message a second, no drawing (the timecode is not on screen then)
         e.want_position(self.shown);
         self.sync_view();
+        let subs = (self.sub_delay, self.sub_scale);
+        if subs != self.sub_sent
+            && let Some(e) = &self.engine
+        {
+            if subs.0 != self.sub_sent.0 {
+                e.set_subtitle_delay(subs.0);
+            }
+            if subs.1 != self.sub_sent.1 {
+                e.set_subtitle_scale(subs.1);
+            }
+            self.sub_sent = subs;
+        }
         let Some(e) = &self.engine else {
             return;
         };
@@ -195,6 +207,21 @@ impl Video {
             Msg::SubtitlePicked(Some(path)) => self.add_subtitle(&path),
             Msg::SubtitlePicked(None) => {}
             Msg::Hide => self.toggle_chrome(),
+            Msg::SubDelay(later) => {
+                let by = if later {
+                    SUB_DELAY_STEP
+                } else {
+                    -SUB_DELAY_STEP
+                };
+                // (kept on the 0.1 s grid: no drift from adding)
+                self.sub_delay = (((self.sub_delay + by) * 10.0).round() / 10.0)
+                    .clamp(-SUB_DELAY_MAX, SUB_DELAY_MAX);
+            }
+            Msg::SubSize(size) => {
+                settings.video.sub_size = size;
+                self.sub_scale = size.scale();
+                fx.save = true;
+            }
             Msg::Fullscreen => {
                 self.menu = None;
                 return self.set_fullscreen(!self.fullscreen);
@@ -326,6 +353,7 @@ impl Video {
                     let now = i32::from(settings.player.volume());
                     let to = (now + notches as i32 * i32::from(VOLUME_STEP)).clamp(0, 100) as u8;
                     self.volume_note = Some(Instant::now()); // (replaces the zoom pill)
+                    self.said = None;
                     return self.step(Msg::Volume(to), settings, fx);
                 }
             }

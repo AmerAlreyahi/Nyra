@@ -766,3 +766,54 @@ fn ac_vz_6_the_sizes_zoom_and_pan_take_effect_on_the_software_render() {
     settle("back to Fit", &|s| sized(s, 200, 113) && lit(s, 100, 56));
     engine.shutdown();
 }
+
+/// The film's chapters (where they start, their titles) reach the app, and a seek says it waits
+/// and that it is over (the loading sign's two inputs).
+#[test]
+fn chapters_and_waiting_are_reported() {
+    let _one = serial();
+    if !support::ffmpeg() {
+        eprintln!("SKIP (no ffmpeg here)");
+        return;
+    }
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-chapters");
+    let meta = dir.join("meta.txt");
+    std::fs::write(
+        &meta,
+        ";FFMETADATA1\n\
+         [CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=The harbour\n\
+         [CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=4000\ntitle=الطريق\n",
+    )
+    .unwrap();
+    let file = dir.join("film.mkv");
+    let ok = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=160x90:rate=10:duration=4")
+        .arg("-i")
+        .arg(&meta)
+        .args(["-map_metadata", "1", "-map_chapters", "1", "-c:v", "mpeg4"])
+        .arg(&file)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok, "ffmpeg made the film");
+    engine.load(&file, 0.0, true);
+    let (found, seen) = wait_for(&rx, 10, |e| match e {
+        VideoEvent::Chapters(c) => c.len() == 2,
+        _ => false,
+    });
+    let Some(VideoEvent::Chapters(c)) = found else {
+        panic!("no chapters: {seen:?}");
+    };
+    assert_eq!(c[0], (0.0, Some("The harbour".into())));
+    assert!((c[1].0 - 2.0).abs() < 0.01 && c[1].1.as_deref() == Some("الطريق"));
+    engine.seek(3.0, true);
+    let (over, seen) = wait_for(&rx, 10, |e| *e == VideoEvent::Waiting(false));
+    assert!(over.is_some(), "the wait ends: {seen:?}");
+    // (sent at once, nothing to read back: they must not upset the engine)
+    engine.set_subtitle_delay(0.5);
+    engine.set_subtitle_scale(1.35);
+    engine.shutdown();
+}

@@ -39,6 +39,40 @@ pub enum ResumeMode {
     Never,
 }
 
+/// Player › Player controls: how the bar over a film looks (owner 2026-12-23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BarStyle {
+    /// A floating glass card, play in its middle.
+    #[default]
+    Card,
+    /// Over the film's foot, the seek bar as wide as the window.
+    Wide,
+}
+
+/// The size of a film's subtitles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl SubSize {
+    pub const ALL: [SubSize; 3] = [SubSize::Small, SubSize::Medium, SubSize::Large];
+
+    /// Against the film's own (or mpv's) size.
+    pub fn scale(self) -> f64 {
+        match self {
+            SubSize::Small => 0.75,
+            SubSize::Medium => 1.0,
+            SubSize::Large => 1.35,
+        }
+    }
+}
+
 impl General {
     /// What ✕ does.
     pub fn close(&self) -> Close {
@@ -120,6 +154,7 @@ impl Settings {
             panel: _,
             stopped: _,
             recent: _,
+            bar,
         } = player;
         let d = Player::default();
         *gapless = d.gapless;
@@ -130,6 +165,7 @@ impl Settings {
         *media_keys = d.media_keys;
         *background_music = d.background_music;
         *autoplay_next = d.autoplay_next;
+        *bar = d.bar;
         *viewer = Viewer::default();
         let Video {
             resume: _,
@@ -139,12 +175,14 @@ impl Settings {
             sub_lang,
             audio_lang,
             speed: _,
+            sub_size,
         } = video;
         let d = Video::default();
         *resume_mode = d.resume_mode;
         *keep_awake = d.keep_awake;
         *sub_lang = d.sub_lang;
         *audio_lang = d.audio_lang;
+        *sub_size = d.sub_size;
         *library = Library::default();
         let General {
             start_last,

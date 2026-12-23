@@ -263,7 +263,7 @@ impl VideoMpv {
         let callback = Arc::into_raw(frames.clone());
         // SAFETY: a live context; `callback` stays valid until the context is freed (drop).
         unsafe { (api.render_set_update_callback)(ctx, Some(on_update), callback as *mut c_void) };
-        // SAFETY: valid names; observation ids 1–7.
+        // SAFETY: valid names; observation ids 1–7 and 9–11 (8 is the paused position's).
         unsafe {
             (lib.observe_property)(handle, 1, c"pause".as_ptr(), ffi::FORMAT_FLAG);
             (lib.observe_property)(handle, 2, c"duration".as_ptr(), ffi::FORMAT_DOUBLE);
@@ -272,6 +272,9 @@ impl VideoMpv {
             (lib.observe_property)(handle, 5, c"track-list".as_ptr(), ffi::FORMAT_NODE);
             (lib.observe_property)(handle, 6, c"dwidth".as_ptr(), ffi::FORMAT_INT64);
             (lib.observe_property)(handle, 7, c"dheight".as_ptr(), ffi::FORMAT_INT64);
+            (lib.observe_property)(handle, 9, c"chapter-list".as_ptr(), ffi::FORMAT_NODE);
+            (lib.observe_property)(handle, 10, c"seeking".as_ptr(), ffi::FORMAT_FLAG);
+            (lib.observe_property)(handle, 11, c"paused-for-cache".as_ptr(), ffi::FORMAT_FLAG);
         }
         let on_event: OnEvent = Arc::new(on_event);
         let mut engine = VideoMpv {
@@ -499,6 +502,14 @@ impl VideoEngine for VideoMpv {
         // loads, so changing it later moves nothing)
         self.core
             .set_string(c"sub-pos", &cstring(&percent.min(100).to_string()));
+    }
+
+    fn set_subtitle_delay(&self, secs: f64) {
+        self.core.set_double(c"sub-delay", secs);
+    }
+
+    fn set_subtitle_scale(&self, scale: f64) {
+        self.core.set_double(c"sub-scale", scale);
     }
 
     fn set_view(&self, view: crate::video_view::View) {

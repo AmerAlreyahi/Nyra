@@ -211,6 +211,19 @@ pub unsafe fn node_i64(node: &mpv_node) -> Option<i64> {
 
 /// # Safety
 /// `node` must be a valid node.
+pub unsafe fn node_f64(node: &mpv_node) -> Option<f64> {
+    // SAFETY: the union member that `format` names.
+    unsafe {
+        match node.format {
+            FORMAT_DOUBLE if node.u.double_.is_finite() => Some(node.u.double_),
+            FORMAT_INT64 => Some(node.u.int64 as f64),
+            _ => None,
+        }
+    }
+}
+
+/// # Safety
+/// `node` must be a valid node.
 pub unsafe fn node_flag(node: &mpv_node) -> Option<bool> {
     match node.format {
         // SAFETY: a FLAG node holds `flag`.

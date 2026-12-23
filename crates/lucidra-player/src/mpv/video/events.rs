@@ -114,11 +114,33 @@ pub(super) unsafe fn tracks(node: &ffi::mpv_node) -> Vec<Track> {
     out
 }
 
+/// mpv's `chapter-list` node: where each chapter starts and its title.
+///
+/// # Safety
+/// `node` must be a node mpv handed over (valid during this call).
+unsafe fn chapters(node: &ffi::mpv_node) -> Vec<(f64, Option<String>)> {
+    // SAFETY: forwarded: every node read here is part of `node`.
+    unsafe {
+        ffi::node_items(node)
+            .iter()
+            .filter_map(|c| {
+                let at = ffi::node_get(c, c"time").and_then(|n| ffi::node_f64(n))?;
+                let title = ffi::node_get(c, c"title")
+                    .and_then(|n| ffi::node_str(n))
+                    .filter(|t| !t.trim().is_empty());
+                Some((at.max(0.0), title))
+            })
+            .collect()
+    }
+}
+
 /// The event thread: mpv's events as [`VideoEvent`]s; while playing and wanted, the position
 /// when its whole second changes. Blocks while paused or idle (no timer).
 pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEvent)) {
     let mut next_position: Option<Instant> = None;
     let (mut dw, mut dh) = (0u32, 0u32);
+    // (a seek under way, a slow source: either is a wait; told only when the answer changes)
+    let (mut seeking, mut starved) = (false, false);
     loop {
         let (playing, wanted) = {
             let s = core.shared();
@@ -295,6 +317,23 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                         // SAFETY: NODE data points at an mpv_node valid during this event.
                         let list = unsafe { tracks(&*(p.data as *const ffi::mpv_node)) };
                         on_event(VideoEvent::Tracks(list));
+                    }
+                    (9, ffi::FORMAT_NODE) => {
+                        // SAFETY: NODE data points at an mpv_node valid during this event.
+                        let list = unsafe { chapters(&*(p.data as *const ffi::mpv_node)) };
+                        on_event(VideoEvent::Chapters(list));
+                    }
+                    (10 | 11, ffi::FORMAT_FLAG) => {
+                        // SAFETY: FLAG data points at an int.
+                        let on = unsafe { *(p.data as *const c_int) } != 0;
+                        let before = seeking || starved;
+                        match ev.reply_userdata {
+                            10 => seeking = on,
+                            _ => starved = on,
+                        }
+                        if (seeking || starved) != before {
+                            on_event(VideoEvent::Waiting(seeking || starved));
+                        }
                     }
                     (8, ffi::FORMAT_DOUBLE) => {
                         // SAFETY: DOUBLE data points at a double.
