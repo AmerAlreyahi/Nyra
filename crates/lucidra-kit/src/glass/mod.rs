@@ -449,8 +449,13 @@ impl<M> iced::widget::shader::Program<M> for Once {
 // ponytail: registers the still itself (any size) as the backdrop; give it a small copy if a
 // shipped path ever shows a still under glass.
 pub fn contained<'a, M: 'a>(handle: Handle, stage: Color) -> Element<'a, M> {
+    contained_round(handle, stage, 0.0)
+}
+
+/// [`contained`] with corners of `radius`.
+pub fn contained_round<'a, M: 'a>(handle: Handle, stage: Color, radius: f32) -> Element<'a, M> {
     wrap::wrap(
-        super::media::contain(handle.clone()),
+        super::media::contain_round(handle.clone(), radius),
         Contained { handle, stage },
     )
 }

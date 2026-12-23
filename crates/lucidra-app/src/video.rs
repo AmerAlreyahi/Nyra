@@ -317,12 +317,6 @@ pub struct Video {
     pub viewport: Size,
     window: Option<window::Id>,
     last_press: Option<Instant>,
-    /// Whether a click that may become a double click had paused the film (AC-UXF-5): the
-    /// second click puts it back.
-    paused_before_press: bool,
-    /// What a first click of a possible double click took away (AC-UXF-5): the ended state or the
-    /// resume card, and the place. The second click puts them back.
-    before_press: Option<(bool, Option<Resume>, f64)>,
     /// The volume indicator: when the wheel last changed the volume (AC-UXF-5).
     // ponytail: appears and goes without a fade; motion-lively animates it.
     pub volume_note: Option<Instant>,
@@ -402,8 +396,6 @@ impl Default for Video {
             viewport: Size::new(1280.0, 800.0),
             window: None,
             last_press: None,
-            paused_before_press: false,
-            before_press: None,
             volume_note: None,
             prefs_done: false,
             awake: None,

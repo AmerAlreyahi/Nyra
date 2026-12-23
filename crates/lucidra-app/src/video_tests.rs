@@ -785,35 +785,31 @@ fn breaker10_an_audio_only_file_shows_the_error_card() {
     assert!(calls(&f).contains(&"stop".to_string()), "its sound stops");
 }
 
-/// AC-UXF-5: a single click plays / pauses; a double click is fullscreen and leaves the
-/// playback as it was.
+/// Owner 2026-12-23 (was AC-UXF-5): a click on the picture never plays or pauses; two are full
+/// screen and back, the playback untouched.
 #[test]
-fn ac_uxf_5_a_click_toggles_and_a_double_click_does_not() {
+fn owner_2026_12_23_a_click_never_pauses_and_a_double_click_is_full_screen() {
     let mut s = Settings::default();
     let (mut v, f) = playing("a.mkv", 100.0, &mut s);
     send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(calls(&f), ["pause true"], "one click pauses");
-    // (the engine reports it, then a lone click later plays again)
-    send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
-    v.last_press = None;
+    assert!(v.chrome && !v.fullscreen, "one click: the controls");
     send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(calls(&f), ["pause false"], "and plays");
-    // a double click: the first toggled, the second puts it back and goes fullscreen
-    send(&mut v, Msg::Engine(VideoEvent::Paused(false)), &mut s);
-    v.last_press = None;
-    send(&mut v, Msg::StagePress, &mut s);
-    send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(
-        calls(&f),
-        ["pause true", "pause false"],
-        "net: still playing"
-    );
     assert!(v.fullscreen);
+    send(&mut v, Msg::StagePress, &mut s);
+    assert!(v.fullscreen, "a third click is a first again");
+    send(&mut v, Msg::StagePress, &mut s);
+    assert!(!v.fullscreen, "and back");
+    // two slow clicks are not a double click
+    send(&mut v, Msg::StagePress, &mut s);
+    v.last_press = Some(Instant::now() - DOUBLE_CLICK * 2);
+    send(&mut v, Msg::StagePress, &mut s);
+    assert!(!v.fullscreen);
     // the click that closes a menu closes it only
     v.last_press = None;
     send(&mut v, Msg::Menu(Menu::Speed), &mut s);
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.menu.is_none() && calls(&f).is_empty());
+    assert!(v.menu.is_none() && v.last_press.is_none());
+    assert!(calls(&f).is_empty(), "the film played on all along");
 }
 
 /// AC-UXF-5: the wheel is the volume (with an indicator that goes by itself), Shift+wheel
@@ -914,29 +910,28 @@ fn ac_uxf_5_a_hostile_wheel_delta_changes_nothing_dangerous() {
     assert!(v.wheel_px.is_finite(), "the remainder stays a number");
 }
 
-/// AC-UXF-5 (break B6): a double click on an ended film or over the resume card does not
-/// replay or throw the saved place away: the second click puts both back.
+/// AC-UXF-5 (break B6): clicks on an ended film or over the resume card neither replay nor throw
+/// the saved place away.
 #[test]
-fn ac_uxf_5_a_double_click_keeps_the_ended_state_and_the_resume_card() {
+fn ac_uxf_5_clicks_keep_the_ended_state_and_the_resume_card() {
     let mut s = Settings::default();
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
     send(&mut v, Msg::Engine(VideoEvent::Position(100.0)), &mut s);
     send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
     send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
-    assert!(v.ended);
-    v.last_press = None;
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(!v.ended, "one click replays");
+    assert!(v.ended, "one click");
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.ended && v.fullscreen, "a double click is fullscreen only");
+    assert!(v.ended && v.fullscreen, "two");
     // the resume card
     let mut s = Settings::default();
     s.video.remember("/films/r.mkv", Some(60.0));
-    let (mut v, _f) = playing("r.mkv", 100.0, &mut s);
-    assert!(v.resume_shown());
+    let (mut v, f) = playing("r.mkv", 100.0, &mut s);
     send(&mut v, Msg::StagePress, &mut s);
+    assert!(v.resume_shown(), "one click: the card stays");
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.resume_shown() && v.fullscreen, "the card stays");
+    assert!(v.resume_shown() && v.fullscreen, "two: too");
+    assert!(calls(&f).is_empty());
 }
 
 /// AC-UXF-5 (break B9): a film with no audio or subtitle track still takes the remembered
@@ -1196,7 +1191,7 @@ fn ac_rot_1_the_subtitle_lift_uses_the_turned_shape() {
 /// Start over plays from 0, so the saved place is not lost.
 #[test]
 fn ac_video_9_play_on_the_resume_card_resumes() {
-    for msg in [Msg::Key(Key::PlayPause), Msg::PlayPause, Msg::StagePress] {
+    for msg in [Msg::Key(Key::PlayPause), Msg::PlayPause] {
         let mut s = Settings::default();
         s.video.remember("/films/r.mkv", Some(60.0));
         let (mut v, f) = playing("r.mkv", 100.0, &mut s);
@@ -1208,17 +1203,6 @@ fn ac_video_9_play_on_the_resume_card_resumes() {
         let _ = v.close(&mut s);
         assert_eq!(s.video.resume_at("/films/r.mkv"), Some(60.0), "{msg:?}");
     }
-    // a double click is fullscreen only: the card back, paused on the first frame
-    let mut s = Settings::default();
-    s.video.remember("/films/r.mkv", Some(60.0));
-    let (mut v, f) = playing("r.mkv", 100.0, &mut s);
-    send(&mut v, Msg::StagePress, &mut s);
-    send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(
-        calls(&f),
-        ["seek 60 true", "pause false", "seek 0 true", "pause true"]
-    );
-    assert!(v.resume_shown() && v.fullscreen && v.position == 0.0);
 }
 
 /// AC-VIDEO-4 (player review 4): a key seek and an A-B point count from where the film is now,

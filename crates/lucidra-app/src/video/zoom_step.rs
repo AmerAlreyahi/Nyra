@@ -182,45 +182,27 @@ impl Video {
         }
     }
 
-    /// A press on the stage (AC-UXF-5): one click plays or pauses, two close together are full
-    /// screen (the first click's toggle undone); the click that closes a menu does only that.
+    /// A click on the picture (owner 2026-12-23): two close together are full screen and back (or
+    /// back to fit when zoomed in). One alone never plays or pauses: it shows the controls, as
+    /// any move does, and closes an open menu. Space, K and the play button play and pause.
     fn stage_click(&mut self) -> Task<Msg> {
         let now = Instant::now();
         let double = self
             .last_press
             .is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK);
-        match (double, self.menu.take()) {
-            (true, _) => {
-                self.last_press = None;
-                if let Some(e) = &self.engine
-                    && self.playable()
-                {
-                    if let Some((ended, resume, at)) = self.before_press.take() {
-                        (self.ended, self.resume, self.position) = (ended, resume, at);
-                        e.seek(at, true);
-                    }
-                    e.set_paused(self.paused_before_press);
-                }
-                self.before_press = None;
-                // zoomed in, a double click is "back to fit" (the picture's own gesture);
-                // otherwise it is full screen
-                if self.zoomed() {
-                    self.exit_zoom();
-                    return Task::none();
-                }
-                return self.set_fullscreen(!self.fullscreen);
+        if self.menu.take().is_some() {
+            // (the click that closes a menu does only that)
+            self.last_press = None;
+        } else if !double {
+            self.last_press = Some(now);
+        } else {
+            self.last_press = None;
+            // zoomed in, a double click is "back to fit" (the picture's own gesture)
+            if self.zoomed() {
+                self.exit_zoom();
+                return Task::none();
             }
-            (false, Some(_)) => self.last_press = None,
-            (false, None) => {
-                self.last_press = Some(now);
-                self.paused_before_press = self.paused;
-                self.before_press = (self.ended || self.resume.is_some()).then_some((
-                    self.ended,
-                    self.resume,
-                    self.position,
-                ));
-                self.play_pause();
-            }
+            return self.set_fullscreen(!self.fullscreen);
         }
         Task::none()
     }

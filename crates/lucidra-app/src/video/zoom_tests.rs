@@ -224,9 +224,9 @@ fn ac_vz_1_the_steps_are_a_ladder() {
 }
 
 /// AC-VZ-1: a drag pans, clamped so the picture never leaves an empty gap; a press without a
-/// drag is still the click (pause), and a press that dragged is not.
+/// drag is a click (half of a double click), and a press that dragged is not.
 #[test]
-fn ac_vz_1_drag_pans_clamped_and_a_click_still_pauses() {
+fn ac_vz_1_drag_pans_clamped_and_is_no_click() {
     let (mut v, f, mut s) = film();
     for _ in 0..3 {
         key(&mut v, &mut s, Key::Zoom(ZoomKey::In)); // 2.0
@@ -246,10 +246,7 @@ fn ac_vz_1_drag_pans_clamped_and_a_click_still_pauses() {
         "{p:?}"
     );
     send(&mut v, Msg::StageRelease, &mut s);
-    assert!(
-        !f.take().iter().any(|c| c.starts_with("pause")),
-        "a drag is no click"
-    );
+    assert!(v.last_press.is_none(), "a drag is no click");
     // far to the right and down: held at the clamp (picture 1280 × 720 at z)
     send(&mut v, Msg::StagePress, &mut s);
     at(&mut v, &mut s, 5000.0, 5000.0);
@@ -263,14 +260,12 @@ fn ac_vz_1_drag_pans_clamped_and_a_click_still_pauses() {
     let p = v.zoom.target();
     assert!((p.x + rx).abs() < 1e-2 && (p.y + ry).abs() < 1e-2);
     send(&mut v, Msg::StageRelease, &mut s);
-    // a press and release in place is the click
+    // a press and release in place is a click: it plays on, and a second one is back to fit
     f.take();
     send(&mut v, Msg::StagePress, &mut s);
     send(&mut v, Msg::StageRelease, &mut s);
-    assert!(
-        f.take().iter().any(|c| c.starts_with("pause")),
-        "a click toggles"
-    );
+    assert!(v.last_press.is_some() && v.zoomed());
+    assert!(!f.take().iter().any(|c| c.starts_with("pause")));
 }
 
 /// AC-VZ-1: Esc leaves a zoom first (before a menu, fullscreen), back to 100 %.

@@ -71,6 +71,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         // stays under it (it draws nothing there, but a GPU that shows up later is noticed)
         (None, Some(frames)) if cpu && v.failure.is_none() => stack![
             shader(Surface {
+                radius: 0.0,
                 frames: frames.clone(),
             })
             .width(Fill)
@@ -82,6 +83,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ]
         .into(),
         (None, Some(frames)) if v.failure.is_none() => shader(Surface {
+            radius: 0.0,
             frames: frames.clone(),
         })
         .width(Fill)
@@ -126,10 +128,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .align_top(Fill)
             .into()),
         ride(alpha, Edge::Bottom, || bottom_of(state, card(v, state, s))),
-        // (the zoom pill: a plain fade, hidden with the chrome, AC-VZ-3)
-        faded(alpha * Fades::alpha(&state.fades.zoom, v.zoomed()), || {
-            zoom_pill(v, s)
-        }),
+        // (the zoom pill: a plain fade, hidden with the chrome, AC-VZ-3; never while the volume note
+        // is on screen, its way out included: one label at a time, owner 2026-12-23)
+        faded(
+            match note_on_screen(state) {
+                true => 0.0,
+                false => alpha * Fades::alpha(&state.fades.zoom, v.zoomed()),
+            },
+            || zoom_pill(v, s)
+        ),
     ]
     .width(Fill)
     .height(Fill);
@@ -187,6 +194,11 @@ fn next_layer<'a>(state: &'a State, card: Element<'a, Message>) -> Element<'a, M
     })
 }
 
+/// The volume indicator is drawn now (coming, there, or fading out).
+pub(super) fn note_on_screen(state: &State) -> bool {
+    state.video.volume_note.is_some() || state.notes.volume.visible(state.now)
+}
+
 /// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
 /// copy (AC-ML-5).
 fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
@@ -211,14 +223,11 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
             .height(Fill)
             .center_x(Fill)
             .align_top(Fill)
-            .padding(Padding::ZERO.top(NOTE_DROP))
+            .padding(Padding::ZERO.top(TOP_ROOM))
             .into()
         },
     )
 }
-
-/// The volume indicator's distance from the window's top.
-const NOTE_DROP: f32 = 96.0;
 
 /// The top bar: back at the start, the window buttons at the end, on glass (no text on the
 /// scrim); its free space drags the window (ADR 0009). macOS keeps its own traffic lights.

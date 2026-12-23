@@ -47,6 +47,8 @@ fn decide(forced: bool, gpu: bool, draws: u32) -> bool {
 /// The shader widget's program: one per drawn Player.
 pub struct Surface {
     pub frames: Arc<Frames>,
+    /// The film's corners, logical px (0: square, the full Player; the floating card rounds it).
+    pub radius: f32,
 }
 
 impl<Message> shader::Program<Message> for Surface {
@@ -67,6 +69,7 @@ impl<Message> shader::Program<Message> for Surface {
             DRAWS.fetch_add(1, Ordering::Relaxed);
         }
         Primitive {
+            radius: self.radius,
             frames: Arc::clone(&self.frames),
         }
     }
@@ -74,6 +77,7 @@ impl<Message> shader::Program<Message> for Surface {
 
 pub struct Primitive {
     frames: Arc<Frames>,
+    radius: f32,
 }
 
 impl std::fmt::Debug for Primitive {
@@ -104,12 +108,15 @@ pub struct Pipeline {
     turns: u8,
 }
 
+/// The uniforms' size, bytes (`U` in the shader).
+const UNIFORMS: usize = 32;
+
 const SHADER: &str = r#"
-struct U { scale: vec2<f32>, srgb: f32, turns: f32 };
+struct U { scale: vec2<f32>, srgb: f32, turns: f32, half_size: vec2<f32>, radius: f32, pad: f32 };
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: U;
-struct VO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+struct VO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) at: vec2<f32> };
 @vertex fn vs_main(@builtin(vertex_index) i: u32) -> VO {
     let x = f32(i & 1u);
     let y = f32((i >> 1u) & 1u);
@@ -123,6 +130,8 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     else if t == 2u { uv = vec2<f32>(1.0 - x, 1.0 - y); }
     else if t == 3u { uv = vec2<f32>(1.0 - y, x); }
     o.uv = uv;
+    // px from the picture's centre, for its corners
+    o.at = vec2<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0) * u.half_size;
     return o;
 }
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -133,7 +142,12 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     var c = textureSample(tex, samp, v.uv).rgb;
     // the frame is display-encoded already; an sRGB target would encode it twice
     if (u.srgb > 0.5) { c = to_linear(c); }
-    return vec4<f32>(c, 1.0);
+    if (u.radius <= 0.0) { return vec4<f32>(c, 1.0); }
+    // a rounded rectangle's distance, one px of anti-aliasing (premultiplied)
+    let q = abs(v.at) - u.half_size + vec2<f32>(u.radius);
+    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - u.radius;
+    let a = clamp(0.5 - d, 0.0, 1.0);
+    return vec4<f32>(c * a, a);
 }
 "#;
 
@@ -201,7 +215,7 @@ impl shader::Pipeline for Pipeline {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::REPLACE),
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -216,7 +230,7 @@ impl shader::Pipeline for Pipeline {
         });
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("lucidra video uniforms"),
-            size: 16,
+            size: UNIFORMS as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -345,8 +359,13 @@ impl shader::Primitive for Primitive {
             let shown = lucidra_player::video::turned(pipeline.size, pipeline.turns);
             let (sx, sy) = letterbox(shown, (bounds.width, bounds.height));
             let srgb = if pipeline.srgb_target { 1.0f32 } else { 0.0 };
-            let mut bytes = [0u8; 16];
-            for (i, f) in [sx, sy, srgb, f32::from(pipeline.turns)]
+            let (hw, hh) = (
+                bounds.width * scale * sx / 2.0,
+                bounds.height * scale * sy / 2.0,
+            );
+            let radius = (self.radius * scale).min(hw).min(hh);
+            let mut bytes = [0u8; UNIFORMS];
+            for (i, f) in [sx, sy, srgb, f32::from(pipeline.turns), hw, hh, radius, 0.0]
                 .into_iter()
                 .enumerate()
             {

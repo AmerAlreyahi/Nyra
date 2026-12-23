@@ -249,7 +249,16 @@ impl<M> wrap::Hook<M> for Clip {
 
 /// A photo fitted whole inside its space (`ContentFit::Contain`), the stage showing around it.
 pub fn contain<'a, M: 'a>(handle: iced::widget::image::Handle) -> Element<'a, M> {
+    contain_round(handle, 0.0)
+}
+
+/// [`contain`] with corners of `radius` (the film in the floating player's card).
+pub fn contain_round<'a, M: 'a>(
+    handle: iced::widget::image::Handle,
+    radius: f32,
+) -> Element<'a, M> {
     iced::widget::image(handle)
+        .border_radius(radius)
         .width(Fill)
         .height(Fill)
         .content_fit(iced::ContentFit::Contain)

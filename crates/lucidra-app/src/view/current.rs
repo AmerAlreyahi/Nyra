@@ -83,12 +83,14 @@ fn scrub<'a>(state: &'a State, item: Item) -> Scrubber<'a, Message> {
 fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let base: Element<'a, Message> = match (&v.still, &v.frames) {
-        (Some(h), _) => glass::contained(h.clone(), iced::Color::BLACK),
+        (Some(h), _) => glass::contained_round(h.clone(), iced::Color::BLACK, fp::picture_radius()),
         (None, Some(_)) if super::surface::cpu_renderer() => match &v.cpu_frame {
-            Some(h) => media::contain(h.clone()),
+            Some(h) => media::contain_round(h.clone(), fp::picture_radius()),
             None => Space::new().into(),
         },
+        // (rounded by the surface itself: a container's corners do not cut what the GPU draws)
         (None, Some(frames)) => shader(Surface {
+            radius: fp::picture_radius(),
             frames: frames.clone(),
         })
         .width(Fill)

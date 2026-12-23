@@ -284,3 +284,30 @@ fn player_bar_1_the_panel_stops_above_the_bar_where_they_overlap() {
     }
     assert_eq!(super::panel_bottom(&state_at(2000.0, true)), edge);
 }
+
+/// Owner 2026-12-23: "Volume 65%" lay over "Zoom 110 %". The zoom label waits until the volume
+/// note is off the screen, its fade out included.
+#[test]
+fn owner_2026_12_23_the_zoom_label_waits_for_the_volume_note() {
+    use crate::app::{Message, State};
+    use std::time::{Duration, Instant};
+    lucidra_kit::fade::set_cpu(false);
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.video.shown = true;
+    assert!(
+        !super::note_on_screen(&s),
+        "at rest: the zoom label may show"
+    );
+    s.video.volume_note = Some(Instant::now());
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert!(super::note_on_screen(&s));
+    std::thread::sleep(Duration::from_millis(400));
+    let _ = s.update(Message::Tick(Instant::now()));
+    // gone as asked, still fading out
+    s.video.volume_note = None;
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert!(super::note_on_screen(&s), "its copy is still fading");
+    std::thread::sleep(Duration::from_millis(600));
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert!(!super::note_on_screen(&s));
+}
