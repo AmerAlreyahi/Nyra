@@ -284,6 +284,8 @@ pub struct Video {
     pub paused: bool,
     pub ended: bool,
     pub position: f64,
+    /// When `position` was true (`position_now` counts on from it).
+    position_at: Option<Instant>,
     pub duration: Option<f64>,
     pub speed: f64,
     /// Session-only A-B loop points and file-loop toggle (AC-AB-1..4).
@@ -376,6 +378,7 @@ impl Default for Video {
             paused: false,
             ended: false,
             position: 0.0,
+            position_at: None,
             duration: None,
             speed: 1.0,
             abloop: abloop::AbLoop::default(),

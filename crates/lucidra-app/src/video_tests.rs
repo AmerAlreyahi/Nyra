@@ -1191,3 +1191,94 @@ fn ac_rot_1_the_subtitle_lift_uses_the_turned_shape() {
         "portrait is taller than the stage: no bar to lift over"
     );
 }
+
+/// AC-VIDEO-9 (player review 1): while the resume card shows, play in any form is Resume; only
+/// Start over plays from 0, so the saved place is not lost.
+#[test]
+fn ac_video_9_play_on_the_resume_card_resumes() {
+    for msg in [Msg::Key(Key::PlayPause), Msg::PlayPause, Msg::StagePress] {
+        let mut s = Settings::default();
+        s.video.remember("/films/r.mkv", Some(60.0));
+        let (mut v, f) = playing("r.mkv", 100.0, &mut s);
+        assert!(v.resume_shown());
+        send(&mut v, msg.clone(), &mut s);
+        assert_eq!(calls(&f), ["seek 60 true", "pause false"], "{msg:?}");
+        assert!(v.resume.is_none() && v.position == 60.0, "{msg:?}");
+        // left at once: the place is still there
+        let _ = v.close(&mut s);
+        assert_eq!(s.video.resume_at("/films/r.mkv"), Some(60.0), "{msg:?}");
+    }
+    // a double click is fullscreen only: the card back, paused on the first frame
+    let mut s = Settings::default();
+    s.video.remember("/films/r.mkv", Some(60.0));
+    let (mut v, f) = playing("r.mkv", 100.0, &mut s);
+    send(&mut v, Msg::StagePress, &mut s);
+    send(&mut v, Msg::StagePress, &mut s);
+    assert_eq!(
+        calls(&f),
+        ["seek 60 true", "pause false", "seek 0 true", "pause true"]
+    );
+    assert!(v.resume_shown() && v.fullscreen && v.position == 0.0);
+}
+
+/// AC-VIDEO-4 (player review 4): a key seek and an A-B point count from where the film is now,
+/// not from the last whole-second report; paused, the report is exact.
+#[test]
+fn ac_video_4_keys_count_from_the_estimated_position() {
+    let mut s = Settings::default();
+    let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+    let shift_on = Msg::Key(Key::Seek {
+        forward: true,
+        fine: true,
+    });
+    let target = |f: &Fake| -> f64 {
+        let c = calls(f);
+        let seek = c.iter().find(|c| c.starts_with("seek ")).unwrap();
+        seek.split(' ').nth(1).unwrap().parse().unwrap()
+    };
+    let wait = || std::thread::sleep(Duration::from_millis(400));
+    send(&mut v, Msg::Engine(VideoEvent::Position(50.0)), &mut s);
+    wait();
+    send(&mut v, shift_on.clone(), &mut s);
+    let t = target(&f);
+    assert!((51.4..52.2).contains(&t), "{t}");
+    // twice the speed, twice the distance
+    v.speed = 2.0;
+    send(&mut v, Msg::Engine(VideoEvent::Position(20.0)), &mut s);
+    wait();
+    send(&mut v, Msg::AbLoop(abloop::Action::CycleAb), &mut s);
+    let a = v.abloop.a.unwrap();
+    assert!((20.8..22.1).contains(&a), "{a}");
+    // never more than one report's worth (a stalled or buffering film), never past the end
+    v.speed = 1.0;
+    send(&mut v, Msg::Engine(VideoEvent::Position(30.0)), &mut s);
+    std::thread::sleep(Duration::from_millis(1500));
+    f.take();
+    send(&mut v, shift_on.clone(), &mut s);
+    let t = target(&f);
+    assert!((31.9..=32.0).contains(&t), "{t}");
+    // paused: exactly the report; unpausing does not count the pause
+    send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+    send(&mut v, Msg::Engine(VideoEvent::Position(40.0)), &mut s);
+    wait();
+    f.take();
+    send(&mut v, shift_on.clone(), &mut s);
+    assert_eq!(target(&f), 41.0);
+    send(&mut v, Msg::Engine(VideoEvent::Position(40.0)), &mut s);
+    wait();
+    send(&mut v, Msg::Engine(VideoEvent::Paused(false)), &mut s);
+    f.take();
+    send(&mut v, shift_on, &mut s);
+    assert_eq!(target(&f), 41.0);
+}
+
+/// AC-VIDEO-5 (player review 5): the volume and mute keys show the volume indicator.
+#[test]
+fn ac_video_5_volume_keys_show_the_indicator() {
+    for key in [Key::VolumeUp, Key::VolumeDown, Key::Mute] {
+        let mut s = Settings::default();
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        send(&mut v, Msg::Key(key), &mut s);
+        assert!(v.volume_note.is_some(), "{key:?}");
+    }
+}
