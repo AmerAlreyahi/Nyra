@@ -55,7 +55,11 @@ pub fn cards<'a>(
     s: &'static Strings,
     body: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let Some(open) = state.card else { return body };
+    // (the page is the first layer with or without a card: wrapped only while one is open it would
+    // be a new widget each time and jump to its top, owner 2026-12-23)
+    let Some(open) = state.card else {
+        return iced::widget::stack![body].into();
+    };
     let (content, window) = content_rect(state);
     let (card, corner) = match open {
         Card::Activity => (card::view(state, s, content), Corner::TopEnd),

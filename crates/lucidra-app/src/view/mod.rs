@@ -162,23 +162,26 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let search = state
         .fades
         .search_look(state.modal, search_window::centre(state.window_size));
-    let base = match (modal_now, open) {
-        _ if search.is_some() => base,
-        // (leaving: the page under it is live again)
-        (Modal::None, _) | (_, Modal::None) => focus::scope(base),
-        _ => base,
-    };
+    // (leaving: the page under it is live again)
+    let live = search.is_none() && (modal_now == Modal::None || open == Modal::None);
+    // THE PAGE KEEPS ITS PLACE IN THE WIDGET TREE: it is always the first layer here, in the same
+    // wrapper, and a dialog is only ever the layer after it. A dialog that wrapped the page made
+    // it a new widget, so it lost its scroll and jumped to its top (owner 2026-12-23).
+    let base = focus::scope_if(live, base);
+    let clear = || -> Element<'_, Message> { Space::new().width(Fill).height(Fill).into() };
     // the Remove confirm asked from Settings, over it, with a fade of its own (Settings stays);
     // when the whole stack closes it fades with Settings, as a closed copy
     let with_confirm = |under| confirm_over(state, s, centre, under);
-    let window = match modal_now {
+    let dialog: Element<'_, Message> = match modal_now {
         Modal::None | Modal::Search => match search {
-            Some((alpha, ghost, shift)) => search_window::over(state, s, base, alpha, shift, ghost),
-            None => base,
+            Some((alpha, ghost, shift)) => {
+                search_window::over(state, s, clear(), alpha, shift, ghost)
+            }
+            None => Space::new().into(),
         },
         Modal::Settings(page) => stack![
             with_confirm(modal::layered_blurred(
-                base,
+                clear(),
                 || focus::scope(settings::view(state, page, s)),
                 Message::CloseModal,
                 alpha,
@@ -189,13 +192,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
         Modal::Shortcuts if state.video.covers() => stack![
-            video::shortcuts(base, s, (alpha, shift), ghost),
+            video::shortcuts(clear(), s, (alpha, shift), ghost),
             caption_layer(state, s)
         ]
         .into(),
         Modal::Shortcuts => stack![
             modal::over_fading(
-                base,
+                clear(),
                 || focus::scope(shortcuts::view(state, s)),
                 Message::CloseModal,
                 alpha,
@@ -207,7 +210,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .into(),
         Modal::ClearCache => stack![
             modal::over_fading(
-                base,
+                clear(),
                 || modal::card(clear_cache(s), REMOVE_W),
                 Message::CloseModal,
                 alpha,
@@ -221,7 +224,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         // on the dim does nothing, only the card's own buttons and keys close it
         Modal::Welcome | Modal::WhatsNew => stack![
             modal::layered_blurred(
-                base,
+                clear(),
                 || focus::scope(match modal_now {
                     Modal::Welcome => onboarding::guide(state, s),
                     _ => onboarding::news(state, s),
@@ -238,7 +241,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         // (the delete card: low over the grid, centred left to right, the page dimmed)
         Modal::EmptyTrash => stack![
             modal::over_fading_low(
-                base,
+                clear(),
                 || crate::trash::view::empty_card(state, s),
                 Message::Trash(crate::trash::Msg::Cancel),
                 alpha,
@@ -251,7 +254,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .into(),
         Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
-                base,
+                clear(),
                 || modal::card(remove_folder(state, id, s), REMOVE_W),
                 Message::CloseModal,
                 alpha,
@@ -263,7 +266,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .into(),
         Modal::ConfirmXmp(_) => stack![
             modal::over_fading(
-                base,
+                clear(),
                 || modal::card(confirm_xmp(state, s), REMOVE_W),
                 Message::CloseModal,
                 alpha,
@@ -274,6 +277,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
     };
+    let window: Element<'_, Message> = stack![base, dialog].into();
     // The layers over the window are always there, empty and inert at rest: a layer that came and
     // went would change the root of the widget tree and reset every widget's state (a scrolled
     // Settings, the focus) on each theme change and file drag.
@@ -294,12 +298,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let toasts = crate::undo::view::layer(state, s);
     let pill = crate::trash::view::pill(state, s);
     let tnote = crate::trash::view::note(state);
+    let bars = current::frosted_foot(state, stack![bar, pill, tnote, toasts].into());
     let window: Element<'_, Message> = stack![
         window,
-        bar,
-        pill,
-        tnote,
-        toasts,
+        bars,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
         trash.unwrap_or_else(none),

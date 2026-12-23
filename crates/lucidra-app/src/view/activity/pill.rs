@@ -213,7 +213,9 @@ pub fn pill<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         });
     let msg = Message::Activity(Msg::Toggle(Card::Activity));
     let stop = focus::press(b, radius::CONTROL, Some(msg)).id(Card::Activity.opener());
-    tooltip::shown(
+    // (its card is open: the card says it, a tooltip would lie over it, owner 2026-12-23)
+    tooltip::shown_if(
+        !open,
         stop,
         words(state, s),
         iced::widget::tooltip::Position::Bottom,

@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/*"]
 # The design-mock renderer (local only, not part of the app).
-exclude = ["crates/lucidra-design"]
+exclude = ["crates/lucidra-design", "vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -38,3 +38,7 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.tract-transformers]
 opt-level = "s"
+
+# iced 0.14.0 with iced's own fix of its layer merging (words vanished on the GPU): vendor/README.md
+[patch.crates-io]
+iced_graphics = { path = "vendor/iced_graphics" }

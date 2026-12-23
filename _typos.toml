@@ -5,6 +5,8 @@
 extend-exclude = [
     "*.png", "*.jpg", "*.svg", "*.ttf", "*.otf", "*.woff2", "*.ico", "*.lock",
     "LICENSES/",
+    # Other projects' code, as published.
+    "vendor/iced_graphics/",
     # Arabic UI strings and Arabic test text: not English.
     "crates/lucidra-app/src/i18n/ar.rs",
     # The other UI languages (owner's translations): not English. English stays checked.

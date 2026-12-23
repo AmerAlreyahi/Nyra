@@ -522,13 +522,24 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
 
 /// A window's content with Tab / Shift+Tab walking its stops (and fields).
 pub fn scope<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    scope_if(true, content)
+}
+
+/// [`scope`] that walks its stops only while `live` (a page under an open dialog does not): the
+/// widget tree is the same either way, so the page keeps its scroll when a dialog comes and goes.
+pub fn scope_if<'a, Message: 'a>(
+    live: bool,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
     Element::new(Scope {
         content: content.into(),
+        live,
     })
 }
 
 struct Scope<'a, Message> {
     content: Element<'a, Message>,
+    live: bool,
 }
 
 /// Runs `op` (and what it chains) over `content`.
@@ -794,6 +805,7 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         viewport: &Rectangle,
     ) {
         match event {
+            _ if !self.live => {}
             Event::Mouse(mouse::Event::ButtonPressed(_)) => lead(false),
             // (the focus still shows, but the chrome no longer holds still for it)
             Event::Mouse(mouse::Event::CursorMoved { .. }) => HOLD.set(false),
@@ -817,7 +829,7 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         else {
             return;
         };
-        if shell.is_event_captured() || modifiers.control() || modifiers.alt() {
+        if !self.live || shell.is_event_captured() || modifiers.control() || modifiers.alt() {
             return;
         }
         let child = &mut tree.children[0];

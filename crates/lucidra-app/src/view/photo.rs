@@ -316,8 +316,8 @@ impl Widget<Message, T, R> for Photo {
         }
         let state = tree.state.downcast_ref::<State>();
         match (state.drag.is_some(), self.pannable(b.size())) {
-            (true, _) => mouse::Interaction::Grabbing,
-            (false, true) => mouse::Interaction::Grab,
+            (true, _) => lucidra_kit::drag::grabbing(),
+            (false, true) => lucidra_kit::drag::grab(),
             (false, false) => mouse::Interaction::None,
         }
     }

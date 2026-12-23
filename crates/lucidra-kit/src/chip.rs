@@ -465,7 +465,7 @@ fn grab<'a, Message: Clone + 'a>(
         size_face(&label, live, true),
     ))
     .on_press(on_down) // mouse only: drags the picture out
-    .interaction(iced::mouse::Interaction::Grab)
+    .interaction(super::drag::grab())
     .into()
 }
 

@@ -9,6 +9,23 @@ use iced::{Element, Event, Point, Rectangle, Size, Vector, mouse};
 
 pub use super::drag_area::{SLOP, Sweep, area};
 
+/// The pointer over something that can be dragged. Windows has no open hand: winit shows its
+/// four-way "move" arrow, which reads as a plus (owner 2026-12-23), so it is the hand there.
+pub fn grab() -> mouse::Interaction {
+    match cfg!(windows) {
+        true => mouse::Interaction::Pointer,
+        false => mouse::Interaction::Grab,
+    }
+}
+
+/// The pointer while dragging ([`grab`]'s rule).
+pub fn grabbing() -> mouse::Interaction {
+    match cfg!(windows) {
+        true => mouse::Interaction::Pointer,
+        false => mouse::Interaction::Grabbing,
+    }
+}
+
 /// What one event did to a drag; the `f32` is the thumb's wanted top, in window coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {
@@ -181,10 +198,10 @@ impl<Message> Widget<Message, T, R> for Vertical<'_, Message> {
         renderer: &R,
     ) -> mouse::Interaction {
         if tree.state.downcast_ref::<Option<f32>>().is_some() {
-            return mouse::Interaction::Grabbing;
+            return grabbing();
         }
         if cursor.is_over(self.thumb_in(layout.bounds())) {
-            return mouse::Interaction::Grab;
+            return grab();
         }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],

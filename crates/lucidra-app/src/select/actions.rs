@@ -102,7 +102,8 @@ impl State {
     }
 
     /// ♥ on every selected item, or off when all of them already are: one write per item on the
-    /// database's thread, one catalog copy for the batch.
+    /// database's thread, one catalog copy for the batch. The action done, the selection ends, as
+    /// after Move to Trash (owner 2026-12-23).
     pub(crate) fn favorite_selected(&mut self) -> Task<Message> {
         let Some(which) = self.select.grid() else {
             return Task::none();
@@ -116,6 +117,7 @@ impl State {
         let mut ids: Vec<Id> = items.iter().map(|&i| cat.item_id(i)).collect();
         ids.sort_unstable();
         ids.dedup();
+        self.select.clear();
         self.library
             .favorite_many(&ids, !all_on)
             .map(Message::Library)

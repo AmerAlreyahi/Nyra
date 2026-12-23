@@ -328,7 +328,7 @@ pub fn chat_frame<'a, Message: Clone + 'a>(
             .align_x(super::dir::start()),
     )
     .on_press(on(Event::Grab(Drag::Move))) // mouse only: drags the panel
-    .interaction(mouse::Interaction::Grab);
+    .interaction(super::drag::grab());
     let top = match ends {
         Some(ends) => crate::dir_row![heading, ends],
         None => crate::dir_row![heading],

@@ -363,6 +363,36 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
     })
 }
 
+/// The bars and toasts at the window's foot (the selection's, the Trash's, Undo) on the same glass
+/// as the floating player: without a snapshot behind it `chrome` draws its flat face, so the page
+/// showed through them unblurred (owner 2026-12-23). One snapshot for them all; none (and nothing
+/// to capture) while there is no bar.
+pub(crate) fn frosted_foot<'a>(
+    state: &'a State,
+    bars: Element<'a, Message>,
+) -> Element<'a, Message> {
+    use std::hash::{Hash, Hasher};
+    let trash = state.trash.open && (state.trash.sel.active() || state.trash.note.is_some());
+    let any = state.select.active() || state.undo.live() || state.trash_failed.is_some() || trash;
+    // (a film under it is not in a snapshot, and Saver has no glass: the flat face)
+    if !any || state.video.covers() || state.activity.saver {
+        return bars;
+    }
+    // (what the page draws for the selection lies under the glass too)
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    backdrop_stamp(state).hash(&mut h);
+    (state.select.rev(), state.trash.sel.rev()).hash(&mut h);
+    (state.viewer.shown, state.card.is_some()).hash(&mut h);
+    // (tall enough for the Undo list open over the Viewer's toolbar; a snapshot is cropped to it)
+    let tall = if state.undo.open { 480.0 } else { 200.0 };
+    let band = f32::min(tall, state.window_size.height);
+    let region = iced::Rectangle::new(
+        iced::Point::new(0.0, state.window_size.height - band),
+        iced::Size::new(state.window_size.width, band),
+    );
+    glass::live(state.window_size, region, h.finish(), bars)
+}
+
 /// A fingerprint of what lies behind the floating player: the page and its scroll, the thumbnails
 /// that arrived, the theme, the window, and (while anything animates) the frame. The glass's
 /// snapshot is retaken when it changes (`glass::live`).

@@ -134,9 +134,36 @@ fn ac_rl_4_cursor_is_grab_over_the_thumb_and_grabbing_when_held() {
     };
     let moved = |p: Point| Event::Mouse(M::CursorMoved { position: p });
     let (thumb, lane_at) = (Point::new(20.0, 35.0), Point::new(20.0, 200.0));
-    assert_eq!(look(&[moved(thumb)], thumb), mouse::Interaction::Grab);
+    assert_eq!(look(&[moved(thumb)], thumb), super::grab());
     assert_eq!(look(&[moved(lane_at)], lane_at), mouse::Interaction::None);
     let _ = look(&[pressed()], lane_at);
     let away = Point::new(90.0, 300.0);
-    assert_eq!(look(&[moved(away)], away), mouse::Interaction::Grabbing);
+    assert_eq!(look(&[moved(away)], away), super::grabbing());
+}
+
+/// Guard: every grab pointer goes through `grab` / `grabbing` (on Windows iced's own shows the
+/// four-way arrow, owner 2026-12-23).
+#[test]
+fn owner_2026_12_23_no_raw_grab_pointer() {
+    fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).expect("source folder") {
+            let p = e.expect("entry").path();
+            if p.is_dir() {
+                walk(&p, bad);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                && !p.ends_with("drag.rs")
+                && !p.ends_with("drag_tests.rs")
+                && std::fs::read_to_string(&p)
+                    .expect("source")
+                    .contains("Interaction::Grab")
+            {
+                bad.push(p.display().to_string());
+            }
+        }
+    }
+    let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut bad = Vec::new();
+    walk(&kit.join("src"), &mut bad);
+    walk(&kit.join("../lucidra-app/src"), &mut bad);
+    assert!(bad.is_empty(), "use drag::grab(): {bad:?}");
 }

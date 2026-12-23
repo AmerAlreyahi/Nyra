@@ -464,7 +464,7 @@ impl<Message: Clone> canvas::Program<Message> for Strip<'_, Message> {
 
     fn mouse_interaction(&self, _: &Drag, bounds: Rectangle, cursor: Cursor) -> mouse::Interaction {
         match cursor.is_over(bounds) {
-            true => mouse::Interaction::Grab,
+            true => super::drag::grab(),
             false => mouse::Interaction::None,
         }
     }

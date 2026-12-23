@@ -125,7 +125,17 @@ pub fn shown<'a, Message: 'a>(
     text: String,
     side: Position,
 ) -> Element<'a, Message> {
-    pilled(content, Some(text), side)
+    shown_if(true, content, text, side)
+}
+
+/// [`shown`] only while `show` (the widget tree is the same either way, as [`hint_if`]'s).
+pub fn shown_if<'a, Message: 'a>(
+    show: bool,
+    content: impl Into<Element<'a, Message>>,
+    text: String,
+    side: Position,
+) -> Element<'a, Message> {
+    pilled(content, show.then_some(text), side)
 }
 
 /// `content` with the tooltip pill of `text` on `side` (none: an empty pill, nothing drawn).

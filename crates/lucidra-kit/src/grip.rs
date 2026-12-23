@@ -18,12 +18,12 @@ pub const SIZE: Size = Size::new(30.0, 26.0);
 pub const SMALL: Size = Size::new(22.0, 22.0);
 
 pub fn grip<'a, Message: Clone + 'a>(on_press: Message) -> Element<'a, Message> {
-    made(on_press, mouse::Interaction::Grab, SIZE)
+    made(on_press, super::drag::grab(), SIZE)
 }
 
 /// The same grip in `SMALL` room (the Steps strip's top row).
 pub fn small<'a, Message: Clone + 'a>(on_press: Message) -> Element<'a, Message> {
-    made(on_press, mouse::Interaction::Grab, SMALL)
+    made(on_press, super::drag::grab(), SMALL)
 }
 
 /// The same grip moving a toolbar (Snip's): the four-way move cursor.
