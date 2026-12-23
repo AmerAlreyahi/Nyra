@@ -737,8 +737,7 @@ pub fn minimap<'a, M: 'a>(
 ) -> Element<'a, M> {
     let (w, h) = (len(width), (len(width) / aspect).round());
     let inner = (half(ck::RADIUS) - len(ck::PAD)).max(0.0);
-    let pic = iced::widget::image(image)
-        .opacity(super::fade::alpha())
+    let pic = super::fade::picture(image)
         .width(w)
         .height(h)
         .border_radius(inner)

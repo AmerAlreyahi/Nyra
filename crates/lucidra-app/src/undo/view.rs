@@ -3,7 +3,7 @@
 //! `…-undo-stack-behind.png`): one stacked glass toast at the action bar's place, two lighter
 //! plates peeking above it; ˄ opens the newest five as separate floating toasts, each with its
 //! thumbnail, its name and its own Undo. Glass, no outer border (owner 2026-12-17).
-use iced::widget::{Space, column, container, image, mouse_area, opaque};
+use iced::widget::{Space, column, container, mouse_area, opaque};
 use iced::{Center, Element, Fill, Padding};
 use lucidra_kit::glass_words::{self as gw, Tone};
 use lucidra_kit::icon::{Icon, icon};
@@ -155,7 +155,7 @@ fn thumb<'a>(state: &'a State, e: &Entry) -> Element<'a, Message> {
         _ => None,
     }) {
         Some(handle) => media::clip(
-            image(handle)
+            lucidra_kit::fade::picture(handle)
                 .width(THUMB)
                 .height(THUMB)
                 .border_radius(6.0)

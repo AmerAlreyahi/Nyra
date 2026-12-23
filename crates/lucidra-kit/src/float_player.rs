@@ -292,9 +292,7 @@ fn bar<'a, M: Clone + 'a>(
     let mut fixed = PLAY + button;
     if fit.art && (art.is_some() || p.size == Size::Pill) {
         lead.push(match (art, p.size) {
-            (Some(h), _) => image(h)
-                // (at its `fade` scope's opacity, as the pill around it)
-                .opacity(super::fade::alpha())
+            (Some(h), _) => super::fade::picture(h)
                 .width(len(ART))
                 .height(len(ART))
                 .content_fit(iced::ContentFit::Cover)

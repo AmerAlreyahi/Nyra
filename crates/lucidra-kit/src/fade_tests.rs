@@ -207,3 +207,56 @@ fn a_shift_maps_rectangles_like_its_transformation() {
     let p = Point::new(140.0, 70.0) * t;
     assert!((p.x - (m.x + m.width)).abs() < 1e-3 && (p.y - (m.y + m.height)).abs() < 1e-3);
 }
+
+/// Owner 2026-12-23 ("motions arent smooth"): the Up next films' pictures stood there solid while
+/// their panel was still coming in. Every picture is made by `picture`, which follows the open
+/// fade; the few that set an opacity of their own are named here with why.
+#[test]
+fn owner_2026_12_23_every_picture_follows_its_fade() {
+    assert_eq!(scoped(0.5, alpha), 0.5);
+    let own = [
+        // the old theme's frame, with an opacity of its own (nothing fades around it)
+        ("view/mod.rs", "iced::widget::image(picture.clone())"),
+        // `picture` itself
+        ("fade.rs", "iced::widget::image(handle.into())"),
+    ];
+    let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs = vec![kit.join("src"), kit.join("../lucidra-app/src")];
+    let mut seen = 0;
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = e.path();
+            let name = path.to_string_lossy().replace('\\', "/");
+            if path.is_dir() {
+                if !name.ends_with("/testing") {
+                    dirs.push(path);
+                }
+                continue;
+            }
+            if !name.ends_with(".rs") || name.ends_with("tests.rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in src.lines().enumerate() {
+                let code = line.trim_start();
+                let made = code.match_indices("image(").any(|(i, _)| {
+                    let before = code[..i].chars().next_back();
+                    code[..i].ends_with("widget::")
+                        || !before.is_some_and(|c| c.is_alphanumeric() || "_:.".contains(c))
+                });
+                // (`image()` with nothing in it is no picture)
+                if code.starts_with("//") || !made || code.contains("image()") {
+                    continue;
+                }
+                seen += 1;
+                assert!(
+                    own.iter()
+                        .any(|(f, c)| name.ends_with(f) && code.contains(c)),
+                    "{name}:{}: make it with `fade::picture`: {code}",
+                    n + 1
+                );
+            }
+        }
+    }
+    assert_eq!(seen, own.len(), "the scan finds the two that are allowed");
+}

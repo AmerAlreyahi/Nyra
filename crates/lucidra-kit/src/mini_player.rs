@@ -99,7 +99,7 @@ fn glass<'a, M: Clone + 'a>(
 pub fn video<'a, M: Clone + 'a>(v: Video<'a, M>, on: impl Fn(Press) -> M) -> Element<'a, M> {
     media::chrome_dark(move || {
         let w = v.words;
-        let frame = image(v.frame)
+        let frame = super::fade::picture(v.frame)
             .width(Fill)
             .height(Fill)
             .content_fit(iced::ContentFit::Cover)
@@ -201,7 +201,7 @@ pub fn audio<'a, M: Clone + 'a>(a: Audio<'a, M>, on: impl Fn(Press) -> M) -> Ele
         let w = a.words;
         let art_px = len(p::MINI_ART);
         let art: Element<'a, M> = match a.art {
-            Some(h) => image(h)
+            Some(h) => super::fade::picture(h)
                 .width(art_px)
                 .height(art_px)
                 .content_fit(iced::ContentFit::Cover)

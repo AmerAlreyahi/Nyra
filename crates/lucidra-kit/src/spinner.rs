@@ -49,10 +49,10 @@ pub fn spinner<'a, Message: 'a>(
     turn: f32,
     still: bool,
 ) -> Element<'a, Message> {
-    image(logo)
+    super::fade::picture(logo)
         .width(px)
         .height(px)
-        .opacity(opacity(turn, still))
+        .opacity(opacity(turn, still) * super::fade::alpha())
         .into()
 }
 

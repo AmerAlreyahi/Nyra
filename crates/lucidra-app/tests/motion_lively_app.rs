@@ -131,6 +131,8 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             |s| {
                 let _ = s.update(Message::OpenSettings);
                 let _ = s.update(Message::SettingsPage(SettingsPage::Appearance));
+                // (a frame is drawn between the presses, or there is nothing to fade out)
+                let _ = s.update(Message::Tick(s.now + Duration::from_millis(16)));
                 let _ = s.update(Message::CloseModal);
             },
         ),

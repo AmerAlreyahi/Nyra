@@ -303,11 +303,13 @@ pub fn chat_frame<'a, Message: Clone + 'a>(
     on: impl Fn(Event) -> Message,
 ) -> Element<'a, Message> {
     let glyph: Element<'a, Message> = match header.logo {
-        Some(logo) if header.menu => mouse_area(iced::widget::image(logo).width(ICON).height(ICON))
-            .on_press(on(Event::Menu)) // mouse only: the chat logo menu (the chat window, not in a Tab scope)
-            .interaction(mouse::Interaction::Pointer)
-            .into(),
-        Some(logo) => iced::widget::image(logo).width(ICON).height(ICON).into(),
+        Some(logo) if header.menu => {
+            mouse_area(super::fade::picture(logo).width(ICON).height(ICON))
+                .on_press(on(Event::Menu)) // mouse only: the chat logo menu (the chat window, not in a Tab scope)
+                .interaction(mouse::Interaction::Pointer)
+                .into()
+        }
+        Some(logo) => super::fade::picture(logo).width(ICON).height(ICON).into(),
         None => iced::widget::text(header.glyph)
             .font(super::icon::FONT)
             .size(ICON)

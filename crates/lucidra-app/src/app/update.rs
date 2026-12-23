@@ -4,19 +4,33 @@
 use super::*;
 
 impl State {
+    /// The time of an event at `real`. While something moves it is the last frame's: a playing
+    /// film sends a message for each of its pictures and the mouse one for each step, at any
+    /// moment between two frames, and a motion drawn at such a time advances unevenly (owner
+    /// 2026-12-23: "motions arent smooth").
+    fn event_time(&self, real: Instant) -> Instant {
+        let running = (real.checked_duration_since(self.now))
+            .is_some_and(|d| d < lucidra_kit::motion::CLOCK_STOPPED);
+        match running && self.animating() {
+            true => self.now,
+            false => real,
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         self.now = match &message {
             Message::Tick(t)
             | Message::LookShot(_, _, t)
             | Message::Viewer(viewer::Msg::Frame(t))
             | Message::Library(library::Msg::Frame(t))
-            | Message::Current(current::Msg::Frame(t)) => *t,
-            _ => Instant::now(),
+            | Message::Current(current::Msg::Frame(t))
+            | Message::Video(video::Msg::Frame(t))
+            | Message::Select(crate::select::Msg::Frame(t)) => *t,
+            _ => self.event_time(Instant::now()),
         };
         let grid_before = self.shown_grid();
         let modal_before = self.modal;
         let float_before = self.float_shown().is_some();
-        let panel_before = self.sheet_open() && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
         // the photo the Viewer shows now: the grid comes back to it (AC-UXF-4)
         let last_photo = self
@@ -200,13 +214,10 @@ impl State {
             && (self.player.playing()
                 || (self.modal == Modal::None && self.focused && !self.viewer.shown));
         self.player.want_position(seen);
-        // the widget's and the panel's entrances (PANEL, AC-FP-11)
-        let widget_in = !float_before && self.float_shown().is_some();
-        let panel_in = !panel_before && self.sheet_open() && self.expanded();
-        if widget_in || panel_in {
+        // the widget's entrance (AC-FP-11; the panel's is `fades.panel`)
+        if !float_before && self.float_shown().is_some() {
             let reduced = lucidra_kit::motion::reduced();
-            self.current
-                .enter(widget_in, panel_in, Instant::now(), reduced);
+            self.current.enter(true, self.now, reduced);
         }
         self.apply();
         self.prefs.langs.follow(&self.settings.video);

@@ -121,6 +121,9 @@ pub const WAIT_SHOWN: Duration = Duration::from_millis(500);
 /// Two position reports of a playing film are about a second apart: the same place twice, at
 /// least this far apart, is a stall (not a report sent again by a seek).
 pub const STUCK_AFTER: Duration = Duration::from_millis(700);
+/// The motion clock is taken for stopped when its last frame is this old (a minimised window
+/// draws none): an event's time is then the real one again.
+pub const CLOCK_STOPPED: Duration = Duration::from_millis(100);
 /// How long continued Viewer zoom input dwells on Fit or Fill before passing (docs/specs/zoom-snap.md).
 pub const ZOOM_SNAP_DWELL: Duration = Duration::from_millis(120);
 /// Pointer movement under this many px does not wake the chrome.

@@ -72,7 +72,7 @@ pub fn stage<'a, M: 'a>(stage: Stage, content: impl Into<Element<'a, M>>) -> Ele
 /// widget's bounds: see `clip`).
 pub fn cover<'a, M: 'a>(handle: iced::widget::image::Handle) -> Element<'a, M> {
     clip(
-        iced::widget::image(handle)
+        super::fade::picture(handle)
             .width(Fill)
             .height(Fill)
             .content_fit(iced::ContentFit::Cover),
@@ -257,7 +257,7 @@ pub fn contain_round<'a, M: 'a>(
     handle: iced::widget::image::Handle,
     radius: f32,
 ) -> Element<'a, M> {
-    iced::widget::image(handle)
+    super::fade::picture(handle)
         .border_radius(radius)
         .width(Fill)
         .height(Fill)

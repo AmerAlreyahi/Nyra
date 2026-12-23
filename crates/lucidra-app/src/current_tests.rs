@@ -227,18 +227,18 @@ fn ac_fp_11_the_entrance_springs_twelve_px_and_stops() {
     // (the motion clock reads the process-wide "reduce motion" switch: when this process
     // runs with it on — the OS's setting, read by another test — only the reduced half)
     let mut c = Current::default();
-    c.enter(true, false, t0, false);
+    c.enter(true, t0, false);
     assert!(c.moving());
     if !motion::reduced() {
-        assert_eq!(c.offsets().0, motion::TOAST_ENTER.dy);
+        assert_eq!(c.rise_px(), motion::TOAST_ENTER.dy);
         c.frame(t0 + Duration::from_millis(100));
-        assert!(c.offsets().0 > 0.0 && c.offsets().0 < motion::TOAST_ENTER.dy);
+        assert!(c.rise_px() > 0.0 && c.rise_px() < motion::TOAST_ENTER.dy);
     }
     c.frame(t0 + motion::TOAST);
     assert!(!c.moving(), "no frames once it is there");
-    assert_eq!(c.offsets(), (0.0, 0.0));
+    assert_eq!(c.rise_px(), 0.0);
     let mut c = Current::default();
-    c.enter(true, true, t0, true);
+    c.enter(true, t0, true);
     assert!(!c.moving(), "reduced motion: instant");
 }
 

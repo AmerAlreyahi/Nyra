@@ -57,7 +57,7 @@ impl<Message> Hook<Message> for Halo {
             filter_method: FilterMethod::Linear,
             rotation: iced::Radians(0.0),
             border_radius: Default::default(),
-            opacity: 1.0,
+            opacity: super::fade::alpha(),
             snap: false,
         };
         let at = Rectangle::new(Point::new(cx - r, cy - r), Size::new(2.0 * r, 2.0 * r));
@@ -198,7 +198,7 @@ fn handle() -> Handle {
 
 /// The window glow, filling its space (a layer over the stage, under the picture).
 pub fn window<'a, M: 'a>() -> Element<'a, M> {
-    iced::widget::image(handle())
+    super::fade::picture(handle())
         .width(Fill)
         .height(Fill)
         .content_fit(ContentFit::Fill)

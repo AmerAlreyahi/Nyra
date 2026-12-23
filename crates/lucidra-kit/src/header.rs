@@ -98,7 +98,9 @@ fn bar_sized<'a, Message: Clone + 'a>(
     const STATUS_GAP: f32 = 8.0;
     const DOT: f32 = 6.0;
     const GLYPH: f32 = 12.0;
-    let mark = image(logo).width(size::ICON).height(size::ICON);
+    let mark = super::fade::picture(logo)
+        .width(size::ICON)
+        .height(size::ICON);
     let name_text = text(title)
         .size(12)
         .font(weight(Weight::Semibold))

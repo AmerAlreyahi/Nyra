@@ -29,8 +29,9 @@ use iced::{Color, Element, Point, Rectangle, Transformation, Vector, mouse};
 use super::themes::{Colours, Theme};
 use super::wrap;
 
-/// Opacity steps a fade is quantised to (1/32: below what the eye sees in a 140 ms fade).
-pub const STEPS: u8 = 32;
+/// Opacity steps a fade is quantised to (1/96: more than the frames of a 300 ms fade at 240 Hz has
+/// room for, so none repeats the one before; 1/32 stood still for frames at a time there).
+pub const STEPS: u8 = 96;
 
 /// How a scope moves its subtree's drawing: by `offset` (px), scaled by `scale` about `origin`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,6 +159,16 @@ pub fn alpha() -> f32 {
 /// A fade is open (something is drawn at less than full opacity).
 pub fn fading() -> bool {
     STEP.get() < STEPS
+}
+
+/// A picture at the open scope's opacity: every picture that can be inside a fade is made here
+/// (iced draws a picture at its own opacity, so one made with `iced::widget::image` stands there
+/// solid while the card around it is still coming in; owner 2026-12-23). `fade_tests` holds the
+/// app and the kit to it.
+pub fn picture(
+    handle: impl Into<iced::widget::image::Handle>,
+) -> iced::widget::Image<iced::widget::image::Handle> {
+    iced::widget::image(handle.into()).opacity(alpha())
 }
 
 /// `c` at the open scope's opacity (fixed tokens: the chrome's faces, a scrim).

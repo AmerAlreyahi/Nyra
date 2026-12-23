@@ -541,7 +541,7 @@ pub fn glyph<'a, Message: 'a>(glyph: char, hot: bool) -> Element<'a, Message> {
 
 /// The OpenCircle logo as a row's lead, `px` square (Ask AI: never sparkles).
 pub fn logo_mark<'a, Message: 'a>(px: u32) -> Element<'a, Message> {
-    iced::widget::image(super::logo::logo(px))
+    super::fade::picture(super::logo::logo(px))
         .width(px as f32)
         .height(px as f32)
         .into()

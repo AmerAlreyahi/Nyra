@@ -36,7 +36,7 @@ fn tile<'a, Message: 'a>(mark: Mark, chosen: bool) -> Element<'a, Message> {
     };
     let inner: Element<'a, Message> = match mark {
         Mark::Glyph(g) => icon_glyph(g, settings::CHOICE_ICON).color(tint).into(),
-        Mark::Logo => iced::widget::image(super::logo::logo(18))
+        Mark::Logo => super::fade::picture(super::logo::logo(18))
             .width(18)
             .height(18)
             .into(),

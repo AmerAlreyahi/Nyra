@@ -688,6 +688,22 @@ fn ac_nv_4_up_next_wide() {
     check_all("nv-list-wide", Size::new(1440.0, 900.0), list_open);
 }
 
+/// Owner 2026-12-23 ("motions arent smooth"): the panel 80 ms into its entrance: the pictures are
+/// as faint as the words and the card, all of it the same way from its place.
+#[test]
+fn owner_2026_12_23_up_next_coming_in() {
+    use lucidra_app::app::Message;
+    check("nv-list-coming", Size::new(1440.0, 900.0), |s, dir| {
+        folder(s, dir);
+        settle(s);
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let _ = s.update(Message::Current(lucidra_app::current::Msg::Panel));
+        let _ = s.update(Message::Tick(s.now + std::time::Duration::from_millis(80)));
+        assert!((0.2..0.9).contains(&s.fades.panel.alpha()));
+    });
+}
+
 /// AC-NV-6: a medium window (1000 px): the panel floats over the picture's end, above the bar.
 #[test]
 fn ac_nv_6_up_next_1000() {

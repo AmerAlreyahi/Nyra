@@ -7,7 +7,7 @@
 //! repeat | Up next · ⌄ · ×) and the floating Up next / Info panel. The chrome hides like the
 //! Viewer's (2 s still, never over the chrome or with the panel open); the pointer never hides
 //! (nothing moves under it). Pure: a function of `State`.
-use iced::widget::{Space, column, container, image, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Padding};
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::header::{Caption, Event as Chrome};
@@ -187,7 +187,7 @@ fn art_and_words<'a>(
         false => art_side(w, h),
     };
     let art: Element<'a, Message> = match &words.art {
-        Some(h) => image(h.clone())
+        Some(h) => lucidra_kit::fade::picture(h.clone())
             .width(side)
             .height(side)
             .content_fit(iced::ContentFit::Cover)

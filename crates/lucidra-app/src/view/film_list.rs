@@ -5,7 +5,7 @@
 //! highlighted, its watched share drawn along the frame's foot; a click plays it. The card at the
 //! end of a film shows the next film's frame the same way. Pure: a function of `State`. Nothing
 //! here moves: the card fades in and out with the `next` fader, a row has no hover motion.
-use iced::widget::{Space, column, container, image, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Length, Padding, mouse};
 use lucidra_kit::icon::Icon;
 use lucidra_kit::scale::{half, len};
@@ -46,7 +46,7 @@ fn frame<'a>(
     let (w, h) = (len(w), len(h));
     let radius = half(6.0);
     let picture: Element<'a, Message> = match id.and_then(|id| state.library.thumbs.peek(id)) {
-        Some(Thumb::Picture { handle, .. }) => image(handle.clone())
+        Some(Thumb::Picture { handle, .. }) => lucidra_kit::fade::picture(handle.clone())
             .width(w)
             .height(h)
             .content_fit(iced::ContentFit::Cover)

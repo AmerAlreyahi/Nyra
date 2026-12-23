@@ -42,7 +42,7 @@ pub mod video_zoom;
 mod videos;
 pub mod viewer;
 
-use iced::widget::{Space, column, container, image, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Padding, Point};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::fade::Shift;
@@ -668,7 +668,9 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => Space::new().width(Fill).into(),
         false => search_field(state, s, true),
     };
-    let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
+    let mark = lucidra_kit::fade::picture(logo::logo(LOGO))
+        .width(LOGO)
+        .height(LOGO);
     let name = text::text(Role::CARD_HEADING, s.app_name);
     let start = dir::row([
         mark.into(),

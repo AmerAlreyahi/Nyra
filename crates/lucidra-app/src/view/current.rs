@@ -312,7 +312,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                     // ponytail: the padding stops at 0 while the spring overshoots, so the pill
                     // does not rise past its rest line; let it overshoot with a negative offset
                     // (`Float`/pin) when that is wanted.
-                    bottom: (fp::INSET - state.current.offsets().0).max(0.0),
+                    bottom: (fp::INSET - state.current.rise_px()).max(0.0),
                     left: (left_pad + dock).max(0.0),
                     right: (right_pad - dock).max(0.0),
                 })
@@ -437,11 +437,15 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
     // (it fades in as it comes in, and out when it closes)
     let alpha = crate::fades::Fades::alpha(&state.fades.panel, state.settings.player.panel);
     let (top, bottom) = (v::TOP_BAR, super::video::panel_bottom(state));
-    let layer = container(crate::fades::faded(alpha, || panel(state, s)))
+    // (coming in from the end edge, as the Viewer's: only its drawing moves. It was moved by its
+    // padding, which stops at the window's edge: it stood there, then jumped; owner 2026-12-23)
+    let shift = panel_shift(state);
+    let body = crate::fades::layer(alpha, shift, || panel(state, s))
+        .unwrap_or_else(|| iced::widget::Space::new().into());
+    let layer = container(body)
         .padding(lucidra_kit::dir::pad(Padding {
             top,
-            // (coming in: a few px nearer the end edge while it enters)
-            right: (v::EDGE - state.current.offsets().1).max(0.0),
+            right: v::EDGE,
             bottom,
             left: 0.0,
         }))
@@ -461,6 +465,12 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
             .into(),
         false => layer.into(),
     }
+}
+
+/// How far the panel is still from its place, drawn.
+pub fn panel_shift(state: &State) -> lucidra_kit::fade::Shift {
+    let enter = lucidra_kit::motion::PANEL_ENTER;
+    lucidra_kit::anim::from_end(state.fades.panel.shift(enter, iced::Point::ORIGIN))
 }
 
 /// A film's Player under 800 px: its list is a sheet above the bar, not a side panel.

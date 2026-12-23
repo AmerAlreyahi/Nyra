@@ -168,7 +168,7 @@ pub fn logo<'a, Message: 'a>(
     label: impl Into<String>,
     logo: iced::widget::image::Handle,
 ) -> Element<'a, Message> {
-    let mark = iced::widget::image(logo)
+    let mark = super::fade::picture(logo)
         .width(size::ICON_SMALL)
         .height(size::ICON_SMALL);
     marked(mark, label)
@@ -592,7 +592,7 @@ pub fn avatar_ring<'a, Message: 'a>(
     diameter: f32,
 ) -> Element<'a, Message> {
     const RING: f32 = 2.0;
-    let photo = iced::widget::image(handle)
+    let photo = super::fade::picture(handle)
         .width(diameter)
         .height(diameter)
         .content_fit(iced::ContentFit::Cover);
