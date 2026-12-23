@@ -385,7 +385,8 @@ pub struct Viewer {
     pub view: zoom::View,
     /// Non-blocking snap dwell state for Fit/Fill during zoom gestures.
     pub(crate) zoom_snap: zoom::Snap,
-    /// Initial zoom mode applied on each open (synced with `settings.viewer.zoom_mode`, AC-FW-3).
+    /// The zoom mode a photo opens at: `settings.viewer.zoom_mode` at start and when it is changed
+    /// in Settings; the Viewer's own Fit / Fill / Actual size replace it until Nyra closes (AC-FW-3).
     pub default_mode: zoom::Mode,
     /// A zoom step gliding to `view` (AC-MR-4), and the view as drawn mid-glide; both `None` at
     /// rest, when `view` is what is drawn.

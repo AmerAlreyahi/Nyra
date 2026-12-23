@@ -1129,30 +1129,39 @@ fn ac_fw_2_shift_0_and_the_menu_row_set_fill() {
     assert!(after > before, "ZoomIn after Fill must zoom further in");
 }
 
-/// AC-FW-3: Fill mode is persisted in `settings.viewer.zoom_mode`, stays across next/previous
-/// photos, and restores when a new `State` starts with those saved settings.
+/// AC-FW-3 (owner 2026-12-23): Fill or Actual size chosen in the Viewer opens the next photos
+/// until Nyra closes; a new run opens at Settings › Viewer › Opening size.
 #[test]
-fn ac_fw_3_fill_is_remembered() {
+fn ac_fw_3_the_viewers_size_lasts_until_nyra_closes() {
     use lucidra_core::settings::ViewerZoom;
-    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
-    m1_shown(&mut s, Direction::Ltr);
-    let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Key(
-        lucidra_app::viewer::Key::Fill,
-    )));
-    assert_eq!(s.settings.viewer.zoom_mode, ViewerZoom::Fill);
-    assert_eq!(s.viewer.default_mode, Mode::Fill);
-
-    // Restart with saved settings: a newly opened photo starts in Fill.
-    let saved = s.settings.clone();
-    let mut s2 = State::new(saved);
-    s2.viewer.viewport = SIZE;
-    let (files, index) = folder_of(3, 0, "portrait.jpg");
-    let _ = s2.viewer.open_list(files, index, SIZE, None);
-    assert_eq!(
-        s2.viewer.view.mode,
-        Mode::Fill,
-        "remembered Fill mode must apply on next open / restart"
-    );
+    for (key, mode) in [
+        (lucidra_app::viewer::Key::Fill, Mode::Fill),
+        (lucidra_app::viewer::Key::Actual, Mode::Scale(1.0)),
+    ] {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        m1_shown(&mut s, Direction::Ltr);
+        let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Key(key)));
+        // the next photo of this run
+        let (files, index) = folder_of(3, 0, "portrait.jpg");
+        let _ = s.viewer.open_list(files, index, SIZE, None);
+        assert_eq!(s.viewer.default_mode, mode);
+        assert_eq!(s.viewer.view.mode, mode, "the next photo opens the same");
+        // nothing is kept: a new run opens at the setting
+        assert_eq!(s.settings.viewer.zoom_mode, ViewerZoom::Fit);
+        for opening in [ViewerZoom::Fit, ViewerZoom::Fill] {
+            let mut saved = s.settings.clone();
+            saved.viewer.zoom_mode = opening;
+            let mut s2 = State::new(saved);
+            s2.viewer.viewport = SIZE;
+            let (files, index) = folder_of(3, 0, "portrait.jpg");
+            let _ = s2.viewer.open_list(files, index, SIZE, None);
+            assert_eq!(
+                s2.viewer.view.mode,
+                opening.into(),
+                "a new run: {opening:?}"
+            );
+        }
+    }
 }
 
 /// Filled portrait photo in the landscape Viewer window: covers both axes with no side bars.

@@ -87,6 +87,8 @@ impl Viewer {
                 self.menu = false;
                 return self.want();
             }
+            // (the choice opens the next photos too, until Nyra closes: only Settings › Viewer ›
+            // Opening size is kept between runs, owner 2026-12-23)
             Msg::Zoom(mode) => {
                 self.zoom_snap.reset();
                 self.snap();
@@ -100,23 +102,11 @@ impl Viewer {
                         }
                         if (z - 1.0).abs() < 1e-3 {
                             self.default_mode = zoom::Mode::Scale(1.0);
-                            if settings.zoom_mode != settings::ViewerZoom::Actual {
-                                settings.zoom_mode = settings::ViewerZoom::Actual;
-                                fx.save = true;
-                            }
                         }
                     }
                     other => {
                         self.view.set(other);
                         self.default_mode = other;
-                        let remembered = match other {
-                            zoom::Mode::Fill => settings::ViewerZoom::Fill,
-                            _ => settings::ViewerZoom::Fit,
-                        };
-                        if settings.zoom_mode != remembered {
-                            settings.zoom_mode = remembered;
-                            fx.save = true;
-                        }
                     }
                 }
                 self.menu = false;
