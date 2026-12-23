@@ -110,7 +110,7 @@ impl Video {
     /// Goldens and tests: the film has waited long enough for the sign (its turn a quarter round).
     #[doc(hidden)]
     pub fn test_wait(&mut self) {
-        self.waiting = Some(Instant::now() - WAIT_SHOWN - Duration::from_millis(100));
+        self.waiting = Some(Instant::now() - WAIT_SHOWN * 2);
     }
 
     /// The loading sign shows: the wait is longer than a normal open or seek.

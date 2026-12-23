@@ -115,6 +115,12 @@ pub const SIDE_GLYPH: (f32, f32) = (0.25, 0.75);
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// A film that waits for its data shows the loading sign after this long (a normal open or seek is
+/// over by then).
+pub const WAIT_SHOWN: Duration = Duration::from_millis(500);
+/// Two position reports of a playing film are about a second apart: the same place twice, at
+/// least this far apart, is a stall (not a report sent again by a seek).
+pub const STUCK_AFTER: Duration = Duration::from_millis(700);
 /// How long continued Viewer zoom input dwells on Fit or Fill before passing (docs/specs/zoom-snap.md).
 pub const ZOOM_SNAP_DWELL: Duration = Duration::from_millis(120);
 /// Pointer movement under this many px does not wake the chrome.

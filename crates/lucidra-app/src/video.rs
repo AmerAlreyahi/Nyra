@@ -55,8 +55,7 @@ pub const WATCHED: f64 = 0.95;
 /// The resume card resumes by itself after this (AC-VIDEO-9).
 pub const RESUME_AFTER: Duration = lucidra_kit::motion::RESUME_AFTER;
 /// Two presses on the stage within this are a double-click (fullscreen).
-/// A wait shorter than this shows nothing (a normal open or seek is over by then).
-pub const WAIT_SHOWN: Duration = Duration::from_millis(500);
+pub use lucidra_kit::motion::WAIT_SHOWN;
 /// One press of the subtitle timing's − or +, and its ends (s).
 const SUB_DELAY_STEP: f64 = 0.1;
 const SUB_DELAY_MAX: f64 = 60.0;

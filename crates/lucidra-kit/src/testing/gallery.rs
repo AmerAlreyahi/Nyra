@@ -840,6 +840,18 @@ fn spinner_sheet() {
     sheet("spinner", Size::new(200.0, 44.0), &rows);
 }
 
+/// `loading_ring`: at the start of its turn, half way round, and still (reduced motion).
+#[test]
+fn loading_ring_sheet() {
+    use super::super::loading_ring::loading_ring;
+    let rows = vec![
+        row("start", Act::Rest, |_| loading_ring(0.0, false)),
+        row("half", Act::Rest, |_| loading_ring(0.5, false)),
+        row("still", Act::Rest, |_| loading_ring(0.5, true)),
+    ];
+    sheet("loading_ring", Size::new(120.0, 88.0), &rows);
+}
+
 /// `logo`: the themed logo at 16, 24 and 64 px, and in Emerald and Rose
 /// (a coloured theme: the cell builds its handle under that theme, then restores).
 #[test]
