@@ -569,6 +569,8 @@
   "m_wp_this": "Cet écran",
   "m_wp_all": "Tous les écrans",
   "v_wallpaper": "Définir comme fond d’écran",
+  "f_turn_failed": "Impossible d’enregistrer la photo pivotée.",
+  "f_turn_kind": "Pivotée dans Nyra uniquement : ce type de fichier ne peut pas être enregistré pivoté.",
   "f_wallpaper_failed": "Impossible de définir le fond d’écran.",
   "f_wp_unsupported": "Votre environnement de bureau n’est pas encore pris en charge.",
   "f_wp_path": "Ce bureau ne peut pas utiliser un fond d’écran depuis un dossier dont le nom contient ' $ ou `.",

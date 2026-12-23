@@ -851,6 +851,8 @@ fn ac_ol_3_no_frame_subscription_at_rest_and_the_screens_while_moving() {
 /// exactly that long; Back comes from the other side; reduced motion is instant.
 #[test]
 fn ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after() {
+    // (a test beside this one may set the app to Arabic, where the page comes from the left)
+    let _ltr = lucidra_kit::dir::scope(false);
     let words = |s: &State| lucidra_kit::testing::shot::texts(crate::view::view(s)).join("|");
     let prep = || {
         lucidra_kit::fade::set_cpu(false);

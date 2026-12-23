@@ -569,6 +569,8 @@
   "m_wp_this": "Questo schermo",
   "m_wp_all": "Tutti gli schermi",
   "v_wallpaper": "Imposta come sfondo",
+  "f_turn_failed": "Impossibile salvare la foto ruotata.",
+  "f_turn_kind": "Ruotata solo in Nyra: questo tipo di file non può essere salvato ruotato.",
   "f_wallpaper_failed": "Impossibile impostare lo sfondo.",
   "f_wp_unsupported": "Il tuo desktop non è ancora supportato.",
   "f_wp_path": "Questo desktop non accetta sfondi da una cartella il cui nome contiene ' $ o `.",

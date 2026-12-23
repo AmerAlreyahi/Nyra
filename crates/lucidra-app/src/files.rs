@@ -13,6 +13,8 @@ use lucidra_platform::fileop::Failure;
 pub enum Change {
     /// A file left its folder (the OS trash has it).
     Removed(PathBuf),
+    /// A file has new contents in its place (a photo turned).
+    Edited(PathBuf),
     /// A file came back.
     Added(PathBuf),
     Renamed {
@@ -25,7 +27,10 @@ impl Change {
     /// The path the change is about (where the library looks for its root).
     pub fn path(&self) -> &std::path::Path {
         match self {
-            Change::Removed(p) | Change::Added(p) | Change::Renamed { from: p, .. } => p,
+            Change::Removed(p)
+            | Change::Added(p)
+            | Change::Edited(p)
+            | Change::Renamed { from: p, .. } => p,
         }
     }
 }

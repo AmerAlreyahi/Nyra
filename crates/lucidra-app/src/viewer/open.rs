@@ -153,6 +153,7 @@ impl Viewer {
         }
         self.images = ByteLru::new(BUDGET);
         self.drop_held();
+        self.settle_turns();
         self.files.clear();
         self.index = 0;
         // the pool stays (threads asleep on a condvar cost nothing); its channel too

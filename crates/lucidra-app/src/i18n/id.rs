@@ -574,6 +574,8 @@ pub static ID: Strings = Strings {
     m_wp_this: "Layar ini",
     m_wp_all: "Semua layar",
     v_wallpaper: "Jadikan wallpaper",
+    f_turn_failed: "Tidak dapat menyimpan foto yang diputar.",
+    f_turn_kind: "Diputar di Nyra saja: jenis file ini tidak dapat disimpan dalam keadaan diputar.",
     f_wallpaper_failed: "Tidak dapat mengatur wallpaper.",
     f_wp_unsupported: "Desktop Anda belum didukung.",
     f_wp_path: "Desktop ini tidak dapat memasang wallpaper dari folder yang namanya mengandung ' $ atau `.",

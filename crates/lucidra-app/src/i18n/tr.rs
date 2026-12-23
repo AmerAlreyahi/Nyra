@@ -574,6 +574,8 @@ pub static TR: Strings = Strings {
     m_wp_this: "Bu ekran",
     m_wp_all: "Tüm ekranlar",
     v_wallpaper: "Duvar kâğıdı yap",
+    f_turn_failed: "Döndürülen fotoğraf kaydedilemedi.",
+    f_turn_kind: "Yalnızca Nyra’da döndürüldü: bu dosya türü döndürülmüş olarak kaydedilemez.",
     f_wallpaper_failed: "Duvar kâğıdı ayarlanamadı.",
     f_wp_unsupported: "Masaüstü ortamınız henüz desteklenmiyor.",
     f_wp_path: "Bu masaüstü, adında ' $ veya ` bulunan bir klasörden duvar kâğıdı alamıyor.",

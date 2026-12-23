@@ -2745,6 +2745,7 @@ dependencies = [
  "lucidra-core",
  "lucidra-media",
  "moxcms",
+ "png 0.18.1",
  "rawler",
  "rayon",
  "resvg",

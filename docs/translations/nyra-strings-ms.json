@@ -569,6 +569,8 @@
   "m_wp_this": "Skrin ini",
   "m_wp_all": "Semua skrin",
   "v_wallpaper": "Tetapkan sebagai kertas dinding",
+  "f_turn_failed": "Tidak dapat menyimpan foto yang diputar.",
+  "f_turn_kind": "Diputar dalam Nyra sahaja: jenis fail ini tidak boleh disimpan dalam keadaan diputar.",
   "f_wallpaper_failed": "Tidak dapat menetapkan kertas dinding.",
   "f_wp_unsupported": "Desktop anda belum disokong.",
   "f_wp_path": "Desktop ini tidak dapat mengambil kertas dinding daripada folder yang namanya mempunyai ' $ atau `.",

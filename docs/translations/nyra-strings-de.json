@@ -569,6 +569,8 @@
   "m_wp_this": "Dieser Bildschirm",
   "m_wp_all": "Alle Bildschirme",
   "v_wallpaper": "Als Hintergrund festlegen",
+  "f_turn_failed": "Das gedrehte Foto konnte nicht gespeichert werden.",
+  "f_turn_kind": "Nur in Nyra gedreht: Diese Dateiart kann nicht gedreht gespeichert werden.",
   "f_wallpaper_failed": "Hintergrund konnte nicht festgelegt werden.",
   "f_wp_unsupported": "Ihr Desktop wird noch nicht unterstützt.",
   "f_wp_path": "Dieser Desktop unterstützt keine Hintergründe aus Ordnern, deren Name ' $ oder ` enthält.",

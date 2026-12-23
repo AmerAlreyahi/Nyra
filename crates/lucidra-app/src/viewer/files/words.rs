@@ -48,11 +48,14 @@ pub fn line(line: &Line, s: &Strings) -> String {
         // (a desktop Lucidra does not know says so alone: nothing went wrong)
         Line::Failed(Op::Wallpaper, Failure::Unsupported) => s.f_wp_unsupported.into(),
         Line::Failed(Op::Wallpaper, Failure::UnsafePath) => s.f_wp_path.into(),
+        // (this kind of photo: nothing went wrong, the line says where it is turned)
+        Line::Failed(Op::Turn, Failure::Unsupported) => s.f_turn_kind.into(),
         Line::Failed(op, why) => {
             let head = match op {
                 Op::Trash => s.f_trash_failed,
                 Op::Restore => s.f_undo_failed,
                 Op::Wallpaper => s.f_wallpaper_failed,
+                Op::Turn => s.f_turn_failed,
             };
             format!("{head} {}", failure(why, s))
         }

@@ -21,11 +21,13 @@ use super::*;
 mod jobs;
 mod rename;
 mod trash;
+mod turn;
 mod undo;
 mod wallpaper;
 pub mod words;
 
 pub use self::rename::{FIELD_ID, Renaming};
+pub use self::turn::Saves;
 pub use self::undo::{Entry, Undo};
 pub use crate::files::Change;
 
@@ -59,6 +61,8 @@ pub enum Act {
     ),
     /// A job finished.
     Done(Done),
+    /// The file was turned by these quarters, or why not.
+    Turned(PathBuf, u8, Result<(), Failure>),
 }
 
 /// What a job reports back.
@@ -89,6 +93,7 @@ pub enum Op {
     Trash,
     Restore,
     Wallpaper,
+    Turn,
 }
 
 /// The line over the toolbar (a note: `Appear` in `notes.rs`).
@@ -154,7 +159,7 @@ impl Viewer {
     ) -> Task<Msg> {
         match act {
             Act::Ask => {
-                if !self.edits.busy && self.edits.renaming.is_none() {
+                if !self.at_work() && self.edits.renaming.is_none() {
                     fx.ask_trash = self.current().cloned().map(|p| (p, self.index));
                 }
                 Task::none()
@@ -174,8 +179,10 @@ impl Viewer {
             }
             Act::Done(done) => {
                 let t = self.files_done(done, settings, fx);
-                Task::batch([t, self.slideshow_on_files_changed(settings)])
+                let next = self.save_next();
+                Task::batch([t, self.slideshow_on_files_changed(settings), next])
             }
+            Act::Turned(path, quarters, result) => self.turn_saved(path, quarters, result, fx),
         }
     }
 

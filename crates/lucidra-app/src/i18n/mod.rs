@@ -154,7 +154,7 @@ strings! {
     net_update_name, net_update_what, net_update_whither,
     sec_audio,
     trash_q, trash_action, trash_action_d, dont_ask,
-    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
+    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_turn_failed, f_turn_kind, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
     // the Activity pill and card, notices and the Storage row and card (docs/specs/activity-and-storage.md)
     act_title, act_idle, act_paused_pill, act_saver_pill, act_done_pill, act_error_pill, act_problems_one, act_problems_two, act_problems_few, act_problems_many, act_notices_one, act_notices_n, act_indexing, act_working, act_eta, act_paused_title, act_paused_sub, act_stage_files, act_stage_thumbs, act_stage_categories, act_stage_faces, act_waiting, act_stopped, act_organised, act_details, act_less, act_pause, act_resume, act_stop, act_saver_banner, act_run_anyway, act_write_banner, act_try_again, act_done_banner, act_index_again, act_close, act_empty_sub, act_empty_ok, act_ago_now, act_ago_min, act_ago_hour, act_notices, act_clear_all, act_drive_off, act_drive_off_d, act_unreadable_one, act_unreadable_two, act_unreadable_few, act_unreadable_many, act_saver_on, act_path_copied, act_show, act_show_in_folder, sto_row, sto_of, sto_yours, sto_cache, sto_other, sto_own, sto_db, sto_clear, sto_where, sto_free, sto_off, sto_system, sto_off_note, sto_manage, sto_confirm_title, sto_confirm_body, sto_confirm_action,
     act_pill_update, act_updates_line, act_downloading, act_downloading_pill, act_download_sub, act_download_part, act_release_notes, act_download_note, act_ready, act_ready_sub, act_restart_now, act_later, act_update_failed, act_retry, act_no_updates, act_update_offline,

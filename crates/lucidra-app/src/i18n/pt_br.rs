@@ -574,6 +574,8 @@ pub static PT_BR: Strings = Strings {
     m_wp_this: "Esta tela",
     m_wp_all: "Todas as telas",
     v_wallpaper: "Definir como papel de parede",
+    f_turn_failed: "Não foi possível salvar a foto girada.",
+    f_turn_kind: "Girada só no Nyra: este tipo de arquivo não pode ser salvo girado.",
     f_wallpaper_failed: "Não foi possível definir o papel de parede.",
     f_wp_unsupported: "Sua área de trabalho ainda não é suportada.",
     f_wp_path: "Esta área de trabalho não aceita papel de parede de uma pasta cujo nome tenha ' $ ou `.",

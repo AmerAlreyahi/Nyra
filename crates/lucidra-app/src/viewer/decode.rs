@@ -82,6 +82,10 @@ impl Viewer {
         self.images.reweigh(Slot::bytes);
         let mut jobs = Vec::new();
         for (path, priority) in &window {
+            // (asked for once its file is whole again)
+            if self.saving(path) {
+                continue;
+            }
             if !self.images.contains(path) {
                 self.next_generation += 1;
                 let slot = Slot {
@@ -132,6 +136,7 @@ impl Viewer {
         // the full level, when the zoom asks for more pixels than the screen level has
         if let Some(path) = current
             && self.needs_full()
+            && !self.saving(&path)
             && let Some(slot) = self.images.get_mut(&path)
             && !slot.full_asked
             && slot.error.is_none()
@@ -191,7 +196,7 @@ impl Viewer {
         priority: u8,
         room: (u32, u32),
     ) -> Ticket {
-        let flip = self.turns.get(path).is_some_and(|t| t.flip);
+        let turn = self.turns.get(path).copied().unwrap_or_default();
         let (pool, to) = self.pool();
         let (path, failed_path) = (path.to_path_buf(), path.to_path_buf());
         let failed_to = to.clone();
@@ -216,18 +221,21 @@ impl Viewer {
                         crate::trace::mark(format_args!("{n} ({})", path.display()));
                     }
                     let done = match step {
-                        Ok(Step::Header(h)) => Done::Header(path.clone(), generation, h),
+                        Ok(Step::Header(h)) => {
+                            let h = header_unturned(h, turn.saved);
+                            Done::Header(path.clone(), generation, h)
+                        }
                         Ok(Step::Meta(m)) => Done::Meta(path.clone(), generation, m),
                         Ok(Step::Preview(px)) => {
-                            level(&path, generation, Stage::Preview, px, flip, false)
+                            level(&path, generation, Stage::Preview, px, turn, false)
                         }
                         Ok(Step::Screen(px)) => {
                             sent_level = true;
-                            level(&path, generation, Stage::Screen, px, flip, true)
+                            level(&path, generation, Stage::Screen, px, turn, true)
                         }
                         Ok(Step::Full(px)) => {
                             sent_level = true;
-                            level(&path, generation, Stage::Full, px, flip, true)
+                            level(&path, generation, Stage::Full, px, turn, true)
                         }
                         Ok(Step::Animated(info, source)) => {
                             Done::Animated(path.clone(), generation, info, source)
@@ -255,7 +263,7 @@ impl Viewer {
     }
 
     pub(super) fn submit_full(&mut self, path: &Path, generation: u64) -> Ticket {
-        let flip = self.turns.get(path).is_some_and(|t| t.flip);
+        let turn = self.turns.get(path).copied().unwrap_or_default();
         let (pool, to) = self.pool();
         let (path, failed_path) = (path.to_path_buf(), path.to_path_buf());
         let failed_to = to.clone();
@@ -265,7 +273,7 @@ impl Viewer {
                 media::full(&path, ticket, |step| {
                     let done = match step {
                         Ok(Step::Full(px)) => {
-                            level(&path, generation, Stage::Full, px, flip, false)
+                            level(&path, generation, Stage::Full, px, turn, false)
                         }
                         Ok(_) => return,
                         Err(e) => Done::Failed(path.clone(), generation, e, Stage::Full),
@@ -555,7 +563,7 @@ impl Viewer {
                 height,
                 pixels,
             },
-            false,
+            Turn::default(),
             stage != Stage::Preview,
         ))
     }

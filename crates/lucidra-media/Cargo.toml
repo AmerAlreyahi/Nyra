@@ -42,6 +42,9 @@ image = { version = "0.25", default-features = false, features = [
 # (spike: 24 MP to screen size 170 ms vs 250 ms full + resize). +0.4 MB. turbojpeg: MIT OR
 # Unlicense; libjpeg-turbo: BSD-3-Clause / IJG / Zlib. `cmake` only: never a system library.
 turbojpeg = { version = "1.5", default-features = false, features = ["cmake"], optional = true }
+# Turning a PNG file by quarters (`image/turn/png.rs`): its rows as the file packs them (palette and
+# depth kept), which `image` does not give. The version `image` 0.25 already builds: no new crate.
+png = { version = "0.18", default-features = false }
 # JPEG XL (ADR 0005): pure Rust, MIT OR Apache-2.0. No rayon (one thread per image; the pool runs
 # several). Rare format, slow but correct (spike).
 jxl-oxide = { version = "0.12", default-features = false }

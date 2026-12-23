@@ -231,6 +231,7 @@ impl Viewer {
                         );
                         self.spin.set([0.0], now);
                     }
+                    return self.save_turn(cw);
                 }
             }
             // ponytail: the flip swaps when the mirrored texture arrives (a decode, no tween);

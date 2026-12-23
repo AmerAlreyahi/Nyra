@@ -21,6 +21,7 @@ pub mod resample;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thumb;
+pub mod turn;
 pub mod wallpaper;
 
 use std::path::Path;

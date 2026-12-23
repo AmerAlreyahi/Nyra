@@ -227,11 +227,15 @@ impl Slot {
     }
 }
 
-/// The view's quarter turns and flip of one image (this session; never written to the file).
+/// The view's quarter turns and flip of one image, on top of the pixels as first decoded. The
+/// turns are written to the file as well (`files::turn`), the flip is the view's only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Turn {
     pub quarters: u8,
     pub flip: bool,
+    /// The quarters the file has gained since its photo was first decoded: a decode of it now
+    /// takes them back off, so `quarters` still holds.
+    pub saved: u8,
 }
 
 /// Where to go in the folder.
@@ -381,6 +385,7 @@ pub struct Viewer {
     opened: u64,
     images: ByteLru<PathBuf, Slot>,
     turns: HashMap<PathBuf, Turn>,
+    saves: files::Saves,
     pub view: zoom::View,
     /// Non-blocking snap dwell state for Fit/Fill during zoom gestures.
     pub(crate) zoom_snap: zoom::Snap,
@@ -480,6 +485,7 @@ impl Default for Viewer {
             opened: 0,
             images: ByteLru::new(BUDGET),
             turns: HashMap::new(),
+            saves: files::Saves::default(),
             view: zoom::View::default(),
             zoom_snap: zoom::Snap::default(),
             default_mode: zoom::Mode::Fit,

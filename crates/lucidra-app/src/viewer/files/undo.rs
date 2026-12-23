@@ -77,7 +77,7 @@ impl Viewer {
     /// Ctrl+Z or the toast's Undo: take back the last rename or wallpaper.
     pub(super) fn undo(&mut self) -> Task<Msg> {
         // (not while the name field has the keys, nor while a job is still running)
-        if self.edits.busy || self.edits.renaming.is_some() {
+        if self.at_work() || self.edits.renaming.is_some() {
             return Task::none();
         }
         let taken = self.edits.undo.take();

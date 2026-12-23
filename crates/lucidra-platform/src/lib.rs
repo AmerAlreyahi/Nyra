@@ -34,6 +34,7 @@ pub mod noreplace;
 pub mod os_media;
 pub mod power;
 pub mod rename;
+pub mod replace;
 pub mod reveal;
 pub mod snap;
 pub mod trash;

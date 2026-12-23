@@ -8,7 +8,7 @@ impl Viewer {
     pub fn can_trash(&self) -> bool {
         self.shown
             && !self.slideshow.active
-            && !self.edits.busy
+            && !self.at_work()
             && self.edits.renaming.is_none()
             && self.current().is_some()
     }
@@ -16,7 +16,7 @@ impl Viewer {
     /// The shown photo goes to the OS trash on a thread of its own; the Viewer steps on when it
     /// is there (`trashed`). A second Del while one is running waits for its answer.
     pub(super) fn trash_shown(&mut self) -> Task<Msg> {
-        if self.edits.busy || self.edits.renaming.is_some() {
+        if self.at_work() || self.edits.renaming.is_some() {
             return Task::none();
         }
         let Some(path) = self.current().cloned() else {
@@ -55,6 +55,7 @@ impl Viewer {
             slot.cancel();
         }
         self.turns.remove(&path);
+        self.turns_follow(&path, None);
         if at < self.index {
             self.index -= 1;
         }

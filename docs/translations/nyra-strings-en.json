@@ -569,6 +569,8 @@
   "m_wp_this": "This screen",
   "m_wp_all": "All screens",
   "v_wallpaper": "Set as wallpaper",
+  "f_turn_failed": "Couldn't save the turned photo.",
+  "f_turn_kind": "Turned in Nyra only: this kind of file can't be saved turned.",
   "f_wallpaper_failed": "Couldn't set the wallpaper.",
   "f_wp_unsupported": "Your desktop isn't supported yet.",
   "f_wp_path": "This desktop can't take a wallpaper from a folder whose name has ' $ or `.",

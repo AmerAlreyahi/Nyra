@@ -91,6 +91,7 @@ fn ac_tr_1_the_viewer_forgets_a_trashed_photos_turn() {
         Turn {
             quarters: 1,
             flip: false,
+            saved: 0,
         },
     );
     trashed(&mut v, p(1));
@@ -344,6 +345,7 @@ fn ac_tr_3_a_rename_moves_the_viewers_path_its_picture_and_its_turn_and_the_libr
         Turn {
             quarters: 3,
             flip: true,
+            saved: 0,
         },
     );
     v.images.insert(p(1), Slot::default(), 0);
@@ -360,7 +362,8 @@ fn ac_tr_3_a_rename_moves_the_viewers_path_its_picture_and_its_turn_and_the_libr
         v.turns.get(&to),
         Some(&Turn {
             quarters: 3,
-            flip: true
+            flip: true,
+            saved: 0,
         })
     );
     assert!(v.edits.renaming.is_none(), "the field closes");
@@ -677,7 +680,28 @@ fn ac_tr_4_nothing_in_this_feature_removes_a_file() {
         .unwrap()
         .flatten()
     {
-        files.push(e.path());
+        if !e.file_name().to_string_lossy().ends_with("_tests.rs") {
+            files.push(e.path());
+        }
+    }
+    // the one place a photo's contents are replaced (a turn, owner 2026-12-23): each call that
+    // could lose something is counted, so a new one needs a review
+    let replace = std::fs::read_to_string(platform.join("replace.rs")).unwrap();
+    let replace = replace.split("#[cfg(test)]").next().unwrap();
+    for (call, times) in [
+        ("remove_file", 1), // its own unfinished `.nyra-*.tmp`
+        ("fs::copy", 1),    // onto that file
+        ("truncate(true)", 1),
+        ("fs::rename", 2), // that file into the photo's place (Unix; Windows' fallback)
+        ("ReplaceFileW(", 1),
+        ("fs::write", 0),
+        ("remove_dir", 0),
+    ] {
+        let found = replace
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//") && l.contains(call))
+            .count();
+        assert_eq!(found, times, "replace.rs: {call}");
     }
     let mut seen = 0;
     for f in files {
