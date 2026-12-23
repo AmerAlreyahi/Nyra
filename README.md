@@ -60,7 +60,7 @@ work. Full reference: [docs/query-language.md](docs/query-language.md).
   <img src="docs/screenshots/01-timeline-dark.png" width="49%" alt="Timeline">
   <img src="docs/screenshots/06-song-upnext-dark.png" width="49%" alt="Song view with Up next">
   <img src="docs/screenshots/08-player-dark.png" width="49%" alt="Video player">
-  <img src="docs/screenshots/03-viewer-controls-dark.png" width="49%" alt="Viewer">
+  <img src="docs/screenshots/02-viewer-dark.png" width="49%" alt="Viewer">
   <img src="docs/screenshots/14-timeline-light.png" width="49%" alt="Timeline in the light theme">
   <img src="docs/screenshots/20-timeline-arabic-dark.png" width="49%" alt="Timeline in Arabic, right to left">
 </p>

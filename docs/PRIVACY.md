@@ -19,8 +19,9 @@ Nyra is local-first. These are commitments, enforced in review:
   Settings removes every face, person and name.
 - **Your library stays where it is.** Nyra indexes your folders in place; it never copies, uploads or moves your
   media unless you ask it to. Deletes go to the system Recycle Bin and Nyra's Trash, restorable for 30 days.
-- **Your files are never rewritten.** Tags go to XMP sidecar files only if you turn that on; the photo file itself is
-  never changed.
+- **Your files change only when you change them.** Turning a photo turns its file (JPEG, HEIC and PNG, without quality
+  loss), so other apps show it turned too; rename and delete do what they say. Nothing else writes to a photo: tags go
+  to XMP sidecar files beside it, and only if you turn that on.
 - **Your data is yours.** The catalogue (a SQLite database) and caches live in your user data and cache folders and
   can be deleted at any time. The cache is always safe to delete.
 - **Secrets** (server passwords, API keys) are stored only in the operating system's keyring, never in config files

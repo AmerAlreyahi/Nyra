@@ -7,6 +7,15 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 ## [Unreleased]
 
 ### Added
+- **Turning a photo turns its file**, so every app shows it turned: JPEG, HEIC and PNG, without
+  quality loss. The new file is written and checked beside the old one, then takes its place. Other
+  kinds of file turn in Nyra only, and say so.
+- **The video player, redrawn:** a calm glass card (or a full-width bar, Settings › Player), chapters,
+  subtitle timing and size, a word on screen for every key, a loading sign, and Up next sliding in.
+- **Familiar keys and mouse** in the Viewer and the Player, as in YouTube, VLC and Windows Photos:
+  a click hides the controls and a move brings them back; a double click is full screen for a film
+  and zoom for a photo; 0–9, C, N, P, `<` `>`, I, Ctrl+arrows, Ctrl with + − 0 R, Alt+Enter. The
+  Viewer has a full-screen button.
 - **A welcome guide, What's new and a short tour** (`docs/specs/onboarding.md`): the first launch opens
   a six-step guide (welcome, the folders Nyra found with their counts, smart organising, a live
   look picker, updates and privacy, ready). Nothing is saved or indexed until you press Start or
