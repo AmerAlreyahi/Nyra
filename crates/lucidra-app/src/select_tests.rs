@@ -442,6 +442,8 @@ fn ac_sel_5_favorite_marks_every_selected_item() {
     assert!(!s.selection_all_favorite());
     let _ = s.update(Message::Select(Msg::Favorite));
     assert_eq!(s.library.sent_count() - before, 5, "one write per item");
+    // (owner 2026-12-23: the action done, nothing stays selected)
+    assert!(!s.select.active(), "the selection ends with its action");
 }
 
 /// AC-SEL-5 guard: 1,000 trashes are one patch, not 1,000.

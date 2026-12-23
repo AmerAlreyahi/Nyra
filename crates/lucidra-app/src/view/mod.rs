@@ -298,7 +298,15 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let toasts = crate::undo::view::layer(state, s);
     let pill = crate::trash::view::pill(state, s);
     let tnote = crate::trash::view::note(state);
-    let bars = current::frosted_foot(state, stack![bar, pill, tnote, toasts].into());
+    // (as big as the window whichever of them is there: a stack is as big as its first layer, and
+    // the selection's bar is an empty space at rest)
+    let bars = current::frosted_foot(
+        state,
+        stack![bar, pill, tnote, toasts]
+            .width(Fill)
+            .height(Fill)
+            .into(),
+    );
     let window: Element<'_, Message> = stack![
         window,
         bars,
