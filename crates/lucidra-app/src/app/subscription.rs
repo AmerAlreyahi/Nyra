@@ -138,6 +138,7 @@ impl State {
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
         self.fades.moving()
+            || lucidra_kit::glass::coming()
             // (levels held during the motion are let go a frame at a time)
             || self.viewer.holding()
             || self.select.sweeping()

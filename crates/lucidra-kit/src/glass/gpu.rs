@@ -30,7 +30,9 @@
 //! resolution and composed per region, buffers packed by hand (no `bytemuck`).
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use iced::Rectangle;
 use iced::wgpu;
@@ -39,6 +41,7 @@ use iced::widget::shader::{self, Viewport};
 
 use super::material::{Appearance, Material, Resolved, Tone};
 use super::{Backdrop, STATS, Source};
+use crate::motion::{self, Shown};
 
 /// The video frame the Player's surface uploaded this frame (it draws before the chrome and
 /// publishes its texture here; the glass composes from it).
@@ -502,24 +505,107 @@ pub struct Pipeline {
     built: AtomicU64,
 }
 
-impl shader::Pipeline for Pipeline {
-    fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let started = std::time::Instant::now();
-        let limits = device.limits();
-        let can = limits.max_storage_buffers_per_shader_stage >= 3
-            && limits.max_storage_buffer_binding_size >= 65_536;
+impl Pipeline {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let started = Instant::now();
+        // ponytail: an error scope is the device's, not the thread's (wgpu 27): another thread's
+        // validation error in the meantime would count as the glass's, and the glass stay flat.
         device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let made = Self::make(device, format);
-        let error = ready(device.pop_error_scope()).flatten();
-        let mut p = made;
-        p.supported = can && error.is_none();
-        // (what `glass::available` reads: until this is known the surfaces keep their flat face)
-        super::note_support(p.supported);
+        let mut p = Self::make(device, format);
+        p.supported = ready(device.pop_error_scope()).flatten().is_none();
         STATS.pipelines.fetch_add(1, Ordering::Relaxed);
         STATS
             .pipeline_us
             .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         p
+    }
+}
+
+/// The pipeline as iced holds it. Its shaders take the driver most of a second to compile (0.89 s
+/// on DX12 with an RTX 3090): in the first frame that is a window standing empty for so long with
+/// the photo ready behind it (owner 2026-12-23: "something flashes then the app works"). So a
+/// thread makes it while the surfaces show their flat face, and the glass then fades in over it.
+pub struct Shared {
+    made: Option<Pipeline>,
+    /// The thread's answer (a `Mutex` only because iced wants the pipeline `Sync`).
+    coming: Mutex<Option<Receiver<Pipeline>>>,
+    /// When the glass was first drawn with (`None`: made in place, nothing to fade in).
+    since: Option<Shown>,
+}
+
+/// Tests draw a frame and look at it: the pipeline is made in place there.
+static IN_PLACE: AtomicBool = AtomicBool::new(cfg!(any(test, feature = "testing")));
+
+/// Tests of the first frames: make the pipeline as the app does.
+#[doc(hidden)]
+pub fn make_in_place(on: bool) {
+    IN_PLACE.store(on, Ordering::Relaxed);
+}
+
+impl shader::Pipeline for Shared {
+    fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let mut shared = Shared {
+            made: None,
+            coming: Mutex::new(None),
+            since: None,
+        };
+        let limits = device.limits();
+        if limits.max_storage_buffers_per_shader_stage < 3
+            || limits.max_storage_buffer_binding_size < 65_536
+        {
+            super::note_support(false);
+            return shared;
+        }
+        if !IN_PLACE.load(Ordering::Relaxed) {
+            let (to, from) = std::sync::mpsc::channel();
+            let its = device.clone();
+            super::note_coming(true);
+            let thread = std::thread::Builder::new()
+                .name("glass pipeline".into())
+                .spawn(move || {
+                    // (told also when it panics: the frames asked for meanwhile must end)
+                    struct Told;
+                    impl Drop for Told {
+                        fn drop(&mut self) {
+                            super::note_coming(false);
+                        }
+                    }
+                    let _told = Told;
+                    let _ = to.send(Pipeline::new(&its, format));
+                });
+            if thread.is_ok() {
+                shared.coming = Mutex::new(Some(from));
+                return shared;
+            }
+            super::note_coming(false);
+        }
+        shared.take(Pipeline::new(device, format));
+        shared
+    }
+}
+
+impl Shared {
+    /// (what `glass::available` reads: until this is known the surfaces keep their flat face)
+    fn take(&mut self, p: Pipeline) {
+        super::note_support(p.supported);
+        self.made = Some(p);
+    }
+
+    /// The pipeline, once the thread has made it.
+    fn ready(&mut self) -> Option<&mut Pipeline> {
+        if self.made.is_none() {
+            let coming = self.coming.get_mut().unwrap_or_else(|e| e.into_inner());
+            let p = coming.as_ref()?.try_recv().ok()?;
+            *coming = None;
+            self.since = Some(Shown::opening(motion::CHROME, Instant::now()));
+            self.take(p);
+        }
+        self.made.as_mut()
+    }
+
+    /// How far the glass has faded in over the flat face (0..1).
+    fn shown(&self) -> f32 {
+        self.since.map_or(1.0, |s| s.alpha(Instant::now()))
     }
 }
 
@@ -551,16 +637,23 @@ fn linear(c: iced::Color) -> [f32; 3] {
 }
 
 impl shader::Primitive for Primitive {
-    type Pipeline = Pipeline;
+    type Pipeline = Shared;
 
     fn prepare(
         &self,
-        p: &mut Pipeline,
+        shared: &mut Shared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         _bounds: &Rectangle,
         viewport: &Viewport,
     ) {
+        if shared.ready().is_none() {
+            return;
+        }
+        let alpha = self.alpha.clamp(0.0, 1.0) * shared.shown();
+        let Some(p) = shared.made.as_mut() else {
+            return;
+        };
         // (epoch 0: a primitive drawn twice by mistake, empty; a snapshot being taken renders the
         // layers drawn so far at its own size: glass in them is left out, the real frame draws it)
         if !p.supported || self.epoch == 0 || super::capturing() {
@@ -620,7 +713,7 @@ impl shader::Primitive for Primitive {
         let b = clamp_bounds(expand(quad, 2.0 * s + 1.0), screen);
         push4(&mut f.groups, b);
         push4u(&mut f.groups, [index, 1, 0, 0]);
-        push4(&mut f.groups, [0.0, self.alpha.clamp(0.0, 1.0), 0.0, 0.0]);
+        push4(&mut f.groups, [0.0, alpha, 0.0, 0.0]);
         f.count += 1;
         // where it samples: refraction and frost reach past its edge (liquid-rust `reach`)
         let reach = depth * 1.2 * m.refraction + 8.0 * m.frost * 0.5 * s + 8.0;
@@ -643,11 +736,14 @@ impl shader::Primitive for Primitive {
 
     fn render(
         &self,
-        p: &Pipeline,
+        shared: &Shared,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         clip: &Rectangle<u32>,
     ) {
+        let Some(p) = &shared.made else {
+            return;
+        };
         if !p.supported || !p.frame.ok || self.epoch != p.frame.epoch || super::capturing() {
             return;
         }
