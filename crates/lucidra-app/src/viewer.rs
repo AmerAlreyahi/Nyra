@@ -303,18 +303,15 @@ pub enum Msg {
         notches: f32,
         at: Point,
     },
-    // ponytail: no gesture sends this since AC-UXF-3 (a double-click is fullscreen); the zoom
-    // menu, the keys and the wheel zoom. Drop it with the glide tests that use it if the zoom
-    // toggle stays unbound.
+    /// A double click on the photo: closer about that point, or back to the whole photo (owner
+    /// 2026-12-23: "make it zoom"; it was full screen).
     Toggle(Point),
-    /// A double-click on the photo: full screen (AC-UXF-3).
-    DoubleClick,
     /// The zoom menu's Lock zoom: the zoom stays across photos.
     LockZoom,
     /// A click on a fitted photo: the controls hide on purpose (zen), or come back (AC-UXF-2).
     Click,
     /// The second press of a double click: the first one's hide or show is taken back, so a
-    /// double click is full screen only (AC-UXF-3).
+    /// double click only zooms.
     UndoClick,
     Pan(Vector),
     Viewport(Size),

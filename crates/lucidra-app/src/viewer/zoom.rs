@@ -346,15 +346,14 @@ impl View {
         self.pan = clamp_pan(self.pan + by, r.size(), stage);
     }
 
-    /// Double-click: fit when zoomed, else 100 % about `at`.
+    /// Double click: the whole photo when zoomed, else closer about `at`: 100 %, or twice as large
+    /// when that would hardly show (a photo that fits at 80 % or more).
     pub fn toggle(&mut self, at: Point, image: Size, stage: Size, sf: f32) {
         let z = self.zoom(image, stage, sf);
-        let f = fit(image, stage, sf);
-        if self.mode == Mode::Fit || (z - f).abs() < 1e-3 {
-            if (f - 1.0).abs() < 1e-3 {
-                return; // already real pixels
-            }
-            self.zoom_to(1.0, at, image, stage, sf);
+        let whole = (z - fit(image, stage, sf)).abs() < 1e-3;
+        if whole || matches!(self.mode, Mode::Fit | Mode::Fill) {
+            let to = if z < 0.8 { 1.0 } else { z * 2.0 };
+            self.zoom_to(to, at, image, stage, sf);
         } else {
             self.set(Mode::Fit);
         }

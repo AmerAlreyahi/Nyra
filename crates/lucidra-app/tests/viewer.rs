@@ -967,8 +967,9 @@ fn ac_uxf_1_a_press_on_dead_chrome_does_not_hide_the_controls() {
     assert!(!photo.is_empty(), "the photo takes a click");
 }
 
-/// AC-UXF-3 (break B5): a double click on a fitted photo whose controls had idled away is full
-/// screen only: the controls are as the first click found them (hidden, not zen).
+/// AC-UXF-3 (break B5; owner 2026-12-23, "make it zoom"): a double click on a photo whose controls
+/// had idled away zooms only, and another goes back to the whole photo: never full screen, and
+/// the controls are as the first click found them (hidden, not zen).
 #[test]
 fn ac_uxf_3_a_double_click_on_an_idle_photo_does_not_enter_zen() {
     use lucidra_kit::testing::shot;
@@ -978,12 +979,18 @@ fn ac_uxf_3_a_double_click_on_an_idle_photo_does_not_enter_zen() {
         s.viewer.zen = zen;
         s.viewer.chrome = chrome;
         s.viewer.fullscreen = false;
+        s.viewer.view = lucidra_app::viewer::zoom::View::default();
+        let whole = s.viewer.zoom().expect("a photo");
         let at = Point::new(120.0, 320.0);
-        let msgs = shot::clicks(|| lucidra_app::view::view(&s), SIZE, &[at, at]);
-        for m in msgs {
-            let _ = s.update(m);
+        for closer in [true, false] {
+            let msgs = shot::clicks(|| lucidra_app::view::view(&s), SIZE, &[at, at]);
+            for m in msgs {
+                let _ = s.update(m);
+            }
+            let now = s.viewer.zoom().expect("a photo");
+            assert_eq!(now > whole, closer, "in, then back: {now} from {whole}");
+            assert!(!s.viewer.fullscreen);
         }
-        assert!(s.viewer.fullscreen, "a double click is full screen");
         assert_eq!(
             (s.viewer.zen, s.viewer.chrome),
             (zen, chrome),

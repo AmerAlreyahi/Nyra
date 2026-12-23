@@ -534,21 +534,20 @@ fn review_ss_4_no_zoom_pan_or_double_click_during_slideshow() {
     assert_eq!(v.view, fit_view, "view stays at Fit during slideshow");
     assert!(v.glide.is_none());
 
-    // Direct DoubleClick while running does not toggle fullscreen.
-    let _ = v.update(Msg::DoubleClick, &mut s, false);
-    assert!(v.fullscreen);
+    // A double click while it runs does not zoom.
+    let at = Point::new(200.0, 200.0);
+    let _ = v.update(Msg::Toggle(at), &mut s, false);
+    assert_eq!(v.view, fit_view);
 
     // Real double-click sequence: Click stops the slideshow (restoring fullscreen=false),
-    // and the trailing UndoClick + DoubleClick must NOT toggle fullscreen back on.
+    // and the trailing UndoClick + Toggle must not zoom the photo it ended on.
     let _ = v.update(Msg::Click, &mut s, false);
     assert!(!v.slideshow.active);
     assert!(!v.fullscreen);
     let _ = v.update(Msg::UndoClick, &mut s, false);
-    let _ = v.update(Msg::DoubleClick, &mut s, false);
-    assert!(
-        !v.fullscreen,
-        "double-click that ended a slideshow must not re-enter fullscreen"
-    );
+    let _ = v.update(Msg::Toggle(at), &mut s, false);
+    assert!(!v.fullscreen);
+    assert_eq!(v.view.mode, zoom::Mode::Fit, "it only ended the slideshow");
 }
 
 #[test]

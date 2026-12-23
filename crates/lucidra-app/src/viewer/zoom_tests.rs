@@ -96,10 +96,18 @@ fn ac_view_5_double_click_toggles_fit_and_real_pixels() {
     v.toggle(Point::new(10.0, 10.0), PHOTO, STAGE, 1.0);
     assert_eq!(v.mode, Mode::Fit);
     assert_eq!(v.pan, Vector::ZERO);
-    // a small image at fit is already at 100 %: nothing to toggle
+    // a small image is already at 100 %: twice as large, then back
     let mut s = View::default();
     s.toggle(Point::ORIGIN, Size::new(10.0, 10.0), STAGE, 1.0);
+    assert_eq!(s.mode, Mode::Scale(2.0));
+    s.toggle(Point::ORIGIN, Size::new(10.0, 10.0), STAGE, 1.0);
     assert_eq!(s.mode, Mode::Fit);
+    // a photo that fills the window goes closer too, not smaller
+    let mut f = View::default();
+    f.set(Mode::Fill);
+    let filled = f.zoom(PHOTO, STAGE, 1.0);
+    f.toggle(Point::new(640.0, 400.0), PHOTO, STAGE, 1.0);
+    assert!(f.zoom(PHOTO, STAGE, 1.0) > filled);
 }
 
 #[test]

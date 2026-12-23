@@ -133,6 +133,8 @@ impl Viewer {
                     return self.want();
                 }
             }
+            // (the double click whose first click ended a slideshow does nothing more)
+            Msg::Toggle(_) if std::mem::take(&mut self.slideshow.suppress_double_click) => {}
             Msg::Toggle(at) => {
                 if self.turned().is_some() {
                     self.zoom_snap.reset();
@@ -146,14 +148,6 @@ impl Viewer {
                     _ => self.snap(),
                 }
                 self.anim_tick(now);
-            }
-            Msg::DoubleClick => {
-                if self.slideshow.active
-                    || std::mem::take(&mut self.slideshow.suppress_double_click)
-                {
-                    return Task::none();
-                }
-                return self.set_fullscreen(!self.fullscreen);
             }
             // the click that closes the zoom menu does only that (as in the Player)
             Msg::Click if self.slideshow.active => return self.slideshow_click(),

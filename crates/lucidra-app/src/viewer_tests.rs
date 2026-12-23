@@ -945,7 +945,7 @@ fn ac_uxf_2_hide_on_purpose() {
     v.chrome = false;
     let _ = v.update(Msg::Click, &mut s, false);
     assert!(!v.zen && v.chrome);
-    // the pair of a double-click: Click, Click (undo), then the fullscreen
+    // the pair of a double-click: Click, Click (undo), then the zoom
     let (mut v, mut s) = live(3);
     let _ = v.update(Msg::Click, &mut s, false);
     let _ = v.update(Msg::Click, &mut s, false);

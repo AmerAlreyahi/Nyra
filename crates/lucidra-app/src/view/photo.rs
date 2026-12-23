@@ -273,7 +273,7 @@ impl Widget<Message, T, R> for Photo {
                     state.still = false;
                     // (the first click of the pair toggled the controls: put them back)
                     shell.publish(Message::Viewer(Msg::UndoClick));
-                    shell.publish(Message::Viewer(Msg::DoubleClick));
+                    shell.publish(Message::Viewer(Msg::Toggle(at)));
                 } else {
                     state.press = Some((now, at));
                     state.drag = pannable.then_some(at);

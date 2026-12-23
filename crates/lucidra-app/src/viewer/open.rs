@@ -184,7 +184,6 @@ impl Viewer {
                 | Msg::MenuClose
                 | Msg::Wheel { .. }
                 | Msg::Toggle(_)
-                | Msg::DoubleClick
                 | Msg::Click
                 | Msg::UndoClick
                 | Msg::LockZoom
