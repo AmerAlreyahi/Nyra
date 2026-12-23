@@ -403,6 +403,8 @@ pub struct Viewer {
     panning: bool,
     /// `(zen, chrome)` as a click on the photo found them: a double click puts them back.
     before_click: Option<(bool, bool)>,
+    /// The pointer while the controls are hidden on purpose (`zen`): `crate::hide`.
+    by_hand: crate::hide::ByHand,
     /// The app holds the chrome up (the info panel, a menu or dialog over it, keyboard focus in
     /// a chrome control): set by the app before each update (AC-UXF-1).
     pub held: bool,
@@ -492,6 +494,7 @@ impl Default for Viewer {
             over: Hover::default(),
             panning: false,
             before_click: None,
+            by_hand: crate::hide::ByHand::default(),
             held: false,
             menu: false,
             note: None,

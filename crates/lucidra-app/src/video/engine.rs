@@ -72,7 +72,7 @@ impl Video {
                 }
                 self.ended = true;
                 self.position = self.duration.unwrap_or(self.position);
-                self.chrome = true;
+                self.show_chrome();
                 // the next film of the folder follows after the card's 5 s (AC-NV-2)
                 self.next_card = (settings.player.autoplay_next && self.list.next().is_some())
                     .then(Instant::now);
@@ -86,7 +86,7 @@ impl Video {
                     self.failure = Some(Failure::Unplayable(message));
                     self.resume = None;
                     self.menu = None;
-                    self.chrome = true;
+                    self.show_chrome();
                     abloop::reset(&mut self.abloop, self.engine.as_ref());
                 }
             }
@@ -112,7 +112,7 @@ impl Video {
             self.loaded = false;
             self.resume = None;
             self.menu = None;
-            self.chrome = true;
+            self.show_chrome();
             abloop::reset(&mut self.abloop, self.engine.as_ref());
             if let Some(e) = &self.engine {
                 e.stop();

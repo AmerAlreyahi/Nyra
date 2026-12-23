@@ -12,6 +12,7 @@ pub mod files;
 pub mod film_frames;
 pub mod fullscreen;
 pub mod grid;
+mod hide;
 pub mod hover;
 pub mod i18n;
 pub mod instance;

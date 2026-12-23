@@ -147,6 +147,8 @@ pub enum Key {
     NextSubtitle,
     AudioMenu,
     Fullscreen,
+    /// H: the controls away, or back.
+    Hide,
     /// B: set A, set B, clear (AC-AB-1).
     AbLoop,
     /// Shift+L: toggle loop this video (AC-AB-3).
@@ -207,6 +209,8 @@ pub enum Msg {
     LoadSubtitle,
     SubtitlePicked(Option<PathBuf>),
     Fullscreen,
+    /// The controls away on purpose, or back (H, the picture's menu).
+    Hide,
     /// × (the controls card, the floating player): stop, the place remembered, the Player gone.
     Close,
     /// Back, ⌄, Esc: the expanded Player collapses into the floating player's card (AC-FP-3).
@@ -317,6 +321,11 @@ pub struct Video {
     pub viewport: Size,
     window: Option<window::Id>,
     last_press: Option<Instant>,
+    /// The controls are hidden on purpose (a click, H), and the pointer meanwhile: `crate::hide`.
+    pub away: bool,
+    by_hand: crate::hide::ByHand,
+    /// `(away, chrome)` as the first click of a possible double click found them.
+    before_click: Option<(bool, bool)>,
     /// The volume indicator: when the wheel last changed the volume (AC-UXF-5).
     // ponytail: appears and goes without a fade; motion-lively animates it.
     pub volume_note: Option<Instant>,
@@ -396,6 +405,9 @@ impl Default for Video {
             viewport: Size::new(1280.0, 800.0),
             window: None,
             last_press: None,
+            away: false,
+            by_hand: crate::hide::ByHand::default(),
+            before_click: None,
             volume_note: None,
             prefs_done: false,
             awake: None,

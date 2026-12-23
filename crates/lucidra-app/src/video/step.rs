@@ -132,7 +132,7 @@ impl Video {
                     true => None,
                     false => Some(m),
                 };
-                self.chrome = true;
+                self.show_chrome();
                 self.last_move = Instant::now();
             }
             Msg::CloseMenu => self.menu = None,
@@ -194,6 +194,7 @@ impl Video {
             }
             Msg::SubtitlePicked(Some(path)) => self.add_subtitle(&path),
             Msg::SubtitlePicked(None) => {}
+            Msg::Hide => self.toggle_chrome(),
             Msg::Fullscreen => {
                 self.menu = None;
                 return self.set_fullscreen(!self.fullscreen);

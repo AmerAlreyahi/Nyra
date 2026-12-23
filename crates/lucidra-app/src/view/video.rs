@@ -95,9 +95,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // the stage takes presses (double: fullscreen) and hides the pointer with the chrome
     let stage: Element<'a, Message> = mouse_area(stage)
         .on_press(vm(Msg::StagePress))
-        .interaction(match chrome {
-            true => mouse::Interaction::None,
-            false => mouse::Interaction::Hidden,
+        .interaction(match v.pointer_hidden() {
+            false => mouse::Interaction::None,
+            true => mouse::Interaction::Hidden,
         })
         .into();
     // (flow 7 §3.1: the picture's menu; the film keeps playing while it is open)
@@ -976,6 +976,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_sub_next, &["V"]),
                     shortcut(s.k_p_audio, &["A"]),
                     shortcut(s.p_fullscreen, &["F"]),
+                    shortcut(s.m_hide_controls, &["H"]),
                     shortcut(s.k_p_size_fit, &["0"]),
                     shortcut(s.k_p_size_fill, &["Shift", "0"]),
                     shortcut(s.k_p_size_actual, &["1"]),

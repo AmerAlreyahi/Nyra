@@ -164,7 +164,7 @@ fn ac_video_2_a_stale_engine_and_stale_events_are_dropped() {
 }
 
 #[test]
-fn ac_video_3_the_chrome_hides_after_idle_but_not_while_paused_over_or_in_a_menu() {
+fn ac_video_3_the_chrome_hides_after_idle_but_not_while_over_or_in_a_menu() {
     let mut s = Settings::default();
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
     assert!(v.chrome && v.may_hide());
@@ -182,11 +182,13 @@ fn ac_video_3_the_chrome_hides_after_idle_but_not_while_paused_over_or_in_a_menu
     assert!(!v.chrome);
     send(&mut v, Msg::Moved(Point::new(112.0, 100.0)), &mut s);
     assert!(v.chrome);
-    for hold in [
-        Msg::Engine(VideoEvent::Paused(true)),
-        Msg::Over(region::CARD, true),
-        Msg::Menu(Menu::Speed),
-    ] {
+    // paused it hides too (owner 2026-12-23: a still frame can be looked at bare)
+    let (mut p, _f) = playing("a.mkv", 100.0, &mut s);
+    send(&mut p, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+    p.idle_since(t0);
+    send(&mut p, Msg::Beat(t0 + IDLE), &mut s);
+    assert!(!p.chrome && !p.needs_beat());
+    for hold in [Msg::Over(region::CARD, true), Msg::Menu(Menu::Speed)] {
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, hold, &mut s);
         v.idle_since(t0);
@@ -249,7 +251,6 @@ fn ac_uxf_1_the_video_chrome_stays_while_used() {
             fine: false,
         }),
         Msg::Speed(1.5),
-        Msg::StagePress,
     ] {
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         v.idle_since(t0 - IDLE * 3);
@@ -792,9 +793,12 @@ fn owner_2026_12_23_a_click_never_pauses_and_a_double_click_is_full_screen() {
     let mut s = Settings::default();
     let (mut v, f) = playing("a.mkv", 100.0, &mut s);
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.chrome && !v.fullscreen, "one click: the controls");
+    assert!(!v.chrome && v.away && !v.fullscreen, "one click hides them");
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.fullscreen);
+    assert!(
+        v.fullscreen && v.chrome,
+        "two: full screen, the controls as they were"
+    );
     send(&mut v, Msg::StagePress, &mut s);
     assert!(v.fullscreen, "a third click is a first again");
     send(&mut v, Msg::StagePress, &mut s);
@@ -1264,5 +1268,38 @@ fn ac_video_5_volume_keys_show_the_indicator() {
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, Msg::Key(key), &mut s);
         assert!(v.volume_note.is_some(), "{key:?}");
+    }
+}
+
+/// Owner 2026-12-23: hidden by a click the controls stay away while the mouse moves over the film;
+/// the mouse at the bar's place, a click or H brings them back. (The Viewer: the same rule,
+/// `crate::hide`.)
+#[test]
+fn owner_2026_12_23_hidden_by_hand_they_come_back_at_the_bar() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    v.viewport = Size::new(1280.0, 720.0);
+    for hide in [Msg::StagePress, Msg::Key(Key::Hide), Msg::Hide] {
+        v.last_press = None;
+        send(&mut v, hide.clone(), &mut s);
+        assert!(!v.chrome && v.pointer_hidden(), "{hide:?}: all of it");
+        send(&mut v, Msg::Moved(Point::new(600.0, 300.0)), &mut s);
+        send(&mut v, Msg::Moved(Point::new(700.0, 400.0)), &mut s);
+        assert!(!v.chrome, "{hide:?}: a move over the film leaves them away");
+        assert!(
+            !v.pointer_hidden() && v.needs_beat(),
+            "but shows the pointer"
+        );
+        send(&mut v, Msg::Beat(Instant::now() + IDLE * 2), &mut s);
+        assert!(v.pointer_hidden() && !v.needs_beat(), "until it is still");
+        send(&mut v, Msg::Moved(Point::new(640.0, 700.0)), &mut s);
+        assert!(v.chrome && !v.away, "{hide:?}: the bar's place");
+    }
+    // a click while hidden, and H, bring them back
+    for back in [Msg::StagePress, Msg::Key(Key::Hide)] {
+        send(&mut v, Msg::Hide, &mut s);
+        v.last_press = None;
+        send(&mut v, back, &mut s);
+        assert!(v.chrome && !v.away);
     }
 }

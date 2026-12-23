@@ -58,6 +58,7 @@ impl Video {
             }
             Key::NextSubtitle => Msg::Subtitle(self.next_subtitle()),
             Key::Fullscreen => Msg::Fullscreen,
+            Key::Hide => Msg::Hide,
             Key::AbLoop => Msg::AbLoop(abloop::Action::CycleAb),
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
             Key::Step { forward } => Msg::Step(forward),
@@ -91,12 +92,34 @@ impl Video {
 
     pub(super) fn show_chrome(&mut self) {
         self.chrome = true;
+        self.away = false;
         self.last_move = Instant::now();
     }
 
     pub(super) fn moved(&mut self, at: Point) {
-        if lucidra_kit::motion::woke(&mut self.last_at, at) {
-            self.show_chrome();
+        if !lucidra_kit::motion::woke(&mut self.last_at, at) {
+            return;
+        }
+        // (hidden on purpose: only the mouse near the controls brings them back)
+        match self.away && !self.by_hand.moved(at, self.viewport) {
+            true => self.last_move = Instant::now(),
+            false => self.show_chrome(),
+        }
+    }
+
+    /// The controls away on purpose, or back.
+    pub(super) fn toggle_chrome(&mut self) {
+        match self.chrome {
+            true => {
+                self.away = true;
+                self.chrome = false;
+                self.hover = None;
+                self.menu = None;
+                self.by_hand.hid();
+                // (they go from under the pointer: no `on_exit` comes)
+                self.over.clear();
+            }
+            false => self.show_chrome(),
         }
     }
 
@@ -116,7 +139,7 @@ impl Video {
         let (task, f) = self.open(entry.path, settings);
         fx.save |= f.save;
         self.mini = mini;
-        self.chrome = true;
+        self.show_chrome();
         task
     }
 
@@ -127,6 +150,7 @@ impl Video {
         {
             self.volume_note = None;
         }
+        self.by_hand.beat(now, self.last_move);
         if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {
             self.chrome = false;
             self.hover = None;

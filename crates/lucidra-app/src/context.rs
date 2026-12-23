@@ -293,6 +293,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::on(Subtitles));
             rows.push(Row::on(VideoSize));
             rows.push(Row::check(FullScreen, v.fullscreen));
+            rows.push(Row::check(HideControls, v.away));
             rows.push(Row::on(OpenFile));
             rows
         }

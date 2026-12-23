@@ -82,13 +82,21 @@ impl Video {
         self.covers()
             && !self.panel
             && self.chrome
-            && self.playing()
+            // (paused too: a still frame can be looked at bare, owner 2026-12-23)
+            && self.playable()
+            && !self.ended
             && !self.over.any()
             && !self.held
             && self.menu.is_none()
             && self.resume.is_none()
             && !self.scrubbing
             && !self.dialog
+    }
+
+    /// The pointer is hidden over the film: with the controls, unless they are hidden on purpose
+    /// and the mouse has just moved.
+    pub fn pointer_hidden(&self) -> bool {
+        !self.chrome && !(self.away && self.by_hand.pointer())
     }
 
     /// The resume card is on screen (it shows once the film loaded: the engine is there);
@@ -109,6 +117,7 @@ impl Video {
     /// A beat is needed: the chrome may hide, or the resume card or the Up next card counts down.
     pub fn needs_beat(&self) -> bool {
         self.may_hide()
+            || (self.covers() && self.away && self.by_hand.pointer())
             || self.next_card.is_some()
             || (self.covers() && self.volume_note.is_some())
             || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))

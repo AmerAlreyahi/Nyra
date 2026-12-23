@@ -182,9 +182,10 @@ impl Video {
         }
     }
 
-    /// A click on the picture (owner 2026-12-23): two close together are full screen and back (or
-    /// back to fit when zoomed in). One alone never plays or pauses: it shows the controls, as
-    /// any move does, and closes an open menu. Space, K and the play button play and pause.
+    /// A click on the picture (owner 2026-12-23): one hides the controls or brings them back, as
+    /// over a photo (`crate::hide`); two close together are full screen and back (or back to fit
+    /// when zoomed in), the controls as they were. It never plays or pauses: Space, K and the
+    /// play button do.
     fn stage_click(&mut self) -> Task<Msg> {
         let now = Instant::now();
         let double = self
@@ -195,8 +196,13 @@ impl Video {
             self.last_press = None;
         } else if !double {
             self.last_press = Some(now);
+            self.before_click = Some((self.away, self.chrome));
+            self.toggle_chrome();
         } else {
             self.last_press = None;
+            if let Some((away, chrome)) = self.before_click.take() {
+                (self.away, self.chrome) = (away, chrome);
+            }
             // zoomed in, a double click is "back to fit" (the picture's own gesture)
             if self.zoomed() {
                 self.exit_zoom();
