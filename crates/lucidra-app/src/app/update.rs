@@ -812,7 +812,9 @@ impl State {
             }
             Message::Zoom(msg) => return self.zoom(msg),
             Message::MusicView(v) => {
-                return match self.route() == Route::Music && !self.searching() {
+                // (Ctrl+1 over a photo is its 100 %)
+                let here = self.route() == Route::Music && !self.searching() && !self.viewer.shown;
+                return match here {
                     true => self.library_msg(library::Msg::MusicPage(library::Music::View(v))),
                     false => Task::none(),
                 };

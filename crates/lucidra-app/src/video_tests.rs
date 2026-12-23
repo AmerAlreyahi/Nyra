@@ -386,7 +386,7 @@ fn ac_video_4_the_keys_map_and_ignore_what_a_widget_took() {
         (".", Key::Frame { forward: true }),
         ("]", Key::Faster),
         ("\\", Key::NormalSpeed),
-        ("c", Key::SubtitleMenu),
+        ("c", Key::Captions),
         ("v", Key::NextSubtitle),
         ("a", Key::AudioMenu),
         ("f", Key::Fullscreen),
@@ -496,7 +496,7 @@ fn ac_video_7_tracks_menus_and_v_cycles_with_off() {
     );
     assert_eq!(v.next_subtitle(), None, "Off after the last");
     send(&mut v, Msg::Key(Key::NextSubtitle), &mut s);
-    send(&mut v, Msg::Key(Key::SubtitleMenu), &mut s);
+    send(&mut v, Msg::Menu(Menu::Subtitles), &mut s);
     assert_eq!(v.menu, Some(Menu::Subtitles));
     send(&mut v, Msg::Key(Key::AudioMenu), &mut s);
     assert_eq!(v.menu, Some(Menu::Audio), "one menu at a time");
@@ -1322,7 +1322,6 @@ fn design_a_a_key_answers_in_a_few_words() {
         (Key::Faster, "1.25×"),
         (Key::NextSubtitle, "Subtitles: English"),
         (Key::LoopFile, "Loop this video: On"),
-        (Key::Size(VideoSize::Fill), "Fill (crop)"),
     ] {
         send(&mut v, Msg::Key(key), &mut s);
         assert_eq!(v.said.as_deref(), Some(says), "{key:?}");
@@ -1410,4 +1409,49 @@ fn design_a_chapters_reach_the_seek_bar() {
     assert_eq!(v.chapter_at(10.0), Some("One"));
     assert_eq!(v.chapter_at(50.0), None);
     assert_eq!(v.chapter_at(99.0), Some("Three"));
+}
+
+/// Owner 2026-12-23 (familiar keys): C turns the subtitles on (the preferred track) and off, 0–9
+/// go to that many tenths, Ctrl+arrows to the chapters (a minute without any), I to the small
+/// player.
+#[test]
+fn owner_2026_12_23_familiar_keys_act() {
+    let mut s = Settings::default();
+    s.video.sub_lang = "ara".into();
+    let (mut v, f) = playing("a.mkv", 1000.0, &mut s);
+    let sub = |id, lang: &str, on| Track {
+        lang: Some(lang.into()),
+        ..track(TrackKind::Subtitle, id, on)
+    };
+    v.tracks = vec![sub(1, "eng", false), sub(2, "ara", false)];
+    v.labels = vec!["English".into(), "العربية".into()];
+    let _ = calls(&f);
+    send(&mut v, Msg::Key(Key::Captions), &mut s);
+    assert_eq!(calls(&f), ["sid Some(2)"]);
+    assert_eq!(v.said.as_deref(), Some("Subtitles: العربية"));
+    v.tracks[1].selected = true;
+    send(&mut v, Msg::Key(Key::Captions), &mut s);
+    assert_eq!(calls(&f), ["sid None"]);
+    assert_eq!(v.said.as_deref(), Some("Subtitles: Off"));
+    // tenths
+    send(&mut v, Msg::Key(Key::Tenth(3)), &mut s);
+    assert_eq!(v.position, 300.0);
+    // no chapters: a minute
+    v.paused = true;
+    send(&mut v, Msg::Key(Key::Chapter { forward: true }), &mut s);
+    assert_eq!(v.position, 360.0);
+    // chapters: on, this one's start, then the one before
+    v.chapters = vec![(0.0, None), (200.0, Some("Two".into())), (500.0, None)];
+    let go = |v: &mut Video, forward, s: &mut Settings| {
+        send(v, Msg::Key(Key::Chapter { forward }), s);
+        v.position
+    };
+    assert_eq!(go(&mut v, true, &mut s), 500.0);
+    assert_eq!(go(&mut v, true, &mut s), 500.0, "the last one");
+    assert_eq!(go(&mut v, false, &mut s), 200.0);
+    assert!(v.said.as_deref().is_some_and(|w| w.starts_with("Two")));
+    v.position = 240.0;
+    assert_eq!(go(&mut v, false, &mut s), 200.0, "its own start first");
+    send(&mut v, Msg::Key(Key::Mini), &mut s);
+    assert!(v.mini);
 }

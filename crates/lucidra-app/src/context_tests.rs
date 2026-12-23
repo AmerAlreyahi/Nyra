@@ -88,7 +88,7 @@ fn ac_ctx_2_the_vocabulary_is_the_flows_table() {
             Action::Previous,
             "Previous",
             "السابق",
-            Some("Shift+N"),
+            Some("P"),
             Icon::SkipBack,
             Primary,
         ),

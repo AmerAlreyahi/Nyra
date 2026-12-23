@@ -470,7 +470,12 @@ fn menu_layer<'a>(
         match menu {
             Menu::Subtitles => {
                 let mut rows = vec![caption(s.p_subtitles)];
-                rows.push(item(s.off, !v.subtitles_on(), None, Msg::Subtitle(None)));
+                rows.push(item(
+                    s.off,
+                    !v.subtitles_on(),
+                    Some("C".into()),
+                    Msg::Subtitle(None),
+                ));
                 for (t, label) in v.tracks.iter().zip(&v.labels) {
                     if t.kind == TrackKind::Subtitle {
                         rows.push(item(label, t.selected, None, Msg::Subtitle(Some(t.id))));
@@ -493,16 +498,16 @@ fn menu_layer<'a>(
             }
             Menu::VideoSize => {
                 let mut rows = vec![caption(s.p_video_size)];
-                for (size, hint) in [
-                    (VideoSize::Fit, Some("0")),
-                    (VideoSize::Fill, Some("Shift+0")),
-                    (VideoSize::Stretch, None),
-                    (VideoSize::Actual, Some("1")),
+                for size in [
+                    VideoSize::Fit,
+                    VideoSize::Fill,
+                    VideoSize::Stretch,
+                    VideoSize::Actual,
                 ] {
                     rows.push(item(
                         size_label(size, s),
                         v.size == size,
-                        hint.map(String::from),
+                        None,
                         Msg::Size(size),
                     ));
                 }
@@ -755,16 +760,14 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_seek1, &["Shift", "←", "→"]),
                     shortcut(s.k_p_jump, &["J", "L"]),
                     shortcut(s.k_p_frame, &[",", "."]),
-                    shortcut(s.k_p_speed, &["[", "]"]),
+                    shortcut(s.k_p_speed, &["<", ">"]),
                     shortcut(s.k_p_normal, &["\\"]),
                     shortcut(s.k_p_ab_loop, &["B"]),
                     shortcut(s.p_loop_video, &["Shift", "L"]),
+                    shortcut(s.k_p_percent, &["0", "9"]),
+                    shortcut(s.k_p_chapter, &["Ctrl", "←", "→"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
-                    shortcut(s.k_p_step, &["Shift+N", "N"]),
-                    shortcut(s.k_p_zoom, &["Ctrl", "Wheel"]),
-                    shortcut(s.k_p_zoom_step, &["Alt", "=", "-"]),
-                    shortcut(s.k_p_zoom_reset, &["Alt", "0"]),
-                    shortcut(s.k_p_zoom_pan, &["Alt", "←", "→", "↑", "↓"]),
+                    shortcut(s.k_p_step, &["P", "N"]),
                 ],
             );
             let view = section(
@@ -772,14 +775,16 @@ pub fn shortcuts<'a>(
                 vec![
                     shortcut(s.k_p_volume, &["↑", "↓"]),
                     shortcut(s.w_mute, &["M"]),
-                    shortcut(s.k_p_sub_menu, &["C"]),
+                    shortcut(s.k_p_captions, &["C"]),
                     shortcut(s.k_p_sub_next, &["V"]),
                     shortcut(s.k_p_audio, &["A"]),
                     shortcut(s.p_fullscreen, &["F"]),
                     shortcut(s.m_hide_controls, &["H"]),
-                    shortcut(s.k_p_size_fit, &["0"]),
-                    shortcut(s.k_p_size_fill, &["Shift", "0"]),
-                    shortcut(s.k_p_size_actual, &["1"]),
+                    shortcut(s.k_p_mini, &["I"]),
+                    shortcut(s.k_p_zoom, &["Ctrl", "Wheel"]),
+                    shortcut(s.k_p_zoom_step, &["Alt", "=", "-"]),
+                    shortcut(s.k_p_zoom_reset, &["Alt", "0"]),
+                    shortcut(s.k_p_zoom_pan, &["Alt", "←", "→", "↑", "↓"]),
                     shortcut(s.k_p_sheet, &["?"]),
                 ],
             );

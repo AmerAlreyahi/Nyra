@@ -247,6 +247,8 @@ pub enum Go {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     /// ← and → as pressed (mirrored in RTL: → is previous there).
+    Up,
+    Down,
     Left,
     Right,
     Home,

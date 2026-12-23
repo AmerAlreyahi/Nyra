@@ -177,7 +177,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::Open => v(s.m_open, Some("Enter"), Icon::ArrowUpRight, Primary),
         Action::Play => v(s.m_play, Some("Enter"), Icon::Play, Primary),
         Action::Pause => v(s.m_pause, Some("Space"), Icon::Pause, Primary),
-        Action::Previous => v(s.m_previous, Some("Shift+N"), Icon::SkipBack, Primary),
+        Action::Previous => v(s.m_previous, Some("P"), Icon::SkipBack, Primary),
         Action::Next => v(s.m_next, Some("N"), Icon::SkipForward, Primary),
         Action::PlayNext => v(s.m_play_next, Some("Shift+Enter"), Icon::ListStart, Primary),
         Action::AddToQueue => v(s.m_add_to_queue, None, Icon::ListPlus, Primary),

@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// How far an arrow moves a zoomed photo (of the window's side).
+const PUSH: f32 = 0.12;
+
 impl Viewer {
     /// The minimap is on screen: the image is larger than the stage and not turned a quarter (the
     /// map shows the image as stored).
@@ -325,12 +328,14 @@ impl Viewer {
                     ..Effects::default()
                 },
             );
-        } else if self.zen {
+        } else if self.zen || self.fullscreen {
+            // (one Esc leaves full screen, hidden controls or not, as every player does)
             self.zen = false;
             self.chrome = true;
             self.last_move = Instant::now();
-        } else if self.fullscreen {
-            return (self.set_fullscreen(false), Effects::default());
+            if self.fullscreen {
+                return (self.set_fullscreen(false), Effects::default());
+            }
         } else {
             return (self.close(), Effects::default());
         }
@@ -372,7 +377,22 @@ impl Viewer {
                 None => Task::none(),
             };
         }
+        // a photo zoomed past the window: the arrows move over it, as in the Windows Photos app;
+        // at its edge ← and → go on to the photo that way
+        let push = match key {
+            Key::Left => Some((1.0, 0.0)),
+            Key::Right => Some((-1.0, 0.0)),
+            Key::Up => Some((0.0, 1.0)),
+            Key::Down => Some((0.0, -1.0)),
+            _ => None,
+        };
+        if let Some((x, y)) = push
+            && self.push_photo(x, y)
+        {
+            return Task::none();
+        }
         let msg = match key {
+            Key::Up | Key::Down => return Task::none(),
             // ← / → as seen: in RTL the next image is on the left
             Key::Left => Msg::Go(if rtl { Go::Next } else { Go::Previous }),
             Key::Right => Msg::Go(if rtl { Go::Previous } else { Go::Next }),
@@ -401,6 +421,21 @@ impl Viewer {
             Key::Favourite => Msg::Favourite,
         };
         self.step(msg, settings, rtl, fx)
+    }
+
+    /// Moves a zoomed photo by a step toward (`x`, `y`); whether it moved (fitted, filling the
+    /// window, or at that edge: no).
+    fn push_photo(&mut self, x: f32, y: f32) -> bool {
+        let (Some(image), zoom::Mode::Scale(_)) = (self.turned(), self.view.mode) else {
+            return false;
+        };
+        let (stage, sf) = (self.viewport, self.scale);
+        let before = self.view.pan;
+        let step = iced::Vector::new(x * stage.width, y * stage.height) * PUSH;
+        self.take_over();
+        self.view.pan_by(step, image, stage, sf);
+        let moved = self.view.pan - before;
+        moved.x.abs() > 0.5 || moved.y.abs() > 0.5
     }
 
     /// The index `go` leads to (`None`: there is nothing that way). With `wrap` (Settings ›

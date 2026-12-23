@@ -21,6 +21,11 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             let k = match key.as_ref() {
                 K::Named(Named::ArrowLeft) if plain => Key::Left,
                 K::Named(Named::ArrowRight) if plain => Key::Right,
+                K::Named(Named::ArrowUp) if plain => Key::Up,
+                K::Named(Named::ArrowDown) if plain => Key::Down,
+                K::Named(Named::PageDown) if plain => Key::NextPhoto,
+                K::Named(Named::PageUp) if plain => Key::PreviousPhoto,
+                K::Named(Named::Enter) if modifiers == keyboard::Modifiers::ALT => Key::Info,
                 K::Named(Named::Space) if plain => Key::NextPhoto,
                 K::Named(Named::Space) if shift => Key::PreviousPhoto,
                 K::Named(Named::F5) if plain => Key::Slideshow,
@@ -37,6 +42,12 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 _ => match (crate::keys::latin(&key, physical_key)?, shift) {
                     ('z', _) if modifiers == keyboard::Modifiers::COMMAND => Key::Undo,
                     ('d', _) if modifiers == keyboard::Modifiers::COMMAND => Key::Favourite,
+                    // the Windows Photos app's own (a browser's too): with Ctrl, or bare below
+                    ('r', false) if modifiers == keyboard::Modifiers::COMMAND => Key::RotateCw,
+                    ('0', false) if modifiers == keyboard::Modifiers::COMMAND => Key::Fit,
+                    ('1', false) if modifiers == keyboard::Modifiers::COMMAND => Key::Actual,
+                    ('+' | '=', _) if modifiers.command() && !modifiers.alt() => Key::ZoomIn,
+                    ('-' | '_', _) if modifiers.command() && !modifiers.alt() => Key::ZoomOut,
                     _ if modifiers.command() || modifiers.alt() => return None,
                     ('+' | '=', _) => Key::ZoomIn,
                     ('-' | '_', _) => Key::ZoomOut,

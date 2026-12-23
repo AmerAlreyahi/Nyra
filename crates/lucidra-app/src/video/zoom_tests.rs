@@ -386,23 +386,10 @@ fn ac_vz_2_the_events_map_to_the_zoom_keys() {
         )),
         None
     );
-    // the size keys follow the Viewer: 0 Fit, Shift+0 Fill, 1 100 %
-    let size = |k| Some(Key::Size(k));
+    // bare, 0 is a place in the film (as YouTube has it), not a size
     assert_eq!(
         map(ev(K::Character("0".into()), none, plain)),
-        size(VideoSize::Fit)
-    );
-    assert_eq!(
-        map(ev(
-            K::Character(")".into()),
-            none,
-            keyboard::Modifiers::SHIFT
-        )),
-        size(VideoSize::Fill)
-    );
-    assert_eq!(
-        map(ev(K::Character("1".into()), none, plain)),
-        size(VideoSize::Actual)
+        Some(Key::Tenth(0))
     );
 }
 
@@ -470,13 +457,13 @@ fn ac_vz_4_the_glide_asks_for_frames_only_while_it_moves() {
 #[test]
 fn ac_vz_6_each_size_reaches_the_engine_and_stays() {
     let (mut v, f, mut s) = film();
-    for (key, size, name) in [
-        (Key::Size(VideoSize::Fill), VideoSize::Fill, "Fill"),
-        (Key::Size(VideoSize::Stretch), VideoSize::Stretch, "Stretch"),
-        (Key::Size(VideoSize::Actual), VideoSize::Actual, "Actual"),
-        (Key::Size(VideoSize::Fit), VideoSize::Fit, "Fit"),
+    for (size, name) in [
+        (VideoSize::Fill, "Fill"),
+        (VideoSize::Stretch, "Stretch"),
+        (VideoSize::Actual, "Actual"),
+        (VideoSize::Fit, "Fit"),
     ] {
-        send(&mut v, Msg::Key(key), &mut s);
+        send(&mut v, Msg::Size(size), &mut s);
         assert_eq!(v.size, size);
         assert!(
             f.take()

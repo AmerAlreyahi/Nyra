@@ -76,6 +76,7 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
         Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Held(m)),
         Event::Keyboard(keyboard::Event::KeyPressed {
             key,
+            modified_key,
             modifiers,
             physical_key,
             ..
@@ -161,16 +162,17 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                 }
             }
             _ if free && !modifiers.command() => {
-                let c = crate::keys::latin(&key, physical_key)?;
-                if c == '?' {
+                if crate::keys::is_question(&key, &modified_key) {
                     return Some(Message::ToggleShortcuts);
                 }
+                let c = crate::keys::latin(&key, physical_key)?;
                 let k = match (c, modifiers.alt(), modifiers.shift()) {
                     ('k', false, false) => PlayerKey::PlayPause,
                     ('j', false, false) => PlayerKey::SeekBack,
                     ('l', false, false) => PlayerKey::SeekForward,
-                    ('n', false, false) => PlayerKey::Next,
-                    ('n', false, true) => PlayerKey::Previous,
+                    // (with Shift as YouTube has them, without as VLC: owner 2026-12-23)
+                    ('n', false, _) => PlayerKey::Next,
+                    ('p', false, _) => PlayerKey::Previous,
                     ('m', false, false) => PlayerKey::Mute,
                     ('q', false, false) => PlayerKey::FocusQueue,
                     ('s', true, false) => PlayerKey::Shuffle,

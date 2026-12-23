@@ -843,7 +843,8 @@ fn ac_view_7_zen_and_the_order_of_esc() {
     assert!(!v.zen && v.chrome);
     v.zen = true;
     v.chrome = false;
-    // Esc (AC-UXF-3): the menu, the panel, then zen, then fullscreen, then the Viewer closes
+    // Esc (AC-UXF-3): the menu, the panel, full screen with the hidden controls (one Esc, owner
+    // 2026-12-23), then the Viewer closes
     s.info = true;
     v.zen = true;
     v.fullscreen = true;
@@ -853,9 +854,7 @@ fn ac_view_7_zen_and_the_order_of_esc() {
     let _ = v.escape(&mut s);
     assert!(!s.info && v.zen);
     let _ = v.escape(&mut s);
-    assert!(!v.zen && v.fullscreen);
-    let _ = v.escape(&mut s);
-    assert!(!v.fullscreen && v.shown);
+    assert!(!v.zen && !v.fullscreen && v.chrome && v.shown);
     let _ = v.escape(&mut s);
     assert!(!v.shown, "the last Esc returns to the library");
 }
@@ -1812,4 +1811,37 @@ fn ac_zs_5_reduced_motion_snaps_instantly_with_no_glide() {
     assert!(!v.gliding() && v.drawn.is_none(), "reduced motion: instant");
 
     lucidra_kit::motion::set_reduced(false);
+}
+
+/// Owner 2026-12-23 (as the Windows Photos app): over a zoomed photo the arrows move the photo; at
+/// its edge, and over a fitted one, ← and → go to the next photo. One Esc leaves full screen even
+/// with the controls hidden.
+#[test]
+fn owner_2026_12_23_arrows_move_a_zoomed_photo() {
+    let _one = serial();
+    let (mut v, mut s) = live(3);
+    s.loop_ends = false;
+    v.viewport = Size::new(400.0, 300.0);
+    let at = v.index;
+    let _ = v.update(Msg::Key(Key::Down), &mut s, false);
+    assert_eq!(v.index, at, "fitted: ↓ does nothing");
+    let image = v.turned().expect("a photo");
+    let over = (400.0 / image.width).max(300.0 / image.height) * 2.0;
+    v.view.mode = zoom::Mode::Scale(over);
+    let _ = v.update(Msg::Key(Key::Right), &mut s, false);
+    assert!(v.view.pan.x < 0.0 && v.index == at, "zoomed: → moves it");
+    let _ = v.update(Msg::Key(Key::Down), &mut s, false);
+    assert!(v.view.pan.y < 0.0);
+    for _ in 0..40 {
+        if v.index != at {
+            break;
+        }
+        let _ = v.update(Msg::Key(Key::Right), &mut s, false);
+    }
+    assert_eq!(v.index, at + 1, "at the edge it goes on");
+    // Esc
+    v.fullscreen = true;
+    let _ = v.update(Msg::Key(Key::Zen), &mut s, false);
+    let _ = v.escape(&mut s);
+    assert!(!v.fullscreen && v.chrome && !v.zen);
 }

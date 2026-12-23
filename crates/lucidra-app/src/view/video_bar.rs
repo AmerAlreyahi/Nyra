@@ -185,10 +185,7 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     let mut items = vec![jump(v, s, false), play.into(), jump(v, s, true)];
     if !v.narrow() {
         let on = v.list.previous().map(|_| Msg::Step(false));
-        items.insert(
-            0,
-            ft::large(act(Icon::SkipBack, s.p_prev_video, "Shift+N", on)),
-        );
+        items.insert(0, ft::large(act(Icon::SkipBack, s.p_prev_video, "P", on)));
         items.push(next(v, s));
     }
     cluster(items)
@@ -239,7 +236,7 @@ fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Mess
     let settings = matches!(v.menu, Some(Menu::More | Menu::Audio | Menu::VideoSize));
     let mut items = vec![
         ft::large(
-            act(cc, s.p_subtitles, "C", Some(Msg::Menu(Menu::Subtitles)))
+            act(cc, s.p_subtitles, "", Some(Msg::Menu(Menu::Subtitles)))
                 .on(subs)
                 .chosen(open(Menu::Subtitles)),
         ),

@@ -135,7 +135,7 @@ use Group::{General as G, Player as P, Viewer as V};
 
 /// Every shortcut the sheet and Settings › Shortcuts list: the ONE source of both (and of the
 /// Settings search's shortcut entries, `settings_search::SHORTCUTS`).
-pub const SHEET: [Shortcut; 39] = [
+pub const SHEET: [Shortcut; 40] = [
     mirrored(G, |s| s.k_back, &["Alt", "←"], &["Alt", "→"]),
     mirrored(G, |s| s.k_forward, &["Alt", "→"], &["Alt", "←"]),
     sc(G, |s| s.k_sidebar, &["Ctrl", "B"]),
@@ -146,7 +146,7 @@ pub const SHEET: [Shortcut; 39] = [
     sc(G, |s| s.k_close, &["Esc"]),
     sc(P, |s| s.k_play, &["Space"]),
     sc(P, |s| s.k_seek, &["←", "→"]),
-    sc(P, |s| s.k_track, &["N", "Shift N"]),
+    sc(P, |s| s.k_track, &["N", "P"]),
     sc(P, |s| s.k_volume, &["↑", "↓"]),
     sc(P, |s| s.k_p_zoom, &["Ctrl", "Wheel"]),
     sc(P, |s| s.k_mute, &["M"]),
@@ -162,6 +162,7 @@ pub const SHEET: [Shortcut; 39] = [
     sc(V, |s| s.k_v_ends, &["Home", "End"]),
     sc(V, |s| s.k_v_zoom, &["+", "−"]),
     sc(V, |s| s.k_v_fit, &["0", "Shift 0", "1"]),
+    sc(V, |s| s.k_v_pan, &["←", "→", "↑", "↓"]),
     sc(V, |s| s.k_v_rotate, &["R", "Shift R"]),
     sc(V, |s| s.k_v_info, &["I"]),
     sc(V, |s| s.k_v_zen, &["Z", "H"]),

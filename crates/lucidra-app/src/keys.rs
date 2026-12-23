@@ -13,6 +13,14 @@ pub(crate) fn latin(key: &Key, physical: Physical) -> Option<char> {
     key.to_latin(physical).map(|c| c.to_ascii_lowercase())
 }
 
+/// The `?` key: the app is told the key without its modifiers (`/` with Shift, on most keyboards),
+/// so what Shift made of it (`typed`) is asked too. In Arabic it is `؟`.
+pub(crate) fn is_question(key: &Key, typed: &Key) -> bool {
+    [key, typed]
+        .iter()
+        .any(|k| matches!(k.as_ref(), Key::Character("?" | "؟")))
+}
+
 #[cfg(test)]
 #[path = "keys_tests.rs"]
 pub(crate) mod tests;

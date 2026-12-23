@@ -61,9 +61,10 @@ fn ends(v: &mut Video, s: &mut Settings) {
     send(v, Msg::Engine(VideoEvent::Ended), s);
 }
 
-/// AC-NV-1: N is the next video, Shift+N the previous; each opens that film of the folder.
+/// AC-NV-1: N is the next video, P the previous, with Shift (as YouTube) or without (as VLC); each
+/// opens that film of the folder.
 #[test]
-fn ac_nv_1_n_and_shift_n_step_through_the_folder() {
+fn ac_nv_1_n_and_p_step_through_the_folder() {
     let mut s = Settings::default();
     let (mut v, f) = trio(&mut s);
     assert!(matches!(
@@ -71,7 +72,11 @@ fn ac_nv_1_n_and_shift_n_step_through_the_folder() {
         Some(Msg::Key(Key::Step { forward: true }))
     ));
     assert!(matches!(
-        key_event("N", true),
+        key_event("n", true),
+        Some(Msg::Key(Key::Step { forward: true }))
+    ));
+    assert!(matches!(
+        key_event("p", false),
         Some(Msg::Key(Key::Step { forward: false }))
     ));
     send(&mut v, Msg::Key(Key::Step { forward: true }), &mut s);

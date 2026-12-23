@@ -170,24 +170,10 @@ impl Video {
         let p = &settings.video;
         // subtitles: off when they were off, else the preferred language (or the first track)
         let subs: Vec<&Track> = self.tracks_of(TrackKind::Subtitle).collect();
-        let want = match p.subtitles {
-            false => None,
-            // (Automatic, stored as "", looks for the app's own language first)
-            true => {
-                let want = match p.sub_lang.is_empty() {
-                    true => crate::i18n::current().code(),
-                    false => p.sub_lang.as_str(),
-                };
-                subs.iter()
-                    .find(|t| {
-                        t.lang
-                            .as_deref()
-                            .is_some_and(|l| track_lang::matches(want, l))
-                    })
-                    .or(subs.first())
-                    .map(|t| t.id)
-            }
-        };
+        let want = p
+            .subtitles
+            .then(|| self.preferred_subtitle(settings))
+            .flatten();
         let shown = subs.iter().find(|t| t.selected).map(|t| t.id);
         if want != shown && !(want.is_none() && subs.is_empty()) {
             e.set_subtitle(want);
@@ -202,6 +188,18 @@ impl Video {
             e.set_audio(Some(t.id));
         }
         self.apply_speed(&e, settings);
+    }
+
+    /// The subtitle to show when they are on: the preferred language's (Automatic, stored as "":
+    /// the app's own), else the first.
+    pub(super) fn preferred_subtitle(&self, settings: &Settings) -> Option<i64> {
+        let want = match settings.video.sub_lang.as_str() {
+            "" => crate::i18n::current().code(),
+            lang => lang,
+        };
+        let fits = |t: &&Track| (t.lang.as_deref()).is_some_and(|l| track_lang::matches(want, l));
+        let subs = || self.tracks_of(TrackKind::Subtitle);
+        subs().find(fits).or_else(|| subs().next()).map(|t| t.id)
     }
 
     pub(super) fn apply_speed(&mut self, e: &Arc<dyn VideoEngine>, settings: &Settings) {

@@ -37,6 +37,10 @@ const MOVE_SLOP: f32 = 3.0;
 pub const SEEK: f64 = 5.0;
 pub const SEEK_FINE: f64 = 1.0;
 pub const SEEK_LONG: f64 = JUMP_SECS as f64;
+/// Ctrl+arrow in a film without chapters (s).
+const MINUTE: f64 = 60.0;
+/// Within this of a chapter's start, Ctrl+← goes to the one before (s).
+const CHAPTER_START: f64 = 3.0;
 /// The figure on the bar's two jump buttons.
 pub const JUMP_SECS: u8 = 10;
 /// Volume keys step (%).
@@ -148,7 +152,16 @@ pub enum Key {
     VolumeUp,
     VolumeDown,
     Mute,
-    SubtitleMenu,
+    /// C: subtitles on or off.
+    Captions,
+    /// Ctrl+← / →: a chapter back or on (a film without chapters: a minute).
+    Chapter {
+        forward: bool,
+    },
+    /// 0–9: that many tenths into the film.
+    Tenth(u8),
+    /// I: the small floating player.
+    Mini,
     NextSubtitle,
     AudioMenu,
     Fullscreen,
@@ -166,8 +179,6 @@ pub enum Key {
     },
     /// Z, Alt+= / Alt+− / Alt+0, Alt+arrows (docs/specs/video-zoom.md AC-VZ-1, AC-VZ-2).
     Zoom(ZoomKey),
-    /// 0 Fit, Shift+0 Fill, 1 100 % (AC-VZ-6).
-    Size(VideoSize),
 }
 
 /// The zoom keys.

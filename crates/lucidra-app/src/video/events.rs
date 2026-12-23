@@ -20,6 +20,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             let k = match key.as_ref() {
                 // Alt: zoom and pan the picture, as mpv's (AC-VZ-2); the keys by what they say or
                 // by where they are (Option changes the characters on a Mac)
+                K::Named(Named::Enter) if modifiers == keyboard::Modifiers::ALT => Key::Fullscreen,
                 _ if modifiers == keyboard::Modifiers::ALT => {
                     Key::Zoom(alt_zoom(&key, physical_key)?)
                 }
@@ -28,6 +29,13 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     forward: matches!(key.as_ref(), K::Named(Named::ArrowRight)),
                     fine: shift,
                 },
+                K::Named(Named::ArrowLeft | Named::ArrowRight)
+                    if modifiers == keyboard::Modifiers::COMMAND =>
+                {
+                    Key::Chapter {
+                        forward: matches!(key.as_ref(), K::Named(Named::ArrowRight)),
+                    }
+                }
                 K::Named(Named::ArrowUp) if plain => Key::VolumeUp,
                 K::Named(Named::ArrowDown) if plain => Key::VolumeDown,
                 K::Named(Named::F11) if plain => Key::Fullscreen,
@@ -41,21 +49,24 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ('l', false) => Key::Jump { forward: true },
                         ('l', true) => Key::LoopFile,
                         ('b', false) => Key::AbLoop,
-                        (',', _) => Key::Frame { forward: false },
-                        ('.', _) => Key::Frame { forward: true },
+                        (',', false) => Key::Frame { forward: false },
+                        ('.', false) => Key::Frame { forward: true },
+                        // `<` and `>` (Shift with them on most keyboards), as YouTube
+                        (',' | '<', _) => Key::Slower,
+                        ('.' | '>', _) => Key::Faster,
                         ('[', _) => Key::Slower,
                         (']', _) => Key::Faster,
                         ('\\', _) => Key::NormalSpeed,
-                        ('n', shift) => Key::Step { forward: !shift },
+                        ('n', _) => Key::Step { forward: true },
+                        ('p', _) => Key::Step { forward: false },
                         ('m', _) => Key::Mute,
-                        ('c', _) => Key::SubtitleMenu,
+                        ('c', _) => Key::Captions,
                         ('v', _) => Key::NextSubtitle,
                         ('a', _) => Key::AudioMenu,
                         ('f', _) => Key::Fullscreen,
                         ('h', _) => Key::Hide,
-                        ('0' | ')', true) => Key::Size(VideoSize::Fill),
-                        ('0', false) => Key::Size(VideoSize::Fit),
-                        ('1', false) => Key::Size(VideoSize::Actual),
+                        ('i', false) => Key::Mini,
+                        (n @ '0'..='9', false) => Key::Tenth(n as u8 - b'0'),
                         _ => return None,
                     }
                 }

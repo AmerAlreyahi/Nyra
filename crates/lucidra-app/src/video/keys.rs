@@ -12,7 +12,7 @@ impl Video {
             self.said = None;
         }
         let task = self.key_step(key, settings, fx);
-        if let Some(words) = self.answer(key) {
+        if let Some(words) = self.answer(key, settings) {
             self.say(words);
         }
         task
@@ -28,7 +28,7 @@ impl Video {
 
     /// What `key` just did, in a few words: a key pressed with the controls away is never a guess
     /// (owner's approved design, 2026-12-23). `None`: the film or the volume says it.
-    fn answer(&self, key: Key) -> Option<String> {
+    fn answer(&self, key: Key, settings: &Settings) -> Option<String> {
         if !self.playable() {
             return None;
         }
@@ -50,26 +50,59 @@ impl Video {
             Key::Jump { forward } => jump(forward, SEEK_LONG),
             Key::Start | Key::End => Some(at()),
             Key::Slower | Key::Faster | Key::NormalSpeed => Some(speed_label(self.speed)),
-            Key::NextSubtitle => {
-                let name = self.next_subtitle().and_then(|id| {
-                    let sub = |t: &Track| t.kind == TrackKind::Subtitle && t.id == id;
-                    let i = self.tracks.iter().position(sub)?;
-                    self.labels.get(i).cloned()
-                });
-                Some(format!(
-                    "{}: {}",
-                    s.p_subtitles,
-                    name.as_deref().unwrap_or(s.off)
-                ))
-            }
+            Key::NextSubtitle => Some(self.subtitle_words(self.next_subtitle())),
             Key::LoopFile => Some(on(s.p_loop_video, self.abloop.loop_file)),
             Key::AbLoop => Some(match (self.abloop.has_ab(), self.abloop.active()) {
                 (true, true) => "A–B".to_string(),
                 (true, false) => "A…".to_string(),
                 _ => on(s.p_ab_loop, false),
             }),
-            Key::Size(size) => Some(crate::view::video_zoom::size_label(size, s).to_string()),
+            Key::Captions => {
+                let name = match self.subtitles_on() {
+                    true => None,
+                    false => self.preferred_subtitle(settings),
+                };
+                Some(self.subtitle_words(name))
+            }
+            Key::Chapter { .. } => Some(match self.chapter_at(self.position as f32) {
+                Some(title) => format!("{title} · {}", at()),
+                None => at(),
+            }),
+            Key::Tenth(_) => Some(at()),
             _ => None,
+        }
+    }
+
+    /// "Subtitles: English", or Off.
+    fn subtitle_words(&self, id: Option<i64>) -> String {
+        let s = crate::i18n::s();
+        let name = id.and_then(|id| {
+            let sub = |t: &Track| t.kind == TrackKind::Subtitle && t.id == id;
+            let i = self.tracks.iter().position(sub)?;
+            self.labels.get(i).map(String::as_str)
+        });
+        format!("{}: {}", s.p_subtitles, name.unwrap_or(s.off))
+    }
+
+    /// To the next chapter, or to this one's start (just after it: to the one before). A film
+    /// without chapters goes a minute.
+    fn seek_chapter(&mut self, forward: bool) {
+        let now = self.position_now();
+        if self.chapters.len() < 2 {
+            return self.seek_by(if forward { MINUTE } else { -MINUTE });
+        }
+        let mut starts = self.chapters.iter().map(|c| f64::from(c.0));
+        let to = match forward {
+            true => starts.find(|t| *t > now + 0.5),
+            false => Some(
+                starts
+                    .take_while(|t| *t < now - CHAPTER_START)
+                    .last()
+                    .unwrap_or(0.0),
+            ),
+        };
+        if let Some(to) = to {
+            self.seek_to(to, true);
         }
     }
 
@@ -113,10 +146,21 @@ impl Video {
             Key::VolumeUp => Msg::Volume(settings.player.volume().saturating_add(VOLUME_STEP)),
             Key::VolumeDown => Msg::Volume(settings.player.volume().saturating_sub(VOLUME_STEP)),
             Key::Mute => Msg::Mute,
-            Key::SubtitleMenu => {
-                self.show_chrome();
-                Msg::Menu(Menu::Subtitles)
+            Key::Captions => Msg::Subtitle(match self.subtitles_on() {
+                true => None,
+                false => self.preferred_subtitle(settings),
+            }),
+            Key::Chapter { forward } => {
+                self.seek_chapter(forward);
+                return Task::none();
             }
+            Key::Tenth(n) => {
+                if let Some(d) = self.duration {
+                    self.seek_to(d * f64::from(n) / 10.0, true);
+                }
+                return Task::none();
+            }
+            Key::Mini => Msg::Collapse,
             Key::AudioMenu => {
                 self.show_chrome();
                 Msg::Menu(Menu::Audio)
@@ -131,7 +175,6 @@ impl Video {
                 self.zoom_key(z);
                 return Task::none();
             }
-            Key::Size(size) => Msg::Size(size),
             Key::Enter => match self.resume_shown() {
                 true => Msg::Resume,
                 false => return Task::none(),
