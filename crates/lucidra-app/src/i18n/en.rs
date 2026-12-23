@@ -207,7 +207,7 @@ pub static EN: Strings = Strings {
     default_volume: "Default volume",
     default_volume_d: "Nyra starts at this volume; the player's volume changes it too",
     skip_interval: "Skip interval",
-    skip_interval_d: "Arrow keys and the skip buttons, in video and music",
+    skip_interval_d: "Arrow keys and the skip buttons, in music only",
     secs_5: "5 s",
     secs_10: "10 s",
     kw_gapless: "gap silence album crossfade",

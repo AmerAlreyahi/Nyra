@@ -207,7 +207,7 @@ pub static FR: Strings = Strings {
     default_volume: "Volume par défaut",
     default_volume_d: "Volume de départ de Nyra ; le réglage du lecteur le modifie aussi",
     skip_interval: "Intervalle de saut",
-    skip_interval_d: "Touches fléchées et boutons de saut",
+    skip_interval_d: "Touches fléchées et boutons de saut, pour la musique seulement",
     secs_5: "5 s",
     secs_10: "10 s",
     kw_gapless: "sans blanc silence album fondu enchaîné gap silence album crossfade",

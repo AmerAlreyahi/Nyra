@@ -207,7 +207,7 @@ pub static MS: Strings = Strings {
     default_volume: "Kelantangan lalai",
     default_volume_d: "Nyra bermula pada kelantangan ini; kawalan pemain juga mengubahnya",
     skip_interval: "Sela langkau",
-    skip_interval_d: "Kekunci anak panah dan butang langkau",
+    skip_interval_d: "Kekunci anak panah dan butang langkau, untuk muzik sahaja",
     secs_5: "5 saat",
     secs_10: "10 saat",
     kw_gapless: "tanpa sela senyap album peralihan gap silence album crossfade",

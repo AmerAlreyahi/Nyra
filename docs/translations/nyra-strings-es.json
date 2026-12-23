@@ -202,7 +202,7 @@
   "default_volume": "Volumen predeterminado",
   "default_volume_d": "Nyra arranca con este volumen; el control del reproductor también lo cambia",
   "skip_interval": "Intervalo de salto",
-  "skip_interval_d": "Teclas de flecha y botones de salto",
+  "skip_interval_d": "Teclas de flecha y botones de salto, solo en música",
   "secs_5": "5 s",
   "secs_10": "10 s",
   "kw_gapless": "sin pausas silencio álbum fundido gap silence album crossfade",
