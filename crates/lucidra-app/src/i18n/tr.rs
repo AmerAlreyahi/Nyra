@@ -959,7 +959,7 @@ pub static TR: Strings = Strings {
     smart_sorting_d: "{} of {} photos · about {} min left",
     smart_paused: "Paused",
     smart_paused_d: "{} of {} photos",
-    smart_switch_d: "Sorts photos into Ultrawide, Portrait, Screenshots, Documents, Animals and more, on this PC only",
+    smart_switch_d: "Sorts photos into Ultrawide, Portrait, Screenshots, Documents, Pets and more, on this PC only",
     smart_what: "What to index",
     smart_what_d: "Everything, unless you untick it",
     smart_folders: "FOLDERS",
