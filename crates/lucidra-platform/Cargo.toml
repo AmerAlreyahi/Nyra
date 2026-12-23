@@ -124,6 +124,11 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_Shell",
+    # waking the graphics card at the start (`gpu.rs`): the declarations only
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
 ] }
 
 # Windows-only test of the media keys (tests/os_media_windows.rs): the same `windows` 0.62 as above,

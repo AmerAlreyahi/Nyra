@@ -31,3 +31,11 @@ fn power_saving_gpu_on_laptops_and_under_the_saver_only() {
         "the user's choice wins"
     );
 }
+
+/// Waking the cards never holds the start up, whatever cards there are (CI has none).
+#[test]
+fn waking_the_cards_returns_at_once() {
+    let from = std::time::Instant::now();
+    super::wake();
+    assert!(from.elapsed() < std::time::Duration::from_millis(100));
+}

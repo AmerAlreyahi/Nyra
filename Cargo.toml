@@ -39,6 +39,8 @@ opt-level = "s"
 [profile.release.package.tract-transformers]
 opt-level = "s"
 
-# iced 0.14.0 with iced's own fix of its layer merging (words vanished on the GPU): vendor/README.md
+# iced 0.14.0 with iced's own fix of its layer merging (words vanished on the GPU), and its drawing
+# pipelines made side by side (a faster start): vendor/README.md
 [patch.crates-io]
 iced_graphics = { path = "vendor/iced_graphics" }
+iced_wgpu = { path = "vendor/iced_wgpu" }

@@ -51,6 +51,56 @@ pub fn prefer_power() {
     }
 }
 
+/// Wakes the graphics cards for DX12 on threads of their own, before the window is made. Making a
+/// device is most of the time to the first picture (the driver loads: ~190 ms on an RTX 3090, and
+/// wgpu makes one for every adapter, one after another, before it picks). D3D12 has ONE device per
+/// adapter in a process, so when wgpu asks for it later it is there, or on its way: the time the app
+/// spends on its settings and its window is no longer added to it, and the adapters no longer to
+/// each other (owner 2026-12-23: "look how rustyfiles opens in fraction of second").
+#[cfg(windows)]
+pub fn wake() {
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+    use windows::Win32::Graphics::Direct3D12::{D3D12CreateDevice, ID3D12Device};
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    // (another API was asked for: nothing of DX12 is loaded for it)
+    if std::env::var("WGPU_BACKEND").is_ok_and(|b| !b.eq_ignore_ascii_case("dx12")) {
+        return;
+    }
+    let wake = |n: u32| {
+        move || {
+            // SAFETY: plain COM calls with owned arguments; every failure is a value, and means only
+            // that wgpu does the work itself as before.
+            unsafe {
+                let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+                    return;
+                };
+                let Ok(adapter) = factory.EnumAdapters1(n) else {
+                    return;
+                };
+                let mut device: Option<ID3D12Device> = None;
+                let made = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device);
+                if made.is_ok() {
+                    // (held until wgpu has its own hold on it: the last one going would undo it)
+                    std::thread::sleep(HELD);
+                }
+            }
+        }
+    };
+    // (a laptop has two and the software one; wgpu looks at each)
+    for n in 0..4 {
+        let _ = std::thread::Builder::new()
+            .name("gpu wake".into())
+            .spawn(wake(n));
+    }
+}
+
+/// How long the woken devices are kept for wgpu to find.
+#[cfg(windows)]
+const HELD: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[cfg(not(windows))]
+pub fn wake() {}
+
 #[cfg(test)]
 #[path = "gpu_tests.rs"]
 mod tests;

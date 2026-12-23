@@ -186,6 +186,10 @@ fn main() -> ExitCode {
         // SAFETY: set before any other thread exists (iced reads it when it makes the renderer).
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
     }
+    // (after the single-instance check: a launch that only hands its file over wakes nothing)
+    if std::env::var("ICED_BACKEND").as_deref() != Ok("tiny-skia") {
+        lucidra_platform::gpu::wake();
+    }
     let code = match lucidra_app::run(options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
