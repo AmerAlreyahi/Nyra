@@ -16,6 +16,7 @@ pub mod hover;
 pub mod i18n;
 pub mod instance;
 pub mod jobs;
+mod keys;
 pub mod library;
 pub mod lively;
 pub mod look_fade;
