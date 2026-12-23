@@ -153,3 +153,36 @@ fn ac_sp_6_the_thin_scrubber_never_draws_a_picture() {
     )));
     assert!(shown != full(None), "the full bar shows the thumbnail");
 }
+
+/// Player review 3: an arrow key on the focused seek bar ends the seek too (seek, then
+/// release, as a wheel notch); without it the Player stays in scrub mode.
+#[test]
+fn review_an_arrow_on_the_focused_bar_sends_the_release() {
+    use iced::advanced::clipboard;
+    use iced::keyboard::key::Named;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    #[derive(Debug, Clone, PartialEq)]
+    enum M {
+        Seek(f32),
+        Done(f32),
+    }
+    let mut r = crate::testing::shot::renderer();
+    let bar = Scrubber::new(100.0, 25.0)
+        .on_seek(M::Seek)
+        .on_release(M::Done)
+        .thin();
+    let view: Element<'_, M> = crate::focus::scope(bar);
+    let mut ui = UserInterface::build(view, Size::new(200.0, 14.0), Cache::default(), &mut r);
+    let mut out = Vec::new();
+    for k in [Named::Tab, Named::ArrowRight] {
+        let press = crate::testing::shot::named(k, false)[1].clone();
+        let _ = ui.update(
+            &[press],
+            mouse::Cursor::Unavailable,
+            &mut r,
+            &mut clipboard::Null,
+            &mut out,
+        );
+    }
+    assert_eq!(out, [M::Seek(30.0), M::Done(30.0)]);
+}

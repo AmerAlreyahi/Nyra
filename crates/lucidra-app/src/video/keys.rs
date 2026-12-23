@@ -5,17 +5,19 @@ use super::*;
 
 impl Video {
     pub(super) fn key(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
+        // the volume keys say what they did, as the wheel does (in the expanded Player)
+        if matches!(key, Key::VolumeUp | Key::VolumeDown | Key::Mute) && self.covers() {
+            self.volume_note = Some(Instant::now());
+        }
         let msg = match key {
             Key::PlayPause => Msg::PlayPause,
             Key::Seek { forward, fine } => {
                 let by = if fine { SEEK_FINE } else { SEEK };
-                let to = self.position + if forward { by } else { -by };
-                self.seek_to(to, true);
+                self.seek_by(if forward { by } else { -by });
                 return Task::none();
             }
             Key::Jump { forward } => {
-                let to = self.position + if forward { SEEK_LONG } else { -SEEK_LONG };
-                self.seek_to(to, true);
+                self.seek_by(if forward { SEEK_LONG } else { -SEEK_LONG });
                 return Task::none();
             }
             Key::Start => {
@@ -138,12 +140,8 @@ impl Video {
             since: Some(since), ..
         }) = self.resume
             && now.saturating_duration_since(since) >= RESUME_AFTER
-            && let Some(r) = self.resume.take()
-            && let Some(e) = &self.engine
         {
-            self.position = r.at;
-            e.seek(r.at, true);
-            e.set_paused(false);
+            self.resume_now();
         }
     }
 

@@ -221,6 +221,8 @@ pub struct Stop<'a, Message> {
     radius: f32,
     press: Option<Message>,
     steps: Option<Box<dyn Fn(Step) -> Option<Message> + 'a>>,
+    /// A second message a step sends, after `steps`'.
+    after_steps: Option<Box<dyn Fn(Step) -> Option<Message> + 'a>>,
     /// The arrows in two dimensions (a colour square): `(dx, dy)` as seen, right and up
     /// positive, 10 with Shift; `(0, 0)` = Enter / Space.
     arrows: Option<Arrows<'a, Message>>,
@@ -249,6 +251,7 @@ pub fn stop<'a, Message: 'a>(
         radius,
         press,
         steps: None,
+        after_steps: None,
         arrows: None,
         keys: None,
         up_is_on: false,
@@ -273,6 +276,11 @@ impl<'a, Message: 'a> Stop<'a, Message> {
     /// The arrows step its value: what each step sends (none: at the end).
     pub fn steps(mut self, steps: impl Fn(Step) -> Option<Message> + 'a) -> Self {
         self.steps = Some(Box::new(steps));
+        self
+    }
+    /// What a step sends after its [`steps`](Self::steps) message (a seek's end).
+    pub fn after_steps(mut self, after: impl Fn(Step) -> Option<Message> + 'a) -> Self {
+        self.after_steps = Some(Box::new(after));
         self
     }
     /// The arrows move a handle in two dimensions (a colour square): what each step sends.
@@ -470,17 +478,21 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
             shell.request_redraw();
             return;
         }
+        let mut after = None;
         let sent = match key(event, self.rtl, self.up_is_on) {
             Some(Key::Press) => self.press.clone(),
             Some(Key::Step(s)) => match &self.steps {
-                Some(steps) => steps(s),
+                Some(steps) => {
+                    after = self.after_steps.as_ref().and_then(|f| f(s));
+                    steps(s)
+                }
                 None => return,
             },
             None => return,
         };
         lead(true);
         hold(self.id.clone());
-        if let Some(m) = sent {
+        for m in sent.into_iter().chain(after) {
             shell.publish(m);
         }
         shell.capture_event();

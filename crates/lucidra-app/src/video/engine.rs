@@ -41,10 +41,14 @@ impl Video {
             VideoEvent::Duration(d) => self.duration = Some(d),
             VideoEvent::Position(t) => {
                 if !self.scrubbing {
-                    self.position = t;
+                    self.place(t);
                 }
             }
             VideoEvent::Paused(p) => {
+                // (the pause is not film time: the report held is true again from now)
+                if self.paused && !p {
+                    self.place(self.position);
+                }
                 self.paused = p;
                 if !p {
                     self.ended = false;
@@ -198,16 +202,55 @@ impl Video {
         if !self.playable() {
             return;
         }
-        self.resume = None;
+        // on the resume card, play in any form is Resume: only Start over starts at 0
+        if self.resume.is_some() {
+            return self.resume_now();
+        }
         if self.ended {
             // Replay
+            let e = e.clone();
             self.ended = false;
-            self.position = 0.0;
+            self.place(0.0);
             e.seek(0.0, true);
             e.set_paused(false);
         } else {
             e.set_paused(!self.paused);
         }
+    }
+
+    /// The resume card's Resume (Enter, Esc, play, its countdown): from the saved place.
+    pub(super) fn resume_now(&mut self) {
+        if let Some(r) = self.resume.take()
+            && let Some(e) = self.engine.clone()
+        {
+            self.place(r.at);
+            e.seek(r.at, true);
+            e.set_paused(false);
+        }
+    }
+
+    /// The position, true as of now.
+    pub(super) fn place(&mut self, at: f64) {
+        self.position = at;
+        self.position_at = Some(Instant::now());
+    }
+
+    /// Where the film is now: mpv reports about once a second while playing, so the last
+    /// report plus the time since at the film's speed (in tenths of a second).
+    // ponytail: never more than one report's gap, so a buffering film is at most 1 s of wall
+    // time ahead; observe mpv's cache state if that shows.
+    pub(super) fn position_now(&self) -> f64 {
+        let since = match self.position_at {
+            Some(at) if self.playing() => (at.elapsed().as_millis() / 100).min(10) as f64 / 10.0,
+            _ => 0.0,
+        };
+        let now = self.position + since * self.speed;
+        self.duration.map_or(now, |d| now.min(d))
+    }
+
+    /// An exact seek from where the film is now (keys, Shift+wheel).
+    pub(super) fn seek_by(&mut self, by: f64) {
+        self.seek_to(self.position_now() + by, true);
     }
 
     pub(super) fn seek_to(&mut self, to: f64, exact: bool) {
@@ -218,7 +261,7 @@ impl Video {
             Some(d) => to.clamp(0.0, d),
             None => to.max(0.0),
         };
-        self.position = to;
+        self.place(to);
         // a seek back from the end: no longer ended (Space plays on from there, not from 0)
         if self.duration.is_none_or(|d| to < d) {
             self.ended = false;

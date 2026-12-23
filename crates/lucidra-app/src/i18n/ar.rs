@@ -208,7 +208,7 @@ pub static AR: Strings = Strings {
     default_volume: "مستوى الصوت الافتراضي",
     default_volume_d: "يبدأ نيرا بهذا المستوى، ويتغير معه عند ضبط الصوت في المشغّل",
     skip_interval: "مدة التخطي",
-    skip_interval_d: "مفاتيح الأسهم وأزرار التخطي، في الفيديو والموسيقى",
+    skip_interval_d: "مفاتيح الأسهم وأزرار التخطي، في الموسيقى فقط",
     secs_5: "5 ث",
     secs_10: "10 ث",
     kw_gapless: "فاصل صمت ألبوم انتقال",

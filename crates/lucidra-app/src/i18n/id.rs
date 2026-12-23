@@ -207,7 +207,7 @@ pub static ID: Strings = Strings {
     default_volume: "Volume default",
     default_volume_d: "Nyra dimulai pada volume ini; kontrol volume pemutar juga mengubahnya",
     skip_interval: "Interval lompatan",
-    skip_interval_d: "Tombol panah dan tombol lompat",
+    skip_interval_d: "Tombol panah dan tombol lompat, hanya untuk musik",
     secs_5: "5 dtk",
     secs_10: "10 dtk",
     kw_gapless: "tanpa jeda hening album transisi gap silence album crossfade",

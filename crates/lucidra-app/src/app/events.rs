@@ -74,7 +74,12 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
     let free = status == event::Status::Ignored;
     match event {
         Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Held(m)),
-        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            physical_key,
+            ..
+        }) => match key.as_ref() {
             // the hardware media keys: whatever has the focus, whichever route is shown
             Key::Named(n) if os_media::media_key(n).is_some() => {
                 os_media::media_key(n).map(|ev| Message::OsMedia(os_media::Msg::Event(ev)))
@@ -125,14 +130,16 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
             Key::Named(Named::ArrowDown) if free && modifiers.is_empty() => {
                 Some(Message::SearchMove(1))
             }
-            Key::Character(c) if modifiers.command() && !modifiers.alt() => {
+            _ if modifiers.command() && !modifiers.alt() => {
+                let c = crate::keys::latin(&key, physical_key)?.to_string();
+                let c = c.as_str();
                 if let Some(step) = crate::zoom::keys::step_of(c, modifiers) {
                     return Some(Message::Zoom(crate::zoom::Msg::Key(step)));
                 }
                 if let Some(v) = lucidra_core::music_view::MusicView::of_key(c) {
                     return Some(Message::MusicView(v));
                 }
-                match c.to_lowercase().as_str() {
+                match c {
                     "b" => Some(Message::ToggleSidebar),
                     "," => Some(Message::OpenSettings),
                     "k" | "f" => Some(Message::FocusSearch),
@@ -153,22 +160,21 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                     _ => None,
                 }
             }
-            Key::Character("?") if free && !modifiers.command() => Some(Message::ToggleShortcuts),
-            Key::Character(c) if free && !modifiers.command() => {
-                let k = match (
-                    c.to_lowercase().as_str(),
-                    modifiers.alt(),
-                    modifiers.shift(),
-                ) {
-                    ("k", false, false) => PlayerKey::PlayPause,
-                    ("j", false, false) => PlayerKey::SeekBack,
-                    ("l", false, false) => PlayerKey::SeekForward,
-                    ("n", false, false) => PlayerKey::Next,
-                    ("n", false, true) => PlayerKey::Previous,
-                    ("m", false, false) => PlayerKey::Mute,
-                    ("q", false, false) => PlayerKey::FocusQueue,
-                    ("s", true, false) => PlayerKey::Shuffle,
-                    ("r", true, false) => PlayerKey::Repeat,
+            _ if free && !modifiers.command() => {
+                let c = crate::keys::latin(&key, physical_key)?;
+                if c == '?' {
+                    return Some(Message::ToggleShortcuts);
+                }
+                let k = match (c, modifiers.alt(), modifiers.shift()) {
+                    ('k', false, false) => PlayerKey::PlayPause,
+                    ('j', false, false) => PlayerKey::SeekBack,
+                    ('l', false, false) => PlayerKey::SeekForward,
+                    ('n', false, false) => PlayerKey::Next,
+                    ('n', false, true) => PlayerKey::Previous,
+                    ('m', false, false) => PlayerKey::Mute,
+                    ('q', false, false) => PlayerKey::FocusQueue,
+                    ('s', true, false) => PlayerKey::Shuffle,
+                    ('r', true, false) => PlayerKey::Repeat,
                     _ => return None,
                 };
                 Some(Message::PlayerKey(k))

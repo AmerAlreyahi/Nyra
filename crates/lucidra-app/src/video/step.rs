@@ -150,17 +150,18 @@ impl Video {
             Msg::AbLoop(action) => {
                 self.menu = None;
                 let playable = self.playable();
+                let now = self.position_now();
                 if let Some(from) = abloop::apply(
                     &mut self.abloop,
                     action,
-                    self.position,
+                    now,
                     self.duration,
                     playable,
                     self.ended,
                     self.engine.as_ref(),
                 ) {
                     self.ended = false;
-                    self.position = from;
+                    self.place(from);
                     if let Some(e) = &self.engine {
                         e.seek(from, true);
                         e.set_paused(false);
@@ -250,15 +251,7 @@ impl Video {
                 }
             }
             // (only once the card shows: before, the saved place must stay)
-            Msg::Resume if self.resume_shown() => {
-                if let Some(r) = self.resume.take()
-                    && let Some(e) = &self.engine
-                {
-                    self.position = r.at;
-                    e.seek(r.at, true);
-                    e.set_paused(false);
-                }
-            }
+            Msg::Resume if self.resume_shown() => self.resume_now(),
             Msg::StartOver if self.resume_shown() => {
                 if self.resume.take().is_some()
                     && let Some(e) = &self.engine
@@ -326,7 +319,7 @@ impl Video {
                         true => SEEK_FINE,
                         false => SEEK,
                     };
-                    self.seek_to(self.position + f64::from(notches) * step, true);
+                    self.seek_by(f64::from(notches) * step);
                 } else if notches != 0.0 {
                     // the wheel is the volume (AC-UXF-5): a notch is one volume step
                     let now = i32::from(settings.player.volume());

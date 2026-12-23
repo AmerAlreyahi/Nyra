@@ -207,7 +207,7 @@ pub static DE: Strings = Strings {
     default_volume: "Standardlautstärke",
     default_volume_d: "Nyra startet mit dieser Lautstärke; der Lautstärkeregler im Player ändert sie ebenfalls",
     skip_interval: "Sprungintervall",
-    skip_interval_d: "Pfeiltasten und Sprung-Schaltflächen",
+    skip_interval_d: "Pfeiltasten und Sprung-Schaltflächen, nur bei Musik",
     secs_5: "5 s",
     secs_10: "10 s",
     kw_gapless: "lückenlos unterbrechungsfrei stille album überblenden gap silence album crossfade",

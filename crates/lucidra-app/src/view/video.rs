@@ -236,7 +236,9 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             "Esc",
             Some(vm(Msg::Collapse)),
         )));
-        let end: Vec<Element<'a, Message>> = match cfg!(target_os = "macos") {
+        // (a dialog draws its own over its dim: one set, never two)
+        let none = cfg!(target_os = "macos") || super::dialog_captions(state);
+        let end: Vec<Element<'a, Message>> = match none {
             true => Vec::new(),
             false => vec![ft::captions(
                 [

@@ -10,7 +10,12 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
     use iced::keyboard::{self, Key as K, key::Named};
     let free = status == iced::event::Status::Ignored;
     match event {
-        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) if free => {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            physical_key,
+            ..
+        }) if free => {
             let plain = modifiers.is_empty();
             let shift = modifiers == keyboard::Modifiers::SHIFT;
             let k = match key.as_ref() {
@@ -29,25 +34,25 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     Key::Trash
                 }
                 K::Named(Named::F2) if plain => Key::Rename,
-                K::Character("z") if modifiers == keyboard::Modifiers::COMMAND => Key::Undo,
-                K::Character("d") if modifiers == keyboard::Modifiers::COMMAND => Key::Favourite,
-                K::Character(c) if !modifiers.command() && !modifiers.alt() => match (c, shift) {
-                    ("+" | "=", _) => Key::ZoomIn,
-                    ("-" | "_", _) => Key::ZoomOut,
-                    ("0", false) => Key::Fit,
-                    ("0" | ")", true) => Key::Fill,
-                    ("1", false) => Key::Actual,
-                    ("2", false) => Key::Double,
-                    ("r", false) => Key::RotateCw,
-                    ("R" | "r", true) => Key::RotateCcw,
-                    ("i", false) => Key::Info,
-                    ("z" | "h", false) => Key::Zen,
-                    ("f", false) => Key::Fullscreen,
-                    (",", false) => Key::PrevFrame,
-                    (".", false) => Key::NextFrame,
+                _ => match (crate::keys::latin(&key, physical_key)?, shift) {
+                    ('z', _) if modifiers == keyboard::Modifiers::COMMAND => Key::Undo,
+                    ('d', _) if modifiers == keyboard::Modifiers::COMMAND => Key::Favourite,
+                    _ if modifiers.command() || modifiers.alt() => return None,
+                    ('+' | '=', _) => Key::ZoomIn,
+                    ('-' | '_', _) => Key::ZoomOut,
+                    ('0', false) => Key::Fit,
+                    ('0' | ')', true) => Key::Fill,
+                    ('1', false) => Key::Actual,
+                    ('2', false) => Key::Double,
+                    ('r', false) => Key::RotateCw,
+                    ('r', true) => Key::RotateCcw,
+                    ('i', false) => Key::Info,
+                    ('z' | 'h', false) => Key::Zen,
+                    ('f', false) => Key::Fullscreen,
+                    (',', false) => Key::PrevFrame,
+                    ('.', false) => Key::NextFrame,
                     _ => return None,
                 },
-                _ => return None,
             };
             Some(Msg::Key(k))
         }

@@ -154,7 +154,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
         self
     }
     /// What the end of a seek gesture sends: the drag's release (the time under the pointer)
-    /// and each wheel notch (after its `on_seek`). The Player seeks to keyframes while a drag
+    /// and each wheel notch and arrow step (after its `on_seek`). The Player seeks to keyframes while a drag
     /// moves and exactly here (`scrubber.md` "Pressed / dragging").
     pub fn on_release(mut self, f: impl Fn(f32) -> M + 'a) -> Self {
         self.on_release = Some(Rc::new(f));
@@ -232,6 +232,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
     fn rail(self, look: Look) -> Element<'a, M> {
         let bubble = self.hover.as_ref().map(|h| bubble(h, self.duration));
         let seek = self.on_seek.clone();
+        let release = self.on_release.clone();
         let (position, duration) = (self.position, self.duration);
         let rail = Rail {
             s: self,
@@ -240,15 +241,19 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
         };
         let stop = super::focus::stop(rail, half(radius::CONTROL), None);
         match seek {
-            Some(seek) if duration > 0.0 => stop
-                .steps(move |step| {
+            // an arrow is a whole seek gesture: the seek, then its end, as a wheel notch
+            Some(seek) if duration > 0.0 => {
+                let to = move |step| {
                     let by = match step {
                         super::focus::Step::On => STEP,
                         super::focus::Step::Back => -STEP,
                     };
-                    Some(seek((position + by).clamp(0.0, duration)))
-                })
-                .into(),
+                    (position + by).clamp(0.0, duration)
+                };
+                stop.steps(move |step| Some(seek(to(step))))
+                    .after_steps(move |step| release.as_ref().map(|f| f(to(step))))
+                    .into()
+            }
             _ => stop.into(),
         }
     }

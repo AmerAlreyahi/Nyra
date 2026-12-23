@@ -207,7 +207,7 @@ pub static TR: Strings = Strings {
     default_volume: "Varsayılan ses düzeyi",
     default_volume_d: "Nyra bu ses düzeyiyle başlar; oynatıcının ses ayarı da bunu değiştirir",
     skip_interval: "Atlama aralığı",
-    skip_interval_d: "Ok tuşları ve atlama düğmeleri",
+    skip_interval_d: "Ok tuşları ve atlama düğmeleri, yalnızca müzikte",
     secs_5: "5 sn",
     secs_10: "10 sn",
     kw_gapless: "kesintisiz boşluksuz sessizlik albüm geçiş gap silence album crossfade",

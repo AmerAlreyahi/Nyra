@@ -2180,3 +2180,39 @@ fn ac_mk_8_media_keys_setting_off_ignores_the_keyboard_keys() {
     );
     // (accept was not consumed by the update above: the setting stopped it first)
 }
+
+/// Player review 2: the shell's letter shortcuts on an Arabic layout (Ctrl+K, Ctrl+A, Ctrl+Z,
+/// K for play); a text field keeps its own.
+#[test]
+fn review_the_shells_letters_work_on_an_arabic_layout() {
+    use iced::keyboard::Modifiers;
+    use iced::keyboard::key::Code;
+    let press = crate::keys::tests::press;
+    let send = |e, st| on_event(e, st, window::Id::unique());
+    let free = event::Status::Ignored;
+    let ctrl = Modifiers::COMMAND;
+    assert!(matches!(
+        send(press("ن", Code::KeyK, ctrl), free),
+        Some(Message::FocusSearch)
+    ));
+    assert!(matches!(
+        send(press("لا", Code::KeyB, ctrl), free),
+        Some(Message::ToggleSidebar)
+    ));
+    assert!(matches!(
+        send(press("ش", Code::KeyA, ctrl), free),
+        Some(Message::Select(crate::select::Msg::AllKey))
+    ));
+    assert!(matches!(
+        send(press("ئ", Code::KeyZ, ctrl), free),
+        Some(Message::Undo(crate::undo::Msg::Last))
+    ));
+    assert!(matches!(
+        send(press("ن", Code::KeyK, Modifiers::empty()), free),
+        Some(Message::PlayerKey(PlayerKey::PlayPause))
+    ));
+    // (a focused field took it: its Ctrl+A selects its text, its letter is typed)
+    let taken = event::Status::Captured;
+    assert!(send(press("ش", Code::KeyA, ctrl), taken).is_none());
+    assert!(send(press("ن", Code::KeyK, Modifiers::empty()), taken).is_none());
+}

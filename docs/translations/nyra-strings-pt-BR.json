@@ -202,7 +202,7 @@
   "default_volume": "Volume padrão",
   "default_volume_d": "O Nyra inicia neste volume; o controle do reprodutor também o altera",
   "skip_interval": "Intervalo de avanço",
-  "skip_interval_d": "Teclas de seta e botões de avanço/recuo",
+  "skip_interval_d": "Teclas de seta e botões de avanço/recuo, somente em músicas",
   "secs_5": "5 s",
   "secs_10": "10 s",
   "kw_gapless": "sem pausas silêncio álbum transição gap silence album crossfade",
