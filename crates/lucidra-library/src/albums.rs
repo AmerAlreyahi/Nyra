@@ -36,8 +36,10 @@ pub struct Artist {
     pub name: Box<str>,
     /// How many songs.
     pub songs: u32,
-    /// The albums it has songs on (indices into [`MusicIndex::albums`], in their order: the
-    /// first one's cover is the artist's picture).
+    /// Its first song on its first album (an index into `Catalog::songs`): the artist's picture is
+    /// this song's ([`MusicIndex::artist_cover`]).
+    pub song: u32,
+    /// The albums it has songs on (indices into [`MusicIndex::albums`], in their order).
     pub albums: Vec<u32>,
 }
 
@@ -119,6 +121,25 @@ impl MusicIndex {
         let song = *self.albums.get(a as usize)?.songs.first()?;
         cat.songs.get(song as usize).map(|s| s.item)
     }
+
+    /// The item whose picture is artist `a`'s: that of their first song ([`Self::song_cover`]).
+    /// Not simply their first album's: songs without an album tag make one album per folder, so
+    /// every artist of a folder got the picture of the folder's first song (owner's library,
+    /// 2026-12-23).
+    pub fn artist_cover(&self, cat: &Catalog, a: u32) -> Option<u32> {
+        let ar = self.artists.get(a as usize)?;
+        self.song_cover(cat, *ar.albums.first()?, ar.song)
+    }
+
+    /// The item whose picture is `song`'s in a list, on album `a`: the album's cover, or the
+    /// song's own when it has no album tag (its "album" is only its folder).
+    pub fn song_cover(&self, cat: &Catalog, a: u32, song: u32) -> Option<u32> {
+        let s = cat.songs.get(song as usize)?;
+        match s.album.as_deref().unwrap_or("").is_empty() {
+            true => Some(s.item),
+            false => self.cover(cat, a),
+        }
+    }
 }
 
 /// The albums (by name) and each song's album.
@@ -187,12 +208,16 @@ fn artists(cat: &Catalog, album_of: &[u32]) -> Vec<Artist> {
             out.push(Artist {
                 name: name.into(),
                 songs: 0,
+                song: i as u32,
                 albums: Vec::new(),
             });
             out.len() - 1
         });
         out[k].songs += 1;
         let a = album_of[i];
+        if a < album_of[out[k].song as usize] {
+            out[k].song = i as u32;
+        }
         if !out[k].albums.contains(&a) {
             out[k].albums.push(a);
         }

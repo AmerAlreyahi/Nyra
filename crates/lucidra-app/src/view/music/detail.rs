@@ -14,7 +14,7 @@ use super::rows;
 use crate::app::{Message, State};
 use crate::covers::Cover;
 use crate::i18n::Strings;
-use crate::library::music_layout::{ARTIST, CAPTION, GAP, Geo, HEAD};
+use crate::library::music_layout::{ARTIST, CAPTION, GAP, Geo, HEAD, songs_top};
 use crate::library::{self, Detail, Music, songs};
 use crate::view::library::{PAD_X, duration};
 
@@ -64,15 +64,6 @@ fn back<'a>(s: &'static Strings) -> Element<'a, Message> {
 /// `e` in the tiles' inset: the song rows' own 12 px padding sits inside the scroll area's.
 fn inset<'a>(e: Element<'a, Message>) -> Element<'a, Message> {
     container(e).padding([0.0, 12.0]).into()
-}
-
-/// Where the song rows start in the scroll content: the album's tile row, or the artist's
-/// heading and album rows, then the songs' heading.
-fn songs_top(d: Detail, geo: Geo, albums: usize) -> f32 {
-    match d {
-        Detail::Album(_) => ALBUM_TILE + CAPTION + GAP,
-        Detail::Artist(_) => HEAD + geo.rows(albums) as f32 * geo.pitch(),
-    }
 }
 
 fn body<'a>(state: &'a State, s: &'static Strings, d: Detail, size: Size) -> Element<'a, Message> {
@@ -130,7 +121,7 @@ fn body<'a>(state: &'a State, s: &'static Strings, d: Detail, size: Size) -> Ele
             continue;
         };
         let cover = m
-            .cover(cat, al)
+            .song_cover(cat, al, list[k].1)
             .and_then(|i| cat.items.get(i as usize))
             .map_or(
                 Cover {

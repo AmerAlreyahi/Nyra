@@ -86,6 +86,15 @@ impl Plan {
     }
 }
 
+/// Where the song rows start in the scroll content: the album's tile row, or the artist's
+/// heading and album rows, then the songs' heading.
+pub fn songs_top(d: super::Detail, geo: Geo, albums: usize) -> f32 {
+    match d {
+        super::Detail::Album(_) => super::music_page::DETAIL_TILE + CAPTION + GAP,
+        super::Detail::Artist(_) => HEAD + geo.rows(albums) as f32 * geo.pitch(),
+    }
+}
+
 #[cfg(test)]
 #[path = "music_layout_tests.rs"]
 mod tests;
