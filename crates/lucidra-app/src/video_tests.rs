@@ -1277,29 +1277,21 @@ fn ac_video_5_volume_keys_show_the_indicator() {
     }
 }
 
-/// Owner 2026-12-23: hidden by a click the controls stay away while the mouse moves over the film;
-/// the mouse at the bar's place, a click or H brings them back. (The Viewer: the same rule,
-/// `crate::hide`.)
+/// Owner 2026-12-23 (as VLC): a click or H hides the controls and the pointer at once; the mouse
+/// moved, a click or H brings them back. (The Viewer: the same rule, `crate::hide`.)
 #[test]
-fn owner_2026_12_23_hidden_by_hand_they_come_back_at_the_bar() {
+fn owner_2026_12_23_a_click_hides_and_a_move_shows() {
     let mut s = Settings::default();
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
-    v.viewport = Size::new(1280.0, 720.0);
     for hide in [Msg::StagePress, Msg::Key(Key::Hide), Msg::Hide] {
+        send(&mut v, Msg::Moved(Point::new(600.0, 300.0)), &mut s);
         v.last_press = None;
         send(&mut v, hide.clone(), &mut s);
-        assert!(!v.chrome && v.pointer_hidden(), "{hide:?}: all of it");
-        send(&mut v, Msg::Moved(Point::new(600.0, 300.0)), &mut s);
-        send(&mut v, Msg::Moved(Point::new(700.0, 400.0)), &mut s);
-        assert!(!v.chrome, "{hide:?}: a move over the film leaves them away");
-        assert!(
-            !v.pointer_hidden() && v.needs_beat(),
-            "but shows the pointer"
-        );
-        send(&mut v, Msg::Beat(Instant::now() + IDLE * 2), &mut s);
-        assert!(v.pointer_hidden() && !v.needs_beat(), "until it is still");
-        send(&mut v, Msg::Moved(Point::new(640.0, 700.0)), &mut s);
-        assert!(v.chrome && !v.away, "{hide:?}: the bar's place");
+        assert!(!v.chrome && !v.needs_beat(), "{hide:?}: away, no clock");
+        send(&mut v, Msg::Moved(Point::new(610.0, 306.0)), &mut s);
+        assert!(!v.chrome, "{hide:?}: a shaking hand is no move");
+        send(&mut v, Msg::Moved(Point::new(660.0, 330.0)), &mut s);
+        assert!(v.chrome && !v.away, "{hide:?}: a move shows them");
     }
     // a click while hidden, and H, bring them back
     for back in [Msg::StagePress, Msg::Key(Key::Hide)] {

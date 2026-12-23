@@ -108,7 +108,6 @@ impl State {
         if self.viewer.shown && !self.video.covers() {
             subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
             if self.viewer.may_hide(self.viewer_held())
-                || self.viewer.pointer_waits()
                 || self.viewer.note.is_some()
                 || self.viewer.edits.waiting()
             {

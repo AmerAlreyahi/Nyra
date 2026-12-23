@@ -837,8 +837,9 @@ fn ac_view_7_zen_and_the_order_of_esc() {
     let mut s = settings::Viewer::default();
     let _ = v.update(Msg::Key(Key::Zen), &mut s, false);
     assert!(v.zen && !v.chrome);
-    // a move to where they are ends zen (over the photo it shows the pointer alone: `crate::hide`)
-    let _ = v.update(Msg::Moved(Point::new(600.0, 5.0)), &mut s, false);
+    // a real move ends zen (`crate::hide`)
+    let _ = v.update(Msg::Moved(Point::new(600.0, 300.0)), &mut s, false);
+    let _ = v.update(Msg::Moved(Point::new(660.0, 300.0)), &mut s, false);
     assert!(!v.zen && v.chrome);
     v.zen = true;
     v.chrome = false;
@@ -1669,14 +1670,10 @@ fn ac_uxf_1_pointer_activity_shows_the_pointer_and_the_controls_and_idle_hides_t
             }
         }
         assert!(v.pointer_hidden(), "{how}: hidden with the controls");
-        v.viewport = Size::new(1280.0, 800.0);
+        // (from where the mouse was: the click's own shake does not count, a real move does)
         let _ = v.update(Msg::Moved(Point::new(300.0, 200.0)), &mut s, false);
+        let _ = v.update(Msg::Moved(Point::new(360.0, 200.0)), &mut s, false);
         assert!(!v.pointer_hidden(), "{how}: a move shows the pointer");
-        if v.zen {
-            // hidden on purpose (owner 2026-12-23): they come back where they are, at the edges
-            assert!(!v.chrome && v.pointer_waits(), "{how}: they stay away");
-            let _ = v.update(Msg::Moved(Point::new(640.0, 780.0)), &mut s, false);
-        }
         if v.slideshow.active {
             assert!(v.slideshow.controls, "{how}: and the controls");
         } else {

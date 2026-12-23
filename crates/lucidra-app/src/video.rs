@@ -329,7 +329,7 @@ pub struct Video {
     pub viewport: Size,
     window: Option<window::Id>,
     last_press: Option<Instant>,
-    /// The controls are hidden on purpose (a click, H), and the pointer meanwhile: `crate::hide`.
+    /// The controls are hidden on purpose (a click, H), and where: `crate::hide`.
     pub away: bool,
     by_hand: crate::hide::ByHand,
     /// `(away, chrome)` as the first click of a possible double click found them.

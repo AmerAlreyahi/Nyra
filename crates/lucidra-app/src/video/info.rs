@@ -125,12 +125,6 @@ impl Video {
         self.chapters.get(n.checked_sub(1)?)?.1.as_deref()
     }
 
-    /// The pointer is hidden over the film: with the controls, unless they are hidden on purpose
-    /// and the mouse has just moved.
-    pub fn pointer_hidden(&self) -> bool {
-        !self.chrome && !(self.away && self.by_hand.pointer())
-    }
-
     /// The resume card is on screen (it shows once the film loaded: the engine is there);
     /// before that, Enter and Esc do not act on it (the saved place must not be lost).
     pub fn resume_shown(&self) -> bool {
@@ -149,7 +143,6 @@ impl Video {
     /// A beat is needed: the chrome may hide, or the resume card or the Up next card counts down.
     pub fn needs_beat(&self) -> bool {
         self.may_hide()
-            || (self.covers() && self.away && self.by_hand.pointer())
             || self.wait().is_some()
             || self.next_card.is_some()
             || (self.covers() && self.volume_note.is_some())

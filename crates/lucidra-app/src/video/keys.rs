@@ -165,8 +165,8 @@ impl Video {
         if !lucidra_kit::motion::woke(&mut self.last_at, at) {
             return;
         }
-        // (hidden on purpose: only the mouse near the controls brings them back)
-        match self.away && !self.by_hand.moved(at, self.viewport) {
+        // (hidden on purpose: the click's own shake does not bring them back, a real move does)
+        match self.away && !self.by_hand.moved(at) {
             true => self.last_move = Instant::now(),
             false => self.show_chrome(),
         }
@@ -180,7 +180,7 @@ impl Video {
                 self.chrome = false;
                 self.hover = None;
                 self.menu = None;
-                self.by_hand.hid();
+                self.by_hand.hid(self.last_at);
                 // (they go from under the pointer: no `on_exit` comes)
                 self.over.clear();
             }
@@ -216,7 +216,6 @@ impl Video {
             self.volume_note = None;
             self.said = None;
         }
-        self.by_hand.beat(now, self.last_move);
         if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {
             self.chrome = false;
             self.hover = None;

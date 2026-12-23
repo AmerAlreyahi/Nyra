@@ -160,15 +160,9 @@ impl Viewer {
     pub fn pointer_hidden(&self) -> bool {
         let shown = match self.slideshow.active {
             true => self.slideshow.controls,
-            false if self.zen => self.by_hand.pointer(),
-            false => self.chrome,
+            false => self.chrome && !self.zen,
         };
         !shown && !self.over.any()
-    }
-
-    /// The pointer shows over a photo whose controls are hidden on purpose: a beat hides it again.
-    pub fn pointer_waits(&self) -> bool {
-        self.shown && self.zen && !self.slideshow.active && self.by_hand.pointer()
     }
 
     /// Something held the chrome and let go (a menu, a panel, a dialog closed): its idle clock

@@ -167,7 +167,7 @@ impl Viewer {
                 let hide = self.chrome && !self.zen;
                 self.zen = hide;
                 self.chrome = !hide;
-                self.by_hand.hid();
+                self.by_hand.hid(self.last_at);
                 self.menu = false;
                 self.over.clear();
             }
@@ -260,7 +260,7 @@ impl Viewer {
             Msg::Zen => {
                 self.zen = !self.zen;
                 self.chrome = !self.zen;
-                self.by_hand.hid();
+                self.by_hand.hid(self.last_at);
                 self.over.clear();
                 self.menu = false;
                 self.last_move = Instant::now();
@@ -283,7 +283,6 @@ impl Viewer {
             Msg::Files(act) => return self.files_step(act, settings, fx),
             Msg::Beat(now) => {
                 self.edits.tick(now);
-                self.by_hand.beat(now, self.last_move);
                 if self
                     .note
                     .is_some_and(|(at, _)| now.saturating_duration_since(at) >= NOTE_FOR)
@@ -348,9 +347,8 @@ impl Viewer {
             return;
         }
         self.last_move = self.now();
-        // hidden on purpose: only the mouse near them brings the controls back; the pointer shows
-        // on any move (one nothing wakes looks frozen)
-        if self.zen && !self.slideshow.active && !self.by_hand.moved(at, self.viewport) {
+        // (hidden on purpose: the click's own shake does not bring them back, a real move does)
+        if self.zen && !self.slideshow.active && !self.by_hand.moved(at) {
             return;
         }
         self.zen = false;
