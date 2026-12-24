@@ -297,6 +297,15 @@ jobs:
           # Homebrew's Python on the macOS runner refuses pip installs without this (PEP 668)
           PIP_BREAK_SYSTEM_PACKAGES=1 "$py" -m pip install --quiet --disable-pip-version-check pillow==12.1.1
           "$py" scripts/test-image.py photo.jpg
+      # (Windows: the C runtime goes into the programs; a PC without Microsoft's redistributable has no
+      # VCRUNTIME140.dll and could not start them. The stub stands in for a missing vulkan-1.dll.)
+      - name: The C runtime built in (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: Build the Vulkan stub (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -p lucidra-vulkan-stub
       - name: Build nyra (release)
         run: cargo build --release --locked -p lucidra-app --bin nyra
       # the tagging helper is its own executable, beside nyra in every package (ADR 0022)
@@ -335,6 +344,9 @@ jobs:
           if [ "${{ runner.os }}" = Windows ]; then
             # libmpv beside nyra.exe (zip, Setup.exe and MSIX all take it from here)
             cp "$MPV_DLL" "$d/"
+            mkdir -p "$d/compat"
+            cp target/release/lucidra_vulkan_stub.dll "$d/compat/vulkan-1.dll"
+            python packaging/windows/check-dlls.py "$d"
             build="libmpv-2.dll: shinchiro/mpv-winbuild-cmake release $MPV_WIN_TAG, asset $MPV_ASSET (sha256 $MPV_WIN_SHA256)"
             sed "s|@BUILD@|$build|" packaging/NOTICE-libmpv.txt | sed 's/$/\r/' > "$d/NOTICE-libmpv.txt"
           fi
@@ -424,6 +436,7 @@ jobs:
           $p = Start-Process $setup -ArgumentList $args1 -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
           if (-not (Test-Path "$dir\nyra-tag.exe")) { throw 'Setup did not install nyra-tag.exe' }
+          if (-not (Test-Path "$dir\compat\vulkan-1.dll")) { throw 'Setup did not install compat\vulkan-1.dll' }
           # the upgrade: no /DIR, as the updater runs it
           $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "upgrade failed ($($p.ExitCode))" }
@@ -475,6 +488,7 @@ jobs:
           Copy-Item dist\nyra-windows-x64\nyra.exe, dist\nyra-windows-x64\nyra-tag.exe, dist\nyra-windows-x64\LICENSE.txt $layout
           Copy-Item dist\nyra-windows-x64\libmpv-2.dll, dist\nyra-windows-x64\NOTICE-libmpv.txt $layout
           Copy-Item dist\nyra-windows-x64\LICENSES\* "$layout\LICENSES"
+          Copy-Item dist\nyra-windows-x64\compat $layout -Recurse
           Copy-Item -Recurse packaging\msix\Assets $layout
           # how Nyra was installed: the updater hands a new MSIX to Windows (ADR 0026)
           Set-Content -Path "$layout\channel" -Value 'msix' -Encoding ascii
@@ -505,6 +519,7 @@ jobs:
           $p | Select-Object Name, Version, Publisher, InstallLocation | Format-List
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra.exe'))) { throw 'no nyra.exe' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra-tag.exe'))) { throw 'no nyra-tag.exe in the MSIX' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'compat\vulkan-1.dll'))) { throw 'no compat\vulkan-1.dll in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
           Remove-AppxPackage $p.PackageFullName
       - name: Windows portable zip

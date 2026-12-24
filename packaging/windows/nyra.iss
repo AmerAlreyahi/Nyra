@@ -72,6 +72,8 @@ Source: "{#Source}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion 
 ; libmpv for audio and video (ADR 0010), next to nyra.exe, and its notice
 Source: "{#Source}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
+; for the PCs whose graphics driver brings no Vulkan: libmpv does not load without one
+Source: "{#Source}\compat\vulkan-1.dll"; DestDir: "{app}\compat"; Flags: ignoreversion
 
 [Registry]
 ; "Open with" Nyra for the image types the Viewer opens (AC-VIEW-1) and the video types the

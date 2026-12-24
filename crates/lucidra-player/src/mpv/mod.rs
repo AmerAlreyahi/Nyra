@@ -10,6 +10,8 @@
 mod ffi;
 pub mod grab;
 pub mod video;
+#[cfg(windows)]
+mod vulkan;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -63,6 +65,8 @@ pub fn library() -> Result<&'static ffi::Lib, Error> {
                 ffi::candidates(exe.as_deref().and_then(Path::parent))
             }
         };
+        #[cfg(windows)]
+        vulkan::stand_in();
         let lib = ffi::load(&candidates).map_err(|tried| match tried.is_empty() {
             true => Error::Missing(format!("{}: not found", candidates[0].display())),
             false => Error::Missing(tried),

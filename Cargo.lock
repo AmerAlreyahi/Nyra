@@ -2829,6 +2829,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lucidra-vulkan-stub"
+version = "0.1.0"
+
+[[package]]
 name = "lyon"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

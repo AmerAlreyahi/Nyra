@@ -25,6 +25,8 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("lucidra-kit", &[][..]),
         ("lucidra-core", &[][..]),
         ("lucidra-build-id", &[][..]),
+        // Windows: `compat\\vulkan-1.dll` in the package, for the PCs without one. Nothing links it.
+        ("lucidra-vulkan-stub", &[][..]),
         ("lucidra-media", &["lucidra-core", "lucidra-build-id"][..]),
         ("lucidra-player", &["lucidra-core", "lucidra-build-id"][..]),
         (
