@@ -76,6 +76,25 @@ pub struct Page {
     pub next: Option<u32>,
 }
 
+/// What a photo's own data says of it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Facts {
+    pub width: u32,
+    pub height: u32,
+    pub size: u64,
+    /// By the clock on the wall there: `YYYY-MM-DD HH:MM`.
+    pub taken: Option<String>,
+    pub camera: Option<String>,
+    pub lens: Option<String>,
+    pub f_number: Option<f64>,
+    /// Seconds.
+    pub exposure: Option<f64>,
+    pub iso: Option<u32>,
+    pub focal_mm: Option<f64>,
+    /// Latitude, longitude.
+    pub gps: Option<(f64, f64)>,
+}
+
 /// How big a picture is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Size {
@@ -225,6 +244,12 @@ impl Immich {
         Ok(ids.id.iter().filter_map(|i| remote::unhex(i)).collect())
     }
 
+    /// The facts of one photo (the info panel's, and its true size).
+    pub fn facts(&self, item: &ItemId) -> Result<Facts, Fault> {
+        let one: raw::One = self.get(&format!("/assets/{}", uuid(item)))?;
+        Ok(one.facts())
+    }
+
     /// Marks items as favourites, or not.
     pub fn favorite(&self, items: &[ItemId], on: bool) -> Result<(), Fault> {
         let ids: Vec<String> = items.iter().map(uuid).collect();
@@ -260,7 +285,7 @@ impl Immich {
         let words = |e: io::Error| Fault::Unreachable(e.to_string());
         let part = to.with_extension(format!("part{:?}", std::thread::current().id()));
         let done = (|| {
-            let mut file = std::fs::File::create(&part)?;
+            let mut file = own_file(&part)?;
             let (mut chunk, mut got) = (vec![0; 128 << 10], 0);
             loop {
                 if stop() {
@@ -339,6 +364,15 @@ impl Immich {
             n => Err(Fault::Refused(n)),
         }
     }
+}
+
+/// A new file only this user can read.
+fn own_file(at: &Path) -> io::Result<std::fs::File> {
+    let mut how = std::fs::OpenOptions::new();
+    how.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut how, 0o600);
+    how.open(at)
 }
 
 fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result<T, Fault> {
@@ -488,6 +522,50 @@ mod raw {
         exif_image_height: Option<f64>,
         file_size_in_byte: Option<u64>,
         orientation: Option<String>,
+        f_number: Option<f64>,
+        focal_length: Option<f64>,
+        iso: Option<f64>,
+        exposure_time: Option<String>,
+        latitude: Option<f64>,
+        longitude: Option<f64>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct One(Item);
+
+    impl One {
+        pub fn facts(self) -> Facts {
+            let taken = self
+                .0
+                .local_date_time
+                .get(..16)
+                .map(|t| t.replace('T', " "));
+            let e = self.0.exif_info.as_ref();
+            let real = |v: Option<f64>| v.filter(|v| v.is_finite() && *v > 0.0);
+            let mut f = Facts {
+                taken: taken.filter(|t| t.is_ascii()),
+                f_number: e.and_then(|e| real(e.f_number)),
+                focal_mm: e.and_then(|e| real(e.focal_length)),
+                iso: e.and_then(|e| real(e.iso)).map(|n| n as u32),
+                exposure: e.and_then(|e| e.exposure_time.as_deref()).and_then(seconds),
+                gps: e.and_then(|e| e.latitude.zip(e.longitude)),
+                ..Facts::default()
+            };
+            if let Some(a) = self.0.read() {
+                (f.width, f.height, f.size) = (a.width, a.height, a.size);
+                (f.camera, f.lens) = (a.camera, a.lens);
+            }
+            f
+        }
+    }
+
+    /// "1/250" or "0.5".
+    fn seconds(text: &str) -> Option<f64> {
+        let v = match text.split_once('/') {
+            Some((a, b)) => a.trim().parse::<f64>().ok()? / b.trim().parse::<f64>().ok()?,
+            None => text.trim().parse().ok()?,
+        };
+        (v.is_finite() && v > 0.0).then_some(v)
     }
 
     impl Length {

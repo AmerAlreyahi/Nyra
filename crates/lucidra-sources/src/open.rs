@@ -89,7 +89,12 @@ pub fn local<'a>(path: &'a Path, size: Size, stop: &dyn Fn() -> bool) -> io::Res
     let at = remote::parse(path).ok_or(io::ErrorKind::NotFound)?;
     let to = kept(&at, size, path).ok_or(io::ErrorKind::NotFound)?;
     if !to.is_file() {
-        std::fs::create_dir_all(to.parent().ok_or(io::ErrorKind::NotFound)?)?;
+        let mut dirs = std::fs::DirBuilder::new();
+        dirs.recursive(true);
+        // (somebody's photos: nobody else's on this computer)
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
+        dirs.create(to.parent().ok_or(io::ErrorKind::NotFound)?)?;
         fetch(&at, size, &to, stop).map_err(error)?;
     }
     Ok(Cow::Owned(to))
@@ -136,10 +141,14 @@ pub fn stale(at: &Remote) {
     }
 }
 
-/// Drops every copy of a server's items.
-pub fn clear(source: &Source) {
-    if let Some(cache) = CACHE.get() {
-        let _ = std::fs::remove_dir_all(cache.join(remote::hex(source)));
+/// Drops every copy of a server's items; an error: some are still there.
+pub fn clear(source: &Source) -> io::Result<()> {
+    let Some(cache) = CACHE.get() else {
+        return Ok(());
+    };
+    match std::fs::remove_dir_all(cache.join(remote::hex(source))) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -197,7 +206,7 @@ mod tests {
         });
         let n = || calls.load(std::sync::atomic::Ordering::Relaxed);
         connect(at.source, Arc::new(Immich::new(&base, "k")));
-        clear(&at.source);
+        clear(&at.source).unwrap();
         assert_eq!(
             local(&path, Size::Preview, &go).unwrap_err().kind(),
             io::ErrorKind::NotConnected

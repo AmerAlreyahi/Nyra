@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -140,8 +139,22 @@ impl Lib {
     }
 
     fn sync(&self, server: &Fake) -> Result<Synced, Stopped> {
-        let server = Immich::new(&server.base, "k");
-        sync(&server, &S, &self.dir, &self.lib.shelf(), &mut |_| true)
+        self.sync_while(server, &mut |_| true)
+    }
+
+    fn sync_while(
+        &self,
+        server: &Fake,
+        step: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<Synced, Stopped> {
+        Sync {
+            server: &Immich::new(&server.base, "k"),
+            source: S,
+            data: &self.dir,
+            cache: &self.dir.join("cache"),
+            shelf: &self.lib.shelf(),
+        }
+        .run(step)
     }
 
     /// The catalog once `want` holds.
@@ -242,8 +255,20 @@ fn ac_imm_6_a_later_sync_asks_for_changes_alone_and_sees_what_is_gone() {
             ..there(6, "2023-06-01")
         });
     }
+    let thumb = thumbs::file_at(
+        &lib.dir.join("cache"),
+        &Remote {
+            source: S,
+            item: id(4),
+        }
+        .id(),
+        320,
+    );
+    std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+    std::fs::write(&thumb, "x").unwrap();
     let before = server.count();
     assert_eq!(lib.sync(&server), Ok(Synced { put: 2, gone: 1 }));
+    assert!(!thumb.exists());
     // (one page, the months; the month of the deleted one is empty there: not asked for)
     assert_eq!(server.count() - before, 2);
     let cat =
@@ -304,9 +329,17 @@ fn ac_imm_6_another_day_or_name_moves_the_item_and_a_new_picture_is_told() {
         lens: None,
         checksum: sum.into(),
     };
-    assert_eq!(shelf.ask(Write::Put(S, vec![same("a")])), Some(vec![]));
-    assert_eq!(shelf.ask(Write::Put(S, vec![same("a")])), Some(vec![]));
-    assert_eq!(shelf.ask(Write::Put(S, vec![same("b")])), Some(vec![id(9)]));
+    let root = shelf.ask(Write::Open(S)).unwrap().root;
+    let put = |sum: &str| {
+        shelf
+            .ask(Write::Put(root, S, vec![same(sum)]))
+            .unwrap()
+            .changed
+    };
+    assert_eq!(
+        (put("a"), put("a"), put("b")),
+        (vec![], vec![], vec![id(9)])
+    );
 }
 
 #[test]
@@ -315,10 +348,27 @@ fn ac_imm_3_disconnecting_leaves_nothing_behind() {
     let server = immich(&items);
     let lib = Lib::new("closed");
     lib.sync(&server).unwrap();
-    lib.catalog(|c| c.items.len() == 5);
-    assert!(lib.lib.shelf().close(S));
-    let cat = lib.catalog(|c| c.items.is_empty());
-    assert!(cat.roots.is_empty());
+    let cat = lib.catalog(|c| c.items.len() == 5);
+    let cache = lib.dir.join("cache");
+    let here = |i: usize, side| thumbs::file_at(&cache, &cat.items[i].id, side);
+    let other = thumbs::file_at(&cache, &[0x5e; 32].map(|b: u8| b ^ 1), 320);
+    for f in [here(0, 320), here(1, 640), here(2, 1280), other.clone()] {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "x").unwrap();
+    }
+    let shelf = lib.lib.shelf();
+    let root = shelf.ask(Write::Open(S)).unwrap().root;
+    assert!(shelf.close(S, &cache));
+    assert!(!here(0, 320).exists() && !here(1, 640).exists() && !here(2, 1280).exists());
+    assert!(other.exists(), "another's thumbnail went too");
+    // what a sync still brings does not bring the server back, nor after it was connected anew
+    assert_eq!(shelf.ask(Write::Put(root, S, vec![])), None);
+    assert_eq!(shelf.ask(Write::Synced(root, S, 5)), None);
+    let anew = shelf.ask(Write::Open(S)).unwrap().root;
+    assert_ne!(anew, root);
+    assert_eq!(shelf.ask(Write::Put(root, S, vec![])), None);
+    assert!(shelf.close(S, &cache));
+    lib.catalog(|c| c.items.is_empty() && c.roots.is_empty());
     let conn = db::open_reader(&lib.dir).unwrap();
     for table in ["roots", "assets", "asset_paths", "search_fts", "gone_paths"] {
         let n: i64 = conn
@@ -334,12 +384,7 @@ fn ac_imm_5_a_sync_can_be_stopped_and_a_broken_one_is_not_taken_for_whole() {
     let items = five();
     let server = immich(&items);
     let lib = Lib::new("stopped");
-    let client = Immich::new(&server.base, "k");
-    let stop = AtomicBool::new(false);
-    let r = sync(&client, &S, &lib.dir, &lib.lib.shelf(), &mut |n| {
-        stop.store(n >= 2, Ordering::Relaxed);
-        !stop.load(Ordering::Relaxed)
-    });
+    let r = lib.sync_while(&server, &mut |n| n < 2);
     assert_eq!(r, Err(Stopped::Asked));
     lib.catalog(|c| c.items.len() == 2);
     let gone = Fake::new(|_| (500, vec![]));
@@ -357,7 +402,7 @@ fn ac_imm_5_a_sync_can_be_stopped_and_a_broken_one_is_not_taken_for_whole() {
 fn ac_imm_12_a_hundred_thousand_server_items() {
     let lib = Lib::new("many");
     let shelf = lib.lib.shelf();
-    assert!(shelf.open(S));
+    let root = shelf.ask(Write::Open(S)).unwrap().root;
     let t = Instant::now();
     for page in 0..100u32 {
         let of = |i: u32| {
@@ -381,7 +426,7 @@ fn ac_imm_12_a_hundred_thousand_server_items() {
             }
         };
         shelf
-            .ask(Write::Put(S, (0..1000).map(of).collect()))
+            .ask(Write::Put(root, S, (0..1000).map(of).collect()))
             .unwrap();
     }
     eprintln!("written in {} ms", t.elapsed().as_millis());

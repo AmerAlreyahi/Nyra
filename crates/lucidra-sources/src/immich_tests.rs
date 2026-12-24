@@ -215,3 +215,27 @@ fn dates_go_both_ways() {
         assert_eq!(instant(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn ac_imm_8_a_photos_facts_are_read_for_the_info_panel() {
+    let one = format!(
+        r#"{{"id":"{ITEM}","type":"IMAGE","originalFileName":"a.jpg","localDateTime":"2026-12-05T04:48:30.000Z",
+        "updatedAt":"2026-12-24T20:29:20.090Z","width":6000,"height":4000,"exifInfo":{{"make":"Canon","model":"R6",
+        "fNumber":2.8,"focalLength":35,"iso":400,"exposureTime":"1/250","latitude":-33.9,"longitude":18.4,
+        "fileSizeInByte":9000000}}}}"#
+    );
+    let s = Fake::new(move |_| ok(one.clone()));
+    let f = Immich::new(&s.base, "k")
+        .facts(&remote::unhex(ITEM).unwrap())
+        .unwrap();
+    assert_eq!((f.width, f.height, f.size), (6000, 4000, 9_000_000));
+    assert_eq!(
+        (f.f_number, f.focal_mm, f.iso, f.exposure),
+        (Some(2.8), Some(35.0), Some(400), Some(0.004))
+    );
+    assert_eq!(
+        (f.taken.as_deref(), f.gps),
+        (Some("2026-12-05 04:48"), Some((-33.9, 18.4)))
+    );
+    assert_eq!(s.asked.lock().unwrap()[0].at, format!("/api/assets/{ITEM}"));
+}

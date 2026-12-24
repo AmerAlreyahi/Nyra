@@ -230,6 +230,42 @@ pub fn load_or_make_at(
     }
 }
 
+/// Drops the thumbnails of these items, every size.
+pub fn forget(cache: &Path, ids: &[Id]) {
+    for id in ids {
+        for side in thumb::TIERS {
+            let _ = fs::remove_file(file_at(cache, id, side));
+        }
+    }
+}
+
+/// Drops every thumbnail of a server's items (their ids begin with its number); an error: some are left.
+pub fn forget_server(cache: &Path, source: &lucidra_core::remote::Source) -> std::io::Result<()> {
+    let starts = lucidra_core::remote::hex(source);
+    let mut left = Ok(());
+    for side in thumb::TIERS {
+        // (they share one folder, named by an id's beginning)
+        let mut id = [0; 32];
+        id[..16].copy_from_slice(source);
+        let at = file_at(cache, &id, side);
+        for f in at
+            .parent()
+            .and_then(|d| fs::read_dir(d).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if f.file_name().to_string_lossy().starts_with(&starts)
+                && let Err(e) = fs::remove_file(f.path())
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                left = Err(e);
+            }
+        }
+    }
+    left
+}
+
 /// A server item's thumbnail, from the server's own picture of it (a film's too): asked for once, then kept
 /// as any other (AC-IMM-7).
 fn from_server(

@@ -11,24 +11,34 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{self, Writer};
 use crate::kind::Kind;
-use crate::{ident, pathbytes, search};
+use crate::{ident, pathbytes, search, thumbs};
 
 /// What the writer is asked, each answered once it is in the catalog.
 #[derive(Debug)]
 pub(crate) enum Write {
-    /// The server's items are welcome (its root is made).
+    /// The server's items are welcome: its root is made, and its number answered (as `Answer::root`). The
+    /// writes below name that number: a root's is never given again, so what a sync still brings after the
+    /// server was disconnected (or connected anew) finds no root and is refused.
     Open(Source),
-    Put(Source, Vec<Asset>),
+    Put(i64, Source, Vec<Asset>),
     /// Items the server does not have (any more).
-    Gone(Source, Vec<ItemId>),
+    Gone(i64, Source, Vec<ItemId>),
     /// A whole sync ended; the newest change it saw (ms).
-    Synced(Source, i64),
+    Synced(i64, Source, i64),
     /// Everything of the server leaves the catalog.
     Close(Source),
 }
 
-/// The items whose picture is another one now (after a `Put`); `None`: the write failed.
-pub(crate) type Answer = Option<Vec<ItemId>>;
+/// What a write answers.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Done {
+    root: i64,
+    /// The items whose picture is another one now.
+    changed: Vec<ItemId>,
+}
+
+/// `None`: it was not written.
+pub(crate) type Answer = Option<Done>;
 
 /// Where a sync writes: the library's one writer thread. Each call waits for its answer.
 #[derive(Clone)]
@@ -41,27 +51,38 @@ impl Shelf {
         answer.recv().ok()?
     }
 
-    pub fn open(&self, source: Source) -> bool {
-        self.ask(Write::Open(source)).is_some()
-    }
-
-    pub fn close(&self, source: Source) -> bool {
+    /// Removes the server from the catalog, and its thumbnails and copies from `cache`; `false`: not all of
+    /// it went.
+    pub fn close(&self, source: Source, cache: &Path) -> bool {
         self.ask(Write::Close(source)).is_some()
+            && thumbs::forget_server(cache, &source).is_ok()
+            && lucidra_sources::open::clear(&source).is_ok()
     }
 }
 
 /// Runs `w` on the writer; whether the views have something new to load.
 pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> rusqlite::Result<()> {
+    let nothing = |()| Done::default();
     let done = match w {
-        Write::Open(s) => writer.open_server(&s).map(|_| Vec::new()),
-        Write::Put(s, items) => writer.put_items(&s, &items),
-        Write::Gone(s, items) => writer.drop_items(&s, &items).map(|()| Vec::new()),
-        Write::Synced(s, at) => writer.synced(&s, at).map(|()| Vec::new()),
-        Write::Close(s) => writer.close_server(&s).map(|()| Vec::new()),
+        Write::Open(s) => writer.open_server(&s).map(|root| Done {
+            root,
+            ..Done::default()
+        }),
+        Write::Put(r, s, items) => writer
+            .put_items(r, &s, &items)
+            .map(|changed| Done { root: r, changed }),
+        Write::Gone(r, s, items) => writer.drop_items(r, &s, &items).map(nothing),
+        Write::Synced(r, s, at) => writer.synced(r, &s, at).map(nothing),
+        Write::Close(s) => writer.close_server(&s).map(nothing),
     };
     match done {
-        Ok(changed) => {
-            let _ = ack.send(Some(changed));
+        Ok(done) => {
+            let _ = ack.send(Some(done));
+            Ok(())
+        }
+        // (its server was disconnected meanwhile: the sync hears it and stops; nothing is wrong)
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            let _ = ack.send(None);
             Ok(())
         }
         Err(e) => {
@@ -94,8 +115,21 @@ impl Writer {
         root_id(self.conn(), s)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
 
-    fn put_items(&mut self, s: &Source, items: &[Asset]) -> rusqlite::Result<Vec<ItemId>> {
-        let root = self.open_server(s)?;
+    /// `QueryReturnedNoRows`: root `root` is not (any more) the server's.
+    fn still(&self, root: i64, s: &Source) -> rusqlite::Result<()> {
+        match root_id(self.conn(), s)? == Some(root) {
+            true => Ok(()),
+            false => Err(rusqlite::Error::QueryReturnedNoRows),
+        }
+    }
+
+    fn put_items(
+        &mut self,
+        root: i64,
+        s: &Source,
+        items: &[Asset],
+    ) -> rusqlite::Result<Vec<ItemId>> {
+        self.still(root, s)?;
         let tx = self.conn().unchecked_transaction()?;
         let now = db::now_ms();
         let mut changed = Vec::new();
@@ -165,7 +199,8 @@ impl Writer {
         Ok(changed)
     }
 
-    fn drop_items(&mut self, s: &Source, items: &[ItemId]) -> rusqlite::Result<()> {
+    fn drop_items(&mut self, root: i64, s: &Source, items: &[ItemId]) -> rusqlite::Result<()> {
+        self.still(root, s)?;
         let tx = self.conn().unchecked_transaction()?;
         for item in items {
             forget(
@@ -182,7 +217,8 @@ impl Writer {
         tx.commit()
     }
 
-    fn synced(&mut self, s: &Source, at: i64) -> rusqlite::Result<()> {
+    fn synced(&mut self, root: i64, s: &Source, at: i64) -> rusqlite::Result<()> {
+        self.still(root, s)?;
         let now = db::now_ms();
         self.conn().execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)",
@@ -280,110 +316,116 @@ impl From<Fault> for Stopped {
     }
 }
 
-/// Brings the catalog in `data` up to date with the server (AC-IMM-5, AC-IMM-6). Blocking, on a thread of
-/// its own. `step(done)` hears how many items have come and answers whether to go on.
-pub fn sync(
-    server: &Immich,
-    source: &Source,
-    data: &Path,
-    shelf: &Shelf,
-    step: &mut dyn FnMut(u64) -> bool,
-) -> Result<Synced, Stopped> {
-    if !shelf.open(*source) {
-        return Err(Stopped::Catalog);
-    }
-    let read = || db::open_reader(data).map_err(|_| Stopped::Catalog);
-    let since = last_sync(&read()?, source).map_err(|_| Stopped::Catalog)?;
-    let mut out = Synced::default();
-    let newest = pull(server, source, shelf, since, &mut out, step)?;
-    let mut newest = newest.max(since.unwrap_or(0));
-    // what is not on the server's timeline any more leaves (a delete is no change an item could tell); what
-    // is there and not here (out of the archive, say) is fetched by reading it all once more
-    if !settle(server, source, &read()?, shelf, &mut out, step)? && since.is_some() {
-        newest = pull(server, source, shelf, None, &mut out, step)?.max(newest);
-        settle(server, source, &read()?, shelf, &mut out, step)?;
-    }
-    match shelf.ask(Write::Synced(*source, newest)) {
-        Some(_) => Ok(out),
-        None => Err(Stopped::Catalog),
-    }
+/// One server's sync.
+pub struct Sync<'a> {
+    pub server: &'a Immich,
+    pub source: Source,
+    /// The catalog's folder, and the thumbnails'.
+    pub data: &'a Path,
+    pub cache: &'a Path,
+    pub shelf: &'a Shelf,
 }
 
-/// Fetches the pages; the newest change among them.
-fn pull(
-    server: &Immich,
-    source: &Source,
-    shelf: &Shelf,
-    since: Option<i64>,
-    out: &mut Synced,
-    step: &mut dyn FnMut(u64) -> bool,
-) -> Result<i64, Stopped> {
-    let (mut newest, mut page) = (0, Some(1));
-    while let Some(n) = page {
-        if !step(out.put) {
-            return Err(Stopped::Asked);
+impl Sync<'_> {
+    /// Brings the catalog up to date with the server (AC-IMM-5, AC-IMM-6). Blocking, on a thread of its own.
+    /// `step(done)` hears how many items have come and answers whether to go on.
+    pub fn run(&self, step: &mut dyn FnMut(u64) -> bool) -> Result<Synced, Stopped> {
+        let root = self.write(Write::Open(self.source))?.root;
+        let since = last_sync(&self.read()?, &self.source).map_err(|_| Stopped::Catalog)?;
+        let mut out = Synced::default();
+        let newest = self.pull(root, since, &mut out, step)?;
+        let mut newest = newest.max(since.unwrap_or(0));
+        // what is not on the server's timeline any more leaves (a delete is no change an item could tell);
+        // what is there and not here (out of the archive, say) is fetched by reading it all once more
+        if !self.settle(root, &mut out, step)? && since.is_some() {
+            newest = self.pull(root, None, &mut out, step)?.max(newest);
+            self.settle(root, &mut out, step)?;
         }
-        let found = server.page(n, since)?;
-        out.put += found.assets.len() as u64;
-        newest = found
-            .assets
-            .iter()
-            .map(|a| a.changed)
-            .fold(newest, i64::max);
-        // (a server that says "more" for ever is not followed for ever)
-        page = found
-            .next
-            .filter(|next| *next > n && !found.assets.is_empty());
-        if !found.assets.is_empty() {
-            let changed = shelf
-                .ask(Write::Put(*source, found.assets))
-                .ok_or(Stopped::Catalog)?;
-            for item in changed {
-                lucidra_sources::open::stale(&Remote {
-                    source: *source,
-                    item,
-                });
+        self.write(Write::Synced(root, self.source, newest))?;
+        Ok(out)
+    }
+
+    fn read(&self) -> Result<Connection, Stopped> {
+        db::open_reader(self.data).map_err(|_| Stopped::Catalog)
+    }
+
+    fn write(&self, w: Write) -> Result<Done, Stopped> {
+        self.shelf.ask(w).ok_or(Stopped::Catalog)
+    }
+
+    /// The pictures of these items kept here are not theirs any more.
+    fn drop_pictures(&self, items: &[ItemId]) {
+        for &item in items {
+            let at = Remote {
+                source: self.source,
+                item,
+            };
+            thumbs::forget(self.cache, &[at.id()]);
+            lucidra_sources::open::stale(&at);
+        }
+    }
+
+    /// Fetches the pages; the newest change among them.
+    fn pull(
+        &self,
+        root: i64,
+        since: Option<i64>,
+        out: &mut Synced,
+        step: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<i64, Stopped> {
+        let (mut newest, mut page) = (0, Some(1));
+        while let Some(n) = page {
+            if !step(out.put) {
+                return Err(Stopped::Asked);
+            }
+            let found = self.server.page(n, since)?;
+            out.put += found.assets.len() as u64;
+            newest = (found.assets.iter())
+                .map(|a| a.changed)
+                .fold(newest, i64::max);
+            // (a server that says "more" for ever is not followed for ever)
+            page = (found.next).filter(|next| *next > n && !found.assets.is_empty());
+            if !found.assets.is_empty() {
+                let done = self.write(Write::Put(root, self.source, found.assets))?;
+                self.drop_pictures(&done.changed);
             }
         }
+        step(out.put);
+        Ok(newest)
     }
-    step(out.put);
-    Ok(newest)
-}
 
-/// Compares the months; `false`: the server has items the catalog lacks.
-fn settle(
-    server: &Immich,
-    source: &Source,
-    conn: &Connection,
-    shelf: &Shelf,
-    out: &mut Synced,
-    step: &mut dyn FnMut(u64) -> bool,
-) -> Result<bool, Stopped> {
-    let mut here = known(conn, source).map_err(|_| Stopped::Catalog)?;
-    let mut whole = true;
-    let mut gone: Vec<ItemId> = Vec::new();
-    for (name, count) in server.months()? {
-        let month = here
-            .remove(name.get(..7).unwrap_or(&name))
-            .unwrap_or_default();
-        if month.len() as u64 == count {
-            continue;
+    /// Compares the months; `false`: the server has items the catalog lacks.
+    fn settle(
+        &self,
+        root: i64,
+        out: &mut Synced,
+        step: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<bool, Stopped> {
+        let mut here = known(&self.read()?, &self.source).map_err(|_| Stopped::Catalog)?;
+        let mut whole = true;
+        let mut gone: Vec<ItemId> = Vec::new();
+        for (name, count) in self.server.months()? {
+            let month = here
+                .remove(name.get(..7).unwrap_or(&name))
+                .unwrap_or_default();
+            if month.len() as u64 == count {
+                continue;
+            }
+            if !step(out.put) {
+                return Err(Stopped::Asked);
+            }
+            let there: HashSet<ItemId> = self.server.month(&name)?.into_iter().collect();
+            whole &= there.is_subset(&month);
+            gone.extend(month.difference(&there));
         }
-        if !step(out.put) {
-            return Err(Stopped::Asked);
+        gone.extend(here.into_values().flatten());
+        if !gone.is_empty() {
+            out.gone += gone.len() as u64;
+            self.write(Write::Gone(root, self.source, gone.clone()))?;
+            self.drop_pictures(&gone);
         }
-        let there: HashSet<ItemId> = server.month(&name)?.into_iter().collect();
-        whole &= there.is_subset(&month);
-        gone.extend(month.difference(&there));
+        Ok(whole)
     }
-    gone.extend(here.into_values().flatten());
-    if !gone.is_empty() {
-        out.gone += gone.len() as u64;
-        shelf
-            .ask(Write::Gone(*source, gone))
-            .ok_or(Stopped::Catalog)?;
-    }
-    Ok(whole)
 }
 
 #[cfg(test)]

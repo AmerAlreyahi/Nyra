@@ -429,7 +429,8 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
     let film = std::fs::read(dir.0.join("a.y4m")).unwrap();
     // two servers that keep the heads of what they are asked; the first wants the key
     static AT: Mutex<String> = Mutex::new(String::new());
-    let door = |answer: Arc<dyn Fn(&str) -> Vec<u8> + Send + Sync>| {
+    type Answer = Arc<dyn Fn(&str) -> Vec<u8> + Send + Sync>;
+    let door = |answer: Answer| {
         let door = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = format!("http://{}", door.local_addr().unwrap());
         let heads = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -494,7 +495,7 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
     *AT.lock().unwrap() = good.clone();
     p.engine.load(&item("a.mp4"), 0.0, true);
     p.wait("the film, by its own name", |e| match e {
-        VideoEvent::Loaded { path, .. } => Some(assert_eq!(path, &item("a.mp4"))),
+        VideoEvent::Loaded { path, .. } => (path == &item("a.mp4")).then_some(()),
         VideoEvent::Failed { message, .. } => panic!("{message}"),
         _ => None,
     });
@@ -508,7 +509,7 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
     assert!(!heads.contains("the-key"), "{heads}");
     p.engine.load(&item("gone.mp4"), 0.0, true);
     p.wait("why not", |e| match e {
-        VideoEvent::Failed { message, .. } => Some(assert_eq!(message, "server: not there")),
+        VideoEvent::Failed { message, .. } => (message == "server: not there").then_some(()),
         _ => None,
     });
     *AT.lock().unwrap() = sends_away;

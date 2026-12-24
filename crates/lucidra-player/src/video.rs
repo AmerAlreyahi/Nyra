@@ -75,8 +75,11 @@ pub struct VideoOptions {
     pub audio_out: Option<String>,
     /// Where a server's film (`lucidra_core::remote`) is. Asked on the engine's own thread as the film opens
     /// (it may block); its error is the failure's words.
-    pub server: Option<fn(&std::path::Path) -> Result<Address, String>>,
+    pub server: Option<FindAddress>,
 }
+
+/// See [`VideoOptions::server`].
+pub type FindAddress = fn(&Path) -> Result<Address, String>;
 
 /// A film's address on a server, and the header its server wants (it goes to no other).
 #[derive(Clone, PartialEq, Eq)]

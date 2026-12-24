@@ -87,7 +87,7 @@ struct Core {
     /// Frames stay on the graphics card ([`card`]).
     card: AtomicBool,
     /// [`VideoOptions::server`].
-    server: Option<fn(&Path) -> Result<crate::video::Address, String>>,
+    server: Option<crate::video::FindAddress>,
 }
 
 impl std::ops::Deref for Core {
