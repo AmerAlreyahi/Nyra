@@ -43,32 +43,51 @@ fn entry(line: &str, dir: &Path) -> Option<PathBuf> {
     if let Some(rest) = line.strip_prefix("file://") {
         // (as VLC writes them: "file:///C:/films/a%20b.mkv")
         let path = unescape(rest);
-        let drive = path.as_bytes().get(2) == Some(&b':');
-        return playable(PathBuf::from(if drive { &path[1..] } else { &path }), dir);
+        let b = path.as_bytes();
+        let drive = b.len() > 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':';
+        // (a whole path of its own, on whichever system the playlist was written)
+        return match drive {
+            true => known(PathBuf::from(&path[1..])),
+            false => named(&path, dir),
+        };
     }
     if line.contains("://") {
         return film::link(line).map(PathBuf::from);
     }
-    // (as it is written, too: only Windows sees a computer in `\\server`)
-    let elsewhere = share(Path::new(line)).is_some_and(|s| share(dir).as_ref() != Some(&s));
-    playable(dir.join(line), dir).filter(|_| !elsewhere)
+    named(line, dir)
+}
+
+/// The file `words` names, seen from `dir`, if Nyra plays it. One on another computer only when the playlist
+/// is on that same share: Windows signs in to whatever computer a path names, so a playlist from anywhere
+/// could collect the user's sign-in.
+fn named(words: &str, dir: &Path) -> Option<PathBuf> {
+    let plain = words.replace('\\', "/");
+    if plain.starts_with("//") {
+        let theirs = share(Path::new(words));
+        if theirs.is_none() || theirs != share(dir) {
+            return None;
+        }
+    }
+    // (Windows' inner names, `\??\UNC\server`: no player writes them)
+    if plain.starts_with("/??") || plain.contains("/??/") {
+        return None;
+    }
+    known(dir.join(words))
+}
+
+fn known(path: PathBuf) -> Option<PathBuf> {
+    let plays = lucidra_player::video::is_video(&path) || lucidra_player::tags::is_audio(&path);
+    plays.then_some(path)
 }
 
 /// The computer and share of a network path (`\\server\share`, in either slash), else `None`.
 fn share(path: &Path) -> Option<String> {
     let whole = path.to_string_lossy().replace('\\', "/").to_lowercase();
-    let rest = whole.strip_prefix("//")?;
-    Some(rest.split('/').take(2).collect::<Vec<_>>().join("/"))
-}
-
-/// A file Nyra plays. One on another computer only when the playlist is on that same share: Windows signs in
-/// to whatever computer a path names, so a playlist from anywhere could collect the user's sign-in.
-fn playable(path: PathBuf, dir: &Path) -> Option<PathBuf> {
-    if share(&path).is_some_and(|s| share(dir).as_ref() != Some(&s)) {
-        return None;
-    }
-    let known = lucidra_player::video::is_video(&path) || lucidra_player::tags::is_audio(&path);
-    known.then_some(path)
+    let mut parts = whole.strip_prefix("//")?.split('/');
+    let (server, share) = (parts.next()?, parts.next()?);
+    // (`\\?\` and `\\.\` are not computers but Windows' other way in)
+    let named = !matches!(server, "" | "?" | ".") && !share.is_empty();
+    named.then(|| format!("{server}/{share}"))
 }
 
 /// `%20` and the like as the bytes they stand for.

@@ -96,11 +96,6 @@ impl std::ops::Deref for Core {
 }
 
 impl Core {
-    /// What is loading is a link the app was asked for (or what that link leads to).
-    fn asked_for_link(&self) -> bool {
-        (self.shared().load.as_ref()).is_some_and(|l| film::is_link(&l.file))
-    }
-
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }

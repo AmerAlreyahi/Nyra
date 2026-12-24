@@ -34,7 +34,8 @@ fn ac_pf_10_a_playlist_is_read_as_vlc_writes_it() {
 #[test]
 fn ac_pf_9_a_playlist_names_no_other_computer() {
     let evil = "\\\\evil\\s\\a.mkv\n//evil/s/a.mkv\n\\/evil\\s/a.mkv\nfile:////evil/s/a.mkv\n\
-                file://%5C%5Cevil%5Cs%5Ca.mkv\n\\\\?\\UNC\\evil\\s\\a.mkv\n\\\\.\\pipe\\a.mkv\n";
+                file://%5C%5Cevil%5Cs%5Ca.mkv\n\\\\?\\UNC\\evil\\s\\a.mkv\n\\\\.\\pipe\\a.mkv\n\\??\\UNC\\evil\\s\\a.mkv\n\
+                file:///%3F%3F/UNC/evil/s/a.mkv\nfile://%5C%3F%3F%5CUNC%5Cevil%5Cs%5Ca.mkv\n///evil/s/a.mkv\n";
     for dir in ["/films", "C:\\films", "//nas/films"] {
         assert_eq!(
             parse(evil.as_bytes(), Path::new(dir)),
@@ -42,6 +43,11 @@ fn ac_pf_9_a_playlist_names_no_other_computer() {
             "{dir}"
         );
     }
+    // (a letter of two bytes before the colon: not a drive, and no crash)
+    assert!(parse("file://é:a\nfile://\nfile:///".as_bytes(), Path::new("/f")).is_empty());
+    // (a playlist opened by one of Windows' inner names trusts nothing of the kind)
+    let inner = br"\\?\UNC\evil\s\a.mkv";
+    assert!(parse(inner, Path::new("//?/C:/films")).is_empty());
     let nas = Path::new("//nas/films/old");
     assert_eq!(
         parse(b"a.mkv\n//NAS/films/b.mkv\n//nas/other/c.mkv", nas).len(),

@@ -3,6 +3,29 @@
 
 use super::*;
 
+/// How mpv may open what it is about to.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    Link,
+    /// A file, once it was looked at ([`refuse`]).
+    File,
+    Refused(&'static str),
+}
+
+/// Only what the app asked for (its path, and as mpv was given it) is opened, whatever a file or a list on
+/// the net leads mpv to next. Decided by the names alone: looking at a path on another computer signs in to
+/// it, on Windows, so nothing refused here may be looked at.
+pub(super) fn way(asked: Option<(&Path, &CStr)>, next: &CStr) -> Way {
+    match asked {
+        Some((file, _)) if film::is_link(file) => match film::is_link(&c_path(next)) {
+            true => Way::Link,
+            false => Way::Refused("a link that leads to a file"),
+        },
+        Some((_, given)) if given == next => Way::File,
+        _ => Way::Refused("not what was asked for"),
+    }
+}
+
 /// mpv's `on_load` hook (event thread, mpv waits): a file that must not be opened is pointed at
 /// nothing and reported failed at once; else the subtitles named like it are set as its
 /// `sub-files` (instead of mpv's `sub-auto`, which loads every match, however many or large).
@@ -11,12 +34,11 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
         return;
     };
     let path = c_path(&name);
-    let why = match (core.asked_for_link(), film::is_link(&path)) {
-        (true, true) => return link(core, api),
-        // (a list on the net naming a file: refused unseen, as looking at a path on another computer
-        // signs in to it)
-        (true, false) => Some("a link that leads to a file"),
-        (false, _) => refuse(&path),
+    let asked = core.shared().load.clone();
+    let why = match way(asked.as_ref().map(|l| (l.file.as_path(), &*l.path)), &name) {
+        Way::Link => return link(core, api, &path),
+        Way::File => refuse(&path),
+        Way::Refused(why) => Some(why),
     };
     if let Some(why) = why {
         // (an unknown protocol fails at once, without touching the disk or the network)
@@ -81,22 +103,35 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
     };
 }
 
-/// A link the user opened: what it needs and a file must not have.
-fn link(core: &Core, api: &ffi::VideoApi) {
+/// What a link needs and a file must not have.
+fn link(core: &Core, api: &ffi::VideoApi, path: &Path) {
     for (name, value) in [
-        // (a live stream is a list of pieces, each an address of its own)
-        (c"file-local-options/access-references", c"yes"),
         (c"file-local-options/network-timeout", c"20"),
         // (mpv keeps 150 MB ahead and 50 behind of a link: a minute or so of 4K is plenty)
         (c"file-local-options/demuxer-max-bytes", c"48MiB"),
         (c"file-local-options/demuxer-max-back-bytes", c"16MiB"),
+        // (what a list names; which of it is opened is `on_load`'s to say)
+        (c"file-local-options/access-references", c"yes"),
     ] {
         quick::set(core, api, name, value);
     }
-    // (and its pieces are only ever addresses, never a file here or on another computer; `%n%`: mpv's
-    // quoting of a value with commas in it)
+    // A radio's small list: read as that and nothing else; its first entry comes back through `on_load`.
+    // ponytail: known by its name; a list under another name does not play. Look at its type if asked for.
+    let list = path.to_string_lossy();
+    let list = list.split(['?', '#']).next().unwrap_or_default();
+    if [".m3u", ".pls"]
+        .iter()
+        .any(|e| list.to_lowercase().ends_with(e))
+    {
+        quick::set(core, api, c"file-local-options/demuxer", c"playlist");
+        return;
+    }
+    // All else is FFmpeg's to read, not mpv's own formats that name files (EDL, cue): a live stream is a
+    // list of pieces, and FFmpeg keeps to these kinds of address for them, never a file. (`%n%`: mpv's
+    // quoting of a value with commas in it.)
     const NET: &str = "http,https,tls,tcp,udp,rtp,rtsp,rtmp,rtmps,mmsh,mmst,httpproxy,crypto,data";
     let only = cstring(&format!("protocol_whitelist=%{}%{NET}", NET.len()));
+    quick::set(core, api, c"file-local-options/demuxer", c"lavf");
     quick::set(core, api, c"file-local-options/demuxer-lavf-o", &only);
 }
 

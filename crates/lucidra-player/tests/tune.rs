@@ -334,6 +334,48 @@ fn ac_pf_9_a_link_plays_only_when_it_was_asked_for() {
     assert!(!p.opened());
 }
 
+/// AC-PF-9: whatever a link leads mpv to next, nothing is opened that the user did not ask for: not the
+/// second entry of a list once the first is dead or over, not a file named in mpv's own list format.
+#[test]
+fn ac_pf_9_a_link_never_goes_on_to_a_file() {
+    if !support::mpv_here() {
+        return;
+    }
+    let _one = support::serial();
+    let dir = support::Dir::new("goes-on");
+    support::y4m_clip(&dir.0.join("a.y4m"), 320, 180, 25, 0.4);
+    let next = dir.0.join("next.y4m");
+    support::y4m_clip(&next, 64, 48, 25, 1.0);
+    let (at, _) = serve(&dir.0);
+    let write = |name: &str, text: String| {
+        std::fs::write(dir.0.join(name), text).unwrap();
+        format!("{at}/{name}")
+    };
+    let p = Play::new();
+    // (a port nobody listens on any more: refused at once)
+    let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+    let dead = format!("http://{}/dead.mp3", gone.unwrap());
+    for (first, opens) in [(dead, false), (format!("{at}/a.y4m"), true)] {
+        let list = format!("#EXTM3U\n{first}\n{}\n", next.display());
+        let list = write("two.m3u", list);
+        p.engine.load(Path::new(&list), 0.0, false);
+        assert_eq!(p.opened(), opens, "{first}");
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_ne!(
+            p.engine.frames().video(),
+            (64, 48),
+            "{first}: the file played"
+        );
+    }
+    for name in ["list.edl", "list.m3u", "list"] {
+        let edl = write(name, format!("# mpv EDL v0\n{}\n", next.display()));
+        p.engine.load(Path::new(&edl), 0.0, true);
+        assert!(!p.opened(), "{name} led to a file");
+    }
+    // (the same file opens when it is asked for)
+    p.open(&next, true);
+}
+
 /// AC-PF-9: a live stream (a list of pieces) plays, and none of its pieces is a file of this computer or
 /// of another one: Windows signs in to whatever computer a path names.
 #[test]
@@ -371,4 +413,21 @@ fn ac_pf_9_a_streams_pieces_are_never_files() {
         p.engine.load(Path::new(&stream(name, &piece)), 0.0, true);
         assert!(!p.opened(), "{piece} was read");
     }
+}
+
+/// AC-PF-9: a link on the real net (https, a live stream's list), by hand: `LUCIDRA_TEST_LINK`.
+#[test]
+#[ignore = "goes online"]
+fn ac_pf_9_a_real_link() {
+    let link = std::env::var("LUCIDRA_TEST_LINK").expect("LUCIDRA_TEST_LINK");
+    let p = Play::new();
+    p.engine.want_position(true);
+    let from = Instant::now();
+    p.open(Path::new(&link), false);
+    eprintln!("open after {} ms", from.elapsed().as_millis());
+    p.wait("playing", |e| match e {
+        VideoEvent::Position(t) => (*t >= 1.0).then_some(()),
+        _ => None,
+    });
+    eprintln!("picture {:?}", p.engine.frames().video());
 }
