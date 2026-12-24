@@ -1,2 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! lucidra-sources. Skeleton only: see PLAN.md §3 for what lives here.
+//! Servers of the user's own (ADR 0031, docs/specs/immich.md). Off until one is connected; every call here
+//! blocks and belongs on a worker thread.
+pub mod address;
+#[cfg(any(test, feature = "testing"))]
+pub mod fake;
+pub mod immich;
+pub mod keys;

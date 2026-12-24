@@ -1,0 +1,19 @@
+# A throwaway Immich for tests (docs/specs/immich.md): this PC only, made-up media only.
+#   docker compose -p nyra-immich -f compose.yml up -d      docker compose -p nyra-immich -f compose.yml down -v
+services:
+  server:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+    environment: { DB_HOSTNAME: database, DB_USERNAME: postgres, DB_PASSWORD: test, DB_DATABASE_NAME: immich, REDIS_HOSTNAME: redis, IMMICH_MACHINE_LEARNING_ENABLED: "false" }
+    ports: ["127.0.0.1:2283:2283"]
+    volumes: [media:/data]
+    # (the database takes a while the first time)
+    restart: on-failure
+    depends_on: [redis, database]
+  redis:
+    image: docker.io/valkey/valkey:9
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    environment: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: test, POSTGRES_DB: immich }
+    volumes: [db:/var/lib/postgresql/data]
+    shm_size: 128mb
+volumes: { media: {}, db: {} }

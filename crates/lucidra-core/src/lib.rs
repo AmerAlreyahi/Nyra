@@ -16,6 +16,7 @@ pub mod mp4;
 pub mod music_view;
 pub mod paths;
 pub mod placement;
+pub mod remote;
 pub mod scale;
 pub mod settings;
 mod settings_guide;
