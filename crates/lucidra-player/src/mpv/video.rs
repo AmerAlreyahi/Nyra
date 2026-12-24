@@ -46,6 +46,9 @@ const LIVE_WAIT: Duration = Duration::from_secs(10);
 /// 2 × 2 (mpv still wants every frame rendered, or its output waits 200 ms per frame).
 const UNSEEN_AFTER: Duration = Duration::from_millis(250);
 
+/// The reply id of the `on_preloaded` hook (`on_load`'s is 0).
+const PRELOADED: u64 = 1;
+
 /// What the event thread and the callers share.
 struct Shared {
     want_position: bool,
@@ -246,6 +249,9 @@ impl VideoMpv {
         if r < 0 {
             return fail(format!("on_load hook: {}", core.error_text(r)));
         }
+        // (without this one a film only holds more memory: `events::on_preloaded`)
+        // SAFETY: as above; the reply id tells the two apart.
+        unsafe { (api.hook_add)(handle, PRELOADED, c"on_preloaded".as_ptr(), 0) };
         // the software render context (before any file loads)
         let mut ctx: *mut ffi::mpv_render_context = std::ptr::null_mut();
         let mut params = [

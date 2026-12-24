@@ -117,3 +117,15 @@ fn ac_video_7_subtitles_of_a_film_with_a_non_utf8_name() {
     assert_eq!(subtitles_for(&film), [sub]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Owner, 2026-12-24 ("lighter than vlc: make it true"): a film up to Full HD does not hold a
+/// picture store per core; a larger one, or one of unknown size, keeps every core.
+#[test]
+fn a_full_hd_film_decodes_on_four_threads_a_larger_one_on_all() {
+    for (w, h) in [(320, 180), (1920, 1080), (1920, 1088), (1080, 1920)] {
+        assert_eq!(super::decoder_threads(w, h), Some(4), "{w} x {h}");
+    }
+    for (w, h) in [(2560, 1440), (3840, 2160), (7680, 4320), (0, 0)] {
+        assert_eq!(super::decoder_threads(w, h), None, "{w} x {h}");
+    }
+}

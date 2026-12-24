@@ -109,7 +109,7 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, path: &Path) {
     }
 }
 
-fn set(core: &Core, api: &ffi::VideoApi, name: &CStr, value: &CStr) {
+pub(super) fn set(core: &Core, api: &ffi::VideoApi, name: &CStr, value: &CStr) {
     let mut p = value.as_ptr();
     // SAFETY: STRING data is a pointer to a `char *`, copied during the call; per-file options may be
     // set during on_load.

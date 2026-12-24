@@ -74,6 +74,31 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
     };
 }
 
+/// mpv's `on_preloaded` hook: the film's tracks are known, its decoders not made yet.
+fn on_preloaded(core: &Core, api: &ffi::VideoApi) {
+    let of = |i: i64, what: &str| cstring(&format!("track-list/{i}/{what}"));
+    let tracks = (core.get_i64(c"track-list/count").unwrap_or(0)).clamp(0, 64);
+    let largest = (0..tracks)
+        .filter_map(|i| {
+            Some((
+                core.get_i64(&of(i, "demux-w"))?,
+                core.get_i64(&of(i, "demux-h"))?,
+            ))
+        })
+        .max_by_key(|(w, h)| w * h);
+    if let Some(n) = largest.and_then(|(w, h)| decoder_threads(w, h)) {
+        let n = cstring(&n.to_string());
+        quick::set(core, api, c"file-local-options/vd-lavc-threads", &n);
+    }
+}
+
+/// How many threads decode a film of this size; `None`: mpv's own choice, one per core. Each holds
+/// pictures of its own: a Full HD film the graphics card does not decode kept 72 MB on a 20-core PC for
+/// threads it has no work for (2026-12-24). A larger film needs them.
+pub(super) fn decoder_threads(w: i64, h: i64) -> Option<u32> {
+    (w > 0 && h > 0 && w * h <= 1920 * 1088).then_some(4)
+}
+
 /// mpv's `track-list` node as [`Track`]s (video tracks included; the app shows audio and subs).
 ///
 /// # Safety
@@ -164,7 +189,10 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 let id = unsafe { (*(ev.data as *const ffi::mpv_event_hook)).id };
                 // (continued by the guard's drop, also if `on_load` panics: mpv never hangs)
                 let _go_on = Continue { core, api, id };
-                on_load(core, api, on_event);
+                match ev.reply_userdata {
+                    PRELOADED => on_preloaded(core, api),
+                    _ => on_load(core, api, on_event),
+                }
             }
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 => {
                 // SAFETY: COMMAND_REPLY carries an mpv_event_command (or NULL on old mpv).
