@@ -2900,6 +2900,7 @@ dependencies = [
  "lofty",
  "lucidra-core",
  "lucidra-media",
+ "lucidra-sources",
  "lucidra-tag",
  "quick-xml",
  "rusqlite",

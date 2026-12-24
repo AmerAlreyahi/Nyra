@@ -183,6 +183,9 @@ pub fn load_or_make_at(
             preview(p);
         }
     };
+    if let Some(at_server) = lucidra_core::remote::parse(path) {
+        return from_server(cache, &at_server, id, side, ticket);
+    }
     let made = match kind {
         Kind::Image => match thumb::make_at(path, ticket, side, &mut embedded) {
             Ok(rgba) => Some(rgba),
@@ -225,6 +228,41 @@ pub fn load_or_make_at(
         }
         None => Made::None,
     }
+}
+
+/// A server item's thumbnail, from the server's own picture of it (a film's too): asked for once, then kept
+/// as any other (AC-IMM-7).
+fn from_server(
+    cache: &Path,
+    item: &lucidra_core::remote::Remote,
+    id: &Id,
+    side: u32,
+    ticket: &Ticket,
+) -> Made {
+    use lucidra_sources::immich::{Fault, Size};
+    // (the server's small one is 250 px on its short side)
+    let size = if side <= thumb::SIDE {
+        Size::Thumb
+    } else {
+        Size::Preview
+    };
+    let part = file_at(cache, id, side).with_extension("server");
+    let _ = part.parent().map(fs::create_dir_all);
+    let got = lucidra_sources::open::fetch(item, size, &part, &|| ticket.cancelled());
+    let made = match got {
+        Ok(()) => fs::read(&part)
+            .ok()
+            .and_then(|b| thumb::from_bytes_fit(b, side).ok()),
+        Err(Fault::Gone) => None,
+        // (it says nothing about the picture: asked again when the tile comes back)
+        Err(_) => return Made::Cancelled,
+    };
+    let _ = fs::remove_file(&part);
+    let Some(rgba) = made else { return Made::None };
+    if let Some(bytes) = thumb::encode(&rgba) {
+        let _ = write_atomic(&file_at(cache, id, side), &bytes);
+    }
+    Made::Picture(rgba)
 }
 
 /// Writes `bytes` to `path` through a temp file in the same folder and a rename (a reader never

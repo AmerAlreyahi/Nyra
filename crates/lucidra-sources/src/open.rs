@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The servers connected now, and their items as files: whatever opens a file by its path asks [`local`]
+//! first (ADR 0031 §3).
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::{Duration, Instant};
+
+use lucidra_core::remote::{self, Remote, Source};
+
+use crate::immich::{Fault, Immich, Size};
+
+/// How long a server that did not answer is left alone: a page full of tiles asks once, not once each.
+const REST: Duration = Duration::from_secs(10);
+
+struct Open {
+    server: Arc<Immich>,
+    /// It did not answer then.
+    down: RwLock<Option<Instant>>,
+}
+
+static OPEN: RwLock<Option<HashMap<Source, Arc<Open>>>> = RwLock::new(None);
+/// Where fetched files are kept.
+static CACHE: OnceLock<PathBuf> = OnceLock::new();
+
+/// The app's cache folder, once, before the first server.
+pub fn keep_in(cache: &Path) {
+    let _ = CACHE.set(cache.join("remote"));
+}
+
+pub fn connect(source: Source, server: Arc<Immich>) {
+    let mut open = OPEN.write().unwrap_or_else(|e| e.into_inner());
+    let entry = Open {
+        server,
+        down: RwLock::new(None),
+    };
+    open.get_or_insert_default().insert(source, Arc::new(entry));
+}
+
+pub fn disconnect(source: &Source) {
+    let mut open = OPEN.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(all) = open.as_mut() {
+        all.remove(source);
+    }
+}
+
+fn of(source: &Source) -> Option<Arc<Open>> {
+    let open = OPEN.read().unwrap_or_else(|e| e.into_inner());
+    open.as_ref()?.get(source).cloned()
+}
+
+/// The connected server `source`.
+pub fn server(source: &Source) -> Option<Arc<Immich>> {
+    of(source).map(|o| o.server.clone())
+}
+
+/// The user asked again (Sync, Try again): the next request goes out at once.
+pub fn wake(source: &Source) {
+    if let Some(o) = of(source) {
+        *o.down.write().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Fetches item `at` to `to`, unless its server is resting.
+pub fn fetch(at: &Remote, size: Size, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), Fault> {
+    let Some(o) = of(&at.source) else {
+        return Err(Fault::Unreachable("not connected".into()));
+    };
+    let down = *o.down.read().unwrap_or_else(|e| e.into_inner());
+    if down.is_some_and(|t| t.elapsed() < REST) {
+        return Err(Fault::Unreachable("resting".into()));
+    }
+    let got = o.server.fetch(&at.item, size, to, stop);
+    let silent = matches!(got, Err(Fault::Unreachable(_))) && !stop();
+    if silent || down.is_some() {
+        *o.down.write().unwrap_or_else(|e| e.into_inner()) = silent.then(Instant::now);
+    }
+    got
+}
+
+/// The file to open for `path`: itself, or a server item's copy here (fetched when it is not there yet).
+/// Blocking: a worker thread's.
+pub fn local<'a>(path: &'a Path, size: Size, stop: &dyn Fn() -> bool) -> io::Result<Cow<'a, Path>> {
+    if !remote::is_remote(path) {
+        return Ok(Cow::Borrowed(path));
+    }
+    let at = remote::parse(path).ok_or(io::ErrorKind::NotFound)?;
+    let to = kept(&at, size, path).ok_or(io::ErrorKind::NotFound)?;
+    if !to.is_file() {
+        std::fs::create_dir_all(to.parent().ok_or(io::ErrorKind::NotFound)?)?;
+        fetch(&at, size, &to, stop).map_err(error)?;
+    }
+    Ok(Cow::Owned(to))
+}
+
+fn error(f: Fault) -> io::Error {
+    let kind = match f {
+        Fault::Gone => io::ErrorKind::NotFound,
+        Fault::WrongKey | Fault::NotAllowed => io::ErrorKind::PermissionDenied,
+        _ => io::ErrorKind::NotConnected,
+    };
+    io::Error::new(kind, format!("{f:?}"))
+}
+
+/// Where the copy of `at` is kept (its own file ending for the original: decoders go by it).
+fn kept(at: &Remote, size: Size, path: &Path) -> Option<PathBuf> {
+    let name = remote::hex(&at.item);
+    let name = match size {
+        Size::Thumb => format!("{name}-t.webp"),
+        Size::Preview => format!("{name}-p.jpg"),
+        Size::Original => {
+            let end = path.extension().and_then(|e| e.to_str()).unwrap_or("bin");
+            let end: String = end
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(8)
+                .collect();
+            format!("{name}.{end}")
+        }
+    };
+    Some(CACHE.get()?.join(remote::hex(&at.source)).join(name))
+}
+
+/// Drops the copies of an item whose picture changed on the server.
+pub fn stale(at: &Remote) {
+    let Some(dir) = CACHE.get().map(|c| c.join(remote::hex(&at.source))) else {
+        return;
+    };
+    let name = remote::hex(&at.item);
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if f.file_name().to_string_lossy().starts_with(&name) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
+/// Drops every copy of a server's items.
+pub fn clear(source: &Source) {
+    if let Some(cache) = CACHE.get() {
+        let _ = std::fs::remove_dir_all(cache.join(remote::hex(source)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake::Fake;
+
+    #[test]
+    fn ac_imm_7_a_picture_is_asked_for_once_and_a_silent_server_left_alone() {
+        let dir = std::env::temp_dir().join(format!("nyra-open-{}", std::process::id()));
+        keep_in(&dir);
+        let s = Fake::new(|a| match a.at.contains("preview") {
+            true => (200, b"picture".to_vec()),
+            false => (404, vec![]),
+        });
+        let at = Remote {
+            source: [1; 16],
+            item: [2; 16],
+        };
+        let path = remote::root(&at.source).join(remote::rel(2026, 1, &at.item, "a.jpg"));
+        let go = || false;
+        let here = Path::new("/home/a.jpg");
+        assert_eq!(
+            local(here, Size::Preview, &go).unwrap(),
+            here,
+            "a file is itself"
+        );
+        assert!(
+            local(&path, Size::Preview, &go).is_err(),
+            "nothing is connected"
+        );
+        assert_eq!(s.count(), 0);
+        connect(at.source, Arc::new(Immich::new(&s.base, "k")));
+        for _ in 0..3 {
+            let copy = local(&path, Size::Preview, &go).unwrap();
+            assert_eq!(std::fs::read(&copy).unwrap(), b"picture");
+        }
+        assert_eq!(s.count(), 1);
+        let gone = local(&path, Size::Original, &go).unwrap_err();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound);
+        stale(&at);
+        local(&path, Size::Preview, &go).unwrap();
+        assert_eq!(s.count(), 3, "a changed picture is asked for again");
+        // a server that hangs up: one try, then it rests until the user asks
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", door.local_addr().unwrap());
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = calls.clone();
+        std::thread::spawn(move || {
+            for caller in door.incoming() {
+                seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                drop(caller);
+            }
+        });
+        let n = || calls.load(std::sync::atomic::Ordering::Relaxed);
+        connect(at.source, Arc::new(Immich::new(&base, "k")));
+        clear(&at.source);
+        assert_eq!(
+            local(&path, Size::Preview, &go).unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        let first = n();
+        for _ in 0..20 {
+            assert!(local(&path, Size::Preview, &go).is_err());
+        }
+        assert_eq!(n(), first, "it was asked again and again");
+        wake(&at.source);
+        let _ = local(&path, Size::Preview, &go);
+        assert!(n() > first);
+        disconnect(&at.source);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

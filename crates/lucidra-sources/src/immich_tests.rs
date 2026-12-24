@@ -73,8 +73,18 @@ fn ac_imm_3_the_key_is_in_a_header_alone_and_never_follows_a_redirect() {
             .iter()
             .all(|a| a.key == "secret-key" && !a.at.contains("secret"))
     );
-    let (url, header) = c.film(&[1; 16]);
-    assert!(!url.contains("secret") && header.ends_with("secret-key"));
+    assert_eq!(
+        c.film(&[1; 16]),
+        Err(Fault::Refused(302)),
+        "mpv would take the key along"
+    );
+    let fine = Fake::new(|_| (206, vec![0]));
+    let (url, header) = Immich::new(&fine.base, "secret-key")
+        .film(&[1; 16])
+        .unwrap();
+    assert!(
+        url.starts_with(&fine.base) && !url.contains("secret") && header.ends_with("secret-key")
+    );
     assert!(!format!("{c:?}").contains("secret"));
 }
 
@@ -179,6 +189,9 @@ fn ac_imm_7_a_picture_comes_whole_or_not_at_all() {
         c.fetch(&[1; 16], Size::Original, &to, &|| false),
         Err(Fault::Gone)
     );
+    let endless = Fake::new(|_| ok(vec![0; (LONGEST + 1) as usize]));
+    let endless = Immich::new(&endless.base, "k").fetch(&[1; 16], Size::Thumb, &to, &|| false);
+    assert!(endless.is_err(), "it never ends");
     assert_eq!(
         std::fs::read_dir(&dir).unwrap().count(),
         0,

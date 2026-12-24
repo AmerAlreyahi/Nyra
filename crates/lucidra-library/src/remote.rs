@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A server's items in the catalog (ADR 0031): its root, their rows, and what a sync does. Nothing here is
+//! logged for a later sync between computers, nor kept as a missing item: the server is their home.
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::mpsc::{self, SyncSender};
+
+use lucidra_core::remote::{self, ItemId, Remote, Source};
+use lucidra_sources::immich::{Asset, Fault, Immich, civil};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::db::{self, Writer};
+use crate::kind::Kind;
+use crate::{ident, pathbytes, search};
+
+/// What the writer is asked, each answered once it is in the catalog.
+#[derive(Debug)]
+pub(crate) enum Write {
+    /// The server's items are welcome (its root is made).
+    Open(Source),
+    Put(Source, Vec<Asset>),
+    /// Items the server does not have (any more).
+    Gone(Source, Vec<ItemId>),
+    /// A whole sync ended; the newest change it saw (ms).
+    Synced(Source, i64),
+    /// Everything of the server leaves the catalog.
+    Close(Source),
+}
+
+/// The items whose picture is another one now (after a `Put`); `None`: the write failed.
+pub(crate) type Answer = Option<Vec<ItemId>>;
+
+/// Where a sync writes: the library's one writer thread. Each call waits for its answer.
+#[derive(Clone)]
+pub struct Shelf(pub(crate) mpsc::Sender<crate::Msg>);
+
+impl Shelf {
+    fn ask(&self, w: Write) -> Answer {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(crate::Msg::Remote(w, ack)).ok()?;
+        answer.recv().ok()?
+    }
+
+    pub fn open(&self, source: Source) -> bool {
+        self.ask(Write::Open(source)).is_some()
+    }
+
+    pub fn close(&self, source: Source) -> bool {
+        self.ask(Write::Close(source)).is_some()
+    }
+}
+
+/// Runs `w` on the writer; whether the views have something new to load.
+pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> rusqlite::Result<()> {
+    let done = match w {
+        Write::Open(s) => writer.open_server(&s).map(|_| Vec::new()),
+        Write::Put(s, items) => writer.put_items(&s, &items),
+        Write::Gone(s, items) => writer.drop_items(&s, &items).map(|()| Vec::new()),
+        Write::Synced(s, at) => writer.synced(&s, at).map(|()| Vec::new()),
+        Write::Close(s) => writer.close_server(&s).map(|()| Vec::new()),
+    };
+    match done {
+        Ok(changed) => {
+            let _ = ack.send(Some(changed));
+            Ok(())
+        }
+        Err(e) => {
+            let _ = ack.send(None);
+            Err(e)
+        }
+    }
+}
+
+fn since_key(s: &Source) -> String {
+    format!("server:{}", remote::hex(s))
+}
+
+fn root_id(conn: &Connection, s: &Source) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT id FROM roots WHERE path = ?1",
+        params![pathbytes::to_bytes(&remote::root(s))],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+impl Writer {
+    fn open_server(&mut self, s: &Source) -> rusqlite::Result<i64> {
+        // (`smart = 0`: no tagging, faces or sidecars for what is not on this computer)
+        self.conn().execute(
+            "INSERT OR IGNORE INTO roots(path, kind, added_at, updated_at, smart) VALUES(?1, 'immich', ?2, ?2, 0)",
+            params![pathbytes::to_bytes(&remote::root(s)), db::now_ms()],
+        )?;
+        root_id(self.conn(), s)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+    }
+
+    fn put_items(&mut self, s: &Source, items: &[Asset]) -> rusqlite::Result<Vec<ItemId>> {
+        let root = self.open_server(s)?;
+        let tx = self.conn().unchecked_transaction()?;
+        let now = db::now_ms();
+        let mut changed = Vec::new();
+        {
+            let mut was = tx.prepare_cached("SELECT full_hash FROM assets WHERE id = ?1")?;
+            let mut put = tx.prepare_cached(
+                "INSERT INTO assets(id, content_id, full_hash, kind, ext, size, width, height, aspect, duration_ms, \
+                     taken_at, modified_at, camera_model, lens, favorite, updated_at) \
+                 VALUES(?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+                 ON CONFLICT(id) DO UPDATE SET full_hash = ?2, kind = ?3, ext = ?4, size = ?5, width = ?6, \
+                     height = ?7, aspect = ?8, duration_ms = ?9, taken_at = ?10, modified_at = ?11, \
+                     camera_model = ?12, lens = ?13, favorite = ?14, updated_at = ?15, missing_since = NULL",
+            )?;
+            let mut off =
+                tx.prepare_cached("DELETE FROM asset_paths WHERE asset_id = ?1 AND root_id = ?2")?;
+            let mut path = tx.prepare_cached(
+                "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) VALUES(?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for a in items {
+                let id = ident::hex(
+                    &Remote {
+                        source: *s,
+                        item: a.item,
+                    }
+                    .id(),
+                );
+                let before: Option<Option<String>> =
+                    was.query_row([&id], |r| r.get(0)).optional()?;
+                if before.is_some_and(|b| b.as_deref() != Some(&a.checksum)) {
+                    changed.push(a.item);
+                }
+                let (year, month, _) = civil(a.taken.div_euclid(86_400));
+                let rel = remote::rel(year, month, &a.item, &a.name);
+                let ext = rel.extension().map(|e| e.to_string_lossy().to_lowercase());
+                let kind = if a.video { Kind::Video } else { Kind::Image };
+                let aspect = (a.height > 0).then(|| f64::from(a.width) / f64::from(a.height));
+                let known = |n: u32| (n > 0).then_some(n);
+                put.execute(params![
+                    id,
+                    a.checksum,
+                    kind.as_str(),
+                    ext,
+                    a.size as i64,
+                    known(a.width),
+                    known(a.height),
+                    aspect,
+                    a.duration_ms.map(|d| d as i64),
+                    a.taken,
+                    a.changed,
+                    a.camera,
+                    a.lens,
+                    a.favorite,
+                    now
+                ])?;
+                off.execute(params![id, root])?;
+                path.execute(params![
+                    id,
+                    root,
+                    pathbytes::to_bytes(&rel),
+                    a.taken * 1000,
+                    a.size as i64
+                ])?;
+                search::fts::reindex(&tx, &id)?;
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    fn drop_items(&mut self, s: &Source, items: &[ItemId]) -> rusqlite::Result<()> {
+        let tx = self.conn().unchecked_transaction()?;
+        for item in items {
+            forget(
+                &tx,
+                &ident::hex(
+                    &Remote {
+                        source: *s,
+                        item: *item,
+                    }
+                    .id(),
+                ),
+            )?;
+        }
+        tx.commit()
+    }
+
+    fn synced(&mut self, s: &Source, at: i64) -> rusqlite::Result<()> {
+        let now = db::now_ms();
+        self.conn().execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)",
+            params![since_key(s), at.to_string()],
+        )?;
+        self.conn().execute(
+            "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE path = ?1",
+            params![pathbytes::to_bytes(&remote::root(s)), now],
+        )?;
+        Ok(())
+    }
+
+    fn close_server(&mut self, s: &Source) -> rusqlite::Result<()> {
+        let Some(root) = root_id(self.conn(), s)? else {
+            return Ok(());
+        };
+        let tx = self.conn().unchecked_transaction()?;
+        let ids: Vec<String> = tx
+            .prepare("SELECT asset_id FROM asset_paths WHERE root_id = ?1")?
+            .query_map([root], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in &ids {
+            forget(&tx, id)?;
+        }
+        tx.execute("DELETE FROM roots WHERE id = ?1", [root])?;
+        tx.execute("DELETE FROM meta WHERE key = ?1", [since_key(s)])?;
+        tx.commit()
+    }
+}
+
+/// Item `id` leaves the catalog whole.
+fn forget(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    for sql in [
+        "DELETE FROM search_fts WHERE rowid = (SELECT rowid FROM assets WHERE id = ?1)",
+        "DELETE FROM asset_paths WHERE asset_id = ?1",
+        "DELETE FROM assets WHERE id = ?1",
+    ] {
+        conn.prepare_cached(sql)?.execute([id])?;
+    }
+    Ok(())
+}
+
+/// The newest change the last whole sync saw (ms); `None`: there was none.
+fn last_sync(conn: &Connection, s: &Source) -> rusqlite::Result<Option<i64>> {
+    let at: Option<String> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [since_key(s)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(at.and_then(|t| t.parse().ok()))
+}
+
+/// The server's items in the catalog, by month (`2026-12`).
+fn known(conn: &Connection, s: &Source) -> rusqlite::Result<HashMap<String, HashSet<ItemId>>> {
+    let mut out: HashMap<String, HashSet<ItemId>> = HashMap::new();
+    let Some(root) = root_id(conn, s)? else {
+        return Ok(out);
+    };
+    let mut st = conn.prepare("SELECT rel_path FROM asset_paths WHERE root_id = ?1")?;
+    let mut rows = st.query([root])?;
+    while let Some(r) = rows.next()? {
+        let rel = pathbytes::from_bytes(r.get_ref(0)?.as_blob()?);
+        let mut parts = rel.iter().map(|p| p.to_string_lossy());
+        if let (Some(y), Some(m), Some(item)) = (parts.next(), parts.next(), parts.next())
+            && let Some(item) = remote::unhex(&item)
+        {
+            out.entry(format!("{y}-{m}")).or_default().insert(item);
+        }
+    }
+    Ok(out)
+}
+
+/// How a sync went.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Synced {
+    pub put: u64,
+    pub gone: u64,
+}
+
+/// Why a sync stopped. What it wrote stays; the next one goes on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stopped {
+    Server(Fault),
+    /// The catalog could not be read or written.
+    Catalog,
+    /// Asked to.
+    Asked,
+}
+
+impl From<Fault> for Stopped {
+    fn from(f: Fault) -> Stopped {
+        Stopped::Server(f)
+    }
+}
+
+/// Brings the catalog in `data` up to date with the server (AC-IMM-5, AC-IMM-6). Blocking, on a thread of
+/// its own. `step(done)` hears how many items have come and answers whether to go on.
+pub fn sync(
+    server: &Immich,
+    source: &Source,
+    data: &Path,
+    shelf: &Shelf,
+    step: &mut dyn FnMut(u64) -> bool,
+) -> Result<Synced, Stopped> {
+    if !shelf.open(*source) {
+        return Err(Stopped::Catalog);
+    }
+    let read = || db::open_reader(data).map_err(|_| Stopped::Catalog);
+    let since = last_sync(&read()?, source).map_err(|_| Stopped::Catalog)?;
+    let mut out = Synced::default();
+    let newest = pull(server, source, shelf, since, &mut out, step)?;
+    let mut newest = newest.max(since.unwrap_or(0));
+    // what is not on the server's timeline any more leaves (a delete is no change an item could tell); what
+    // is there and not here (out of the archive, say) is fetched by reading it all once more
+    if !settle(server, source, &read()?, shelf, &mut out, step)? && since.is_some() {
+        newest = pull(server, source, shelf, None, &mut out, step)?.max(newest);
+        settle(server, source, &read()?, shelf, &mut out, step)?;
+    }
+    match shelf.ask(Write::Synced(*source, newest)) {
+        Some(_) => Ok(out),
+        None => Err(Stopped::Catalog),
+    }
+}
+
+/// Fetches the pages; the newest change among them.
+fn pull(
+    server: &Immich,
+    source: &Source,
+    shelf: &Shelf,
+    since: Option<i64>,
+    out: &mut Synced,
+    step: &mut dyn FnMut(u64) -> bool,
+) -> Result<i64, Stopped> {
+    let (mut newest, mut page) = (0, Some(1));
+    while let Some(n) = page {
+        if !step(out.put) {
+            return Err(Stopped::Asked);
+        }
+        let found = server.page(n, since)?;
+        out.put += found.assets.len() as u64;
+        newest = found
+            .assets
+            .iter()
+            .map(|a| a.changed)
+            .fold(newest, i64::max);
+        // (a server that says "more" for ever is not followed for ever)
+        page = found
+            .next
+            .filter(|next| *next > n && !found.assets.is_empty());
+        if !found.assets.is_empty() {
+            let changed = shelf
+                .ask(Write::Put(*source, found.assets))
+                .ok_or(Stopped::Catalog)?;
+            for item in changed {
+                lucidra_sources::open::stale(&Remote {
+                    source: *source,
+                    item,
+                });
+            }
+        }
+    }
+    step(out.put);
+    Ok(newest)
+}
+
+/// Compares the months; `false`: the server has items the catalog lacks.
+fn settle(
+    server: &Immich,
+    source: &Source,
+    conn: &Connection,
+    shelf: &Shelf,
+    out: &mut Synced,
+    step: &mut dyn FnMut(u64) -> bool,
+) -> Result<bool, Stopped> {
+    let mut here = known(conn, source).map_err(|_| Stopped::Catalog)?;
+    let mut whole = true;
+    let mut gone: Vec<ItemId> = Vec::new();
+    for (name, count) in server.months()? {
+        let month = here
+            .remove(name.get(..7).unwrap_or(&name))
+            .unwrap_or_default();
+        if month.len() as u64 == count {
+            continue;
+        }
+        if !step(out.put) {
+            return Err(Stopped::Asked);
+        }
+        let there: HashSet<ItemId> = server.month(&name)?.into_iter().collect();
+        whole &= there.is_subset(&month);
+        gone.extend(month.difference(&there));
+    }
+    gone.extend(here.into_values().flatten());
+    if !gone.is_empty() {
+        out.gone += gone.len() as u64;
+        shelf
+            .ask(Write::Gone(*source, gone))
+            .ok_or(Stopped::Catalog)?;
+    }
+    Ok(whole)
+}
+
+#[cfg(test)]
+#[path = "remote_tests.rs"]
+mod tests;

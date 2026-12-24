@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
+use lucidra_core::remote;
 use rusqlite::Connection;
 
 use crate::db::{self, Root};
@@ -146,6 +147,10 @@ impl Catalog {
     pub fn path(&self, item: u32) -> Option<PathBuf> {
         let it = self.items.get(item as usize)?;
         let mut path = self.dir_path(it.dir)?;
+        // (a server's item has a folder of its own, left out of the tree: it is in the id)
+        if remote::is_remote(&path) {
+            path.push(remote::hex(it.id.last_chunk::<16>()?));
+        }
         path.push(&*it.name);
         Some(path)
     }
@@ -323,7 +328,10 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
         let Some(f) = facts.get(&id) else { continue };
         // the folder chain under the root, made as it is first met (rows come in path order:
         // most share the previous row's folder, which is then reused without a lookup)
-        let parent = rel.parent().unwrap_or(Path::new(""));
+        let mut parent = rel.parent().unwrap_or(Path::new(""));
+        if remote::is_remote(&cat.roots[root as usize].path) {
+            parent = parent.parent().unwrap_or(parent);
+        }
         if let Some((r0, p0, d0)) = &last
             && *r0 == root
             && p0 == parent

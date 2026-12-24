@@ -34,6 +34,8 @@ pub const OLDEST: u32 = 2;
 pub const PAGE: u32 = 1000;
 /// The longest answer read: a page of items is ~1.5 MB, a preview ~1 MB.
 const LONGEST: u64 = 64 << 20;
+/// The largest photo file fetched (a film is streamed).
+const LARGEST: u64 = 2 << 30;
 
 /// What "Test connection" found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,10 +134,13 @@ impl Immich {
         &self.base
     }
 
-    /// The address and header mpv plays the film at.
-    pub fn film(&self, item: &ItemId) -> (String, String) {
-        let url = format!("{}/api/assets/{}/video/playback", self.base, uuid(item));
-        (url, format!("x-api-key: {}", self.key))
+    /// The address and header mpv plays the film at, once the server has shown it answers there itself: mpv
+    /// follows a redirect and would take the key along (its options forbid it too, where it knows them).
+    pub fn film(&self, item: &ItemId) -> Result<(String, String), Fault> {
+        let at = format!("/assets/{}/video/playback", uuid(item));
+        self.ask_for("GET", &at, None, Some("bytes=0-0"))?;
+        let url = format!("{}/api{at}", self.base);
+        Ok((url, format!("x-api-key: {}", self.key)))
     }
 
     /// Asks the server who it is and what the key may see (one press of "Test connection").
@@ -246,18 +251,26 @@ impl Immich {
             Size::Preview => format!("/assets/{id}/thumbnail?size=preview"),
             Size::Original => format!("/assets/{id}/original"),
         };
+        let most = if size == Size::Original {
+            LARGEST
+        } else {
+            LONGEST
+        };
         let mut body = self.ask("GET", &at, None)?.into_body().into_reader();
         let words = |e: io::Error| Fault::Unreachable(e.to_string());
         let part = to.with_extension(format!("part{:?}", std::thread::current().id()));
         let done = (|| {
             let mut file = std::fs::File::create(&part)?;
-            let mut chunk = vec![0; 128 << 10];
+            let (mut chunk, mut got) = (vec![0; 128 << 10], 0);
             loop {
                 if stop() {
                     return Err(io::Error::from(io::ErrorKind::Interrupted));
                 }
-                match body.read(&mut chunk)? {
+                let n = body.read(&mut chunk)?;
+                got += n as u64;
+                match n {
                     0 => break,
+                    _ if got > most => return Err(io::ErrorKind::FileTooLarge.into()),
                     n => file.write_all(&chunk[..n])?,
                 }
             }
@@ -283,18 +296,32 @@ impl Immich {
         read(self.ask(method, at, Some(body))?)
     }
 
-    /// The one place that talks to the server.
     fn ask(
         &self,
         method: &str,
         at: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<ureq::http::Response<ureq::Body>, Fault> {
+        self.ask_for(method, at, body, None)
+    }
+
+    /// The one place that talks to the server.
+    fn ask_for(
+        &self,
+        method: &str,
+        at: &str,
+        body: Option<&serde_json::Value>,
+        range: Option<&str>,
+    ) -> Result<ureq::http::Response<ureq::Body>, Fault> {
         let request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}/api{at}", self.base))
             .header("x-api-key", &self.key)
             .header("Accept", "application/json, */*");
+        let request = match range {
+            Some(r) => request.header("Range", r),
+            None => request,
+        };
         let bad = |e: ureq::http::Error| Fault::Unreachable(e.to_string());
         let answer = match body {
             Some(b) => {

@@ -19,9 +19,10 @@ pub fn load(base: &str) -> Result<String, NoKeyring> {
     (entry(base)?.get_password()).map_err(|e| NoKeyring(e.to_string()))
 }
 
-/// Gone, or was never there.
-pub fn forget(base: &str) {
-    if let Ok(entry) = entry(base) {
-        let _ = entry.delete_credential();
+/// `Ok`: it is gone, or was never there. Anything else is told: a key the user thinks is removed must be.
+pub fn forget(base: &str) -> Result<(), NoKeyring> {
+    match entry(base)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(NoKeyring(e.to_string())),
     }
 }

@@ -24,6 +24,7 @@ pub mod kind;
 pub mod pathbytes;
 pub mod people;
 pub mod probe;
+pub mod remote;
 pub mod search;
 pub mod seek;
 pub mod tagging;
@@ -288,6 +289,8 @@ enum Msg {
         Vec<(people::FaceId, people::PersonRef)>,
         mpsc::SyncSender<bool>,
     ),
+    /// A server's items ([`remote`]), answered once they are in the catalog.
+    Remote(remote::Write, mpsc::SyncSender<remote::Answer>),
     Shutdown,
 }
 
@@ -400,6 +403,11 @@ impl Library {
     /// Where the tagging driver writes (AC-TAG-6b).
     pub fn tag_sink(&self) -> TagSink {
         TagSink(self.tx.clone())
+    }
+
+    /// Where a server's sync writes.
+    pub fn shelf(&self) -> remote::Shelf {
+        remote::Shelf(self.tx.clone())
     }
 
     pub fn send(&self, cmd: Cmd) {
@@ -631,6 +639,14 @@ impl Core {
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
                     Msg::Tag(w, ack) => {
                         let _ = ack.send(run.writer.tag(&w).is_ok());
+                    }
+                    Msg::Remote(w, ack) => {
+                        if let Err(e) = remote::run(&mut run.writer, w, &ack) {
+                            eprintln!("nyra: server items not written: {e}");
+                            self.emit(Event::WriteFailed(e.to_string()));
+                        }
+                        run.dirty = true;
+                        self.refresh_states(&mut run);
                     }
                     Msg::Faces(w, ack) => {
                         let _ = ack.send(run.writer.tag_faces(&w).is_ok());
@@ -984,6 +1000,11 @@ impl Core {
     }
 
     fn queue(&self, run: &mut Run, id: i64) {
+        // (a server's items come by their own sync; there is no folder to walk)
+        let server = |r: &db::Root| r.id == id && lucidra_core::remote::is_remote(&r.path);
+        if run.writer.roots().is_ok_and(|all| all.iter().any(server)) {
+            return;
+        }
         if run.running != Some(id) && !run.queue.contains(&id) {
             if run.running.is_none() && run.queue.is_empty() {
                 run.round = 0;
@@ -1262,7 +1283,9 @@ fn reachable(paths: Vec<PathBuf>) -> Vec<bool> {
         .name("lucidra-reach".into())
         .spawn(move || {
             for (i, p) in paths.iter().enumerate() {
-                if tx.send((i, p.is_dir())).is_err() {
+                // (a server is not looked for here: whether it answers shows when it is asked)
+                let there = lucidra_core::remote::is_remote(p) || p.is_dir();
+                if tx.send((i, there)).is_err() {
                     return;
                 }
             }

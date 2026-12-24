@@ -6,3 +6,4 @@ pub mod address;
 pub mod fake;
 pub mod immich;
 pub mod keys;
+pub mod open;
