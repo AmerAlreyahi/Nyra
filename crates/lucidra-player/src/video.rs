@@ -54,7 +54,7 @@ pub fn is_subtitle(path: &Path) -> bool {
 }
 
 /// The options the video engine starts with (and that Settings › Player changes).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct VideoOptions {
     /// Hardware decoding (AC-VIDEO-12): copy-back decoders on the software render path.
     pub hwdec: bool,
@@ -73,6 +73,16 @@ pub struct VideoOptions {
     pub shaders: Option<std::path::PathBuf>,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-video` use `"null"`.
     pub audio_out: Option<String>,
+    /// Where a server's film (`lucidra_core::remote`) is. Asked on the engine's own thread as the film opens
+    /// (it may block); its error is the failure's words.
+    pub server: Option<fn(&std::path::Path) -> Result<Address, String>>,
+}
+
+/// A film's address on a server, and the header its server wants (it goes to no other).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Address {
+    pub url: String,
+    pub header: String,
 }
 
 impl Default for VideoOptions {
@@ -86,6 +96,7 @@ impl Default for VideoOptions {
             card: false,
             shaders: None,
             audio_out: None,
+            server: None,
         }
     }
 }

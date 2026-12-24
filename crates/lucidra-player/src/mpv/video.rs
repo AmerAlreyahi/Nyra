@@ -86,6 +86,8 @@ struct Core {
     frames: Arc<Frames>,
     /// Frames stay on the graphics card ([`card`]).
     card: AtomicBool,
+    /// [`VideoOptions::server`].
+    server: Option<fn(&Path) -> Result<crate::video::Address, String>>,
 }
 
 impl std::ops::Deref for Core {
@@ -204,6 +206,7 @@ impl VideoMpv {
             }),
             frames: frames.clone(),
             card: AtomicBool::new(false),
+            server: options.server,
         });
         let yes_no = |on: bool| CString::from(if on { c"yes" } else { c"no" });
         let mut opts: Vec<(&CStr, CString)> = vec![

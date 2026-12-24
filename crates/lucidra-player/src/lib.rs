@@ -12,7 +12,7 @@ pub mod video_view;
 
 pub use engine::{AudioOptions, Event, PlaybackEngine, ReplayGain};
 pub use queue::{Advance, Queue, Repeat};
-pub use video::{Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions};
+pub use video::{Address, Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions};
 pub use video_view::{VideoSize, View};
 
 /// Gives the memory the allocator keeps after a video engine is freed back to the system

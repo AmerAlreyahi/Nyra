@@ -2,11 +2,15 @@
 //! The event thread: file loading, tracks, mpv events.
 
 use super::*;
+use crate::video::Address;
+use lucidra_core::remote;
 
 /// How mpv may open what it is about to.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Way {
     Link,
+    /// A server's film: its address is asked for.
+    Server,
     /// A file, once it was looked at ([`refuse`]).
     File,
     Refused(&'static str),
@@ -21,7 +25,10 @@ pub(super) fn way(asked: Option<(&Path, &CStr)>, next: &CStr) -> Way {
             true => Way::Link,
             false => Way::Refused("a link that leads to a file"),
         },
-        Some((_, given)) if given == next => Way::File,
+        Some((file, given)) if given == next => match remote::is_remote(file) {
+            true => Way::Server,
+            false => Way::File,
+        },
         _ => Way::Refused("not what was asked for"),
     }
 }
@@ -37,8 +44,13 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
     let asked = core.shared().load.clone();
     let why = match way(asked.as_ref().map(|l| (l.file.as_path(), &*l.path)), &name) {
         Way::Link => return link(core, api, &path),
-        Way::File => refuse(&path),
-        Way::Refused(why) => Some(why),
+        Way::Server => match core.server.map(|find| find(&path)) {
+            Some(Ok(at)) => return server(core, api, &at),
+            Some(Err(why)) => Some(why),
+            None => Some("no server".into()),
+        },
+        Way::File => refuse(&path).map(String::from),
+        Way::Refused(why) => Some(why.into()),
     };
     if let Some(why) = why {
         // (an unknown protocol fails at once, without touching the disk or the network)
@@ -60,7 +72,7 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
             drop(s);
             on_event(VideoEvent::Failed {
                 path: l.file.clone(),
-                message: why.to_string(),
+                message: why,
             });
         }
         return;
@@ -126,7 +138,30 @@ fn link(core: &Core, api: &ffi::VideoApi, path: &Path) {
         quick::set(core, api, c"file-local-options/demuxer", c"playlist");
         return;
     }
-    // All else is FFmpeg's to read, not mpv's own formats that name files (EDL, cue): a live stream is a
+    net_alone(core, api);
+}
+
+/// A server's film: opened at its address, with the header its server wants, for this film alone.
+fn server(core: &Core, api: &ffi::VideoApi, at: &Address) {
+    for (name, value) in [
+        (c"file-local-options/network-timeout", c"20"),
+        (c"file-local-options/demuxer-max-bytes", c"48MiB"),
+        (c"file-local-options/demuxer-max-back-bytes", c"16MiB"),
+        // (FFmpeg repeats the header wherever a redirect leads)
+        (c"file-local-options/stream-lavf-o", c"max_redirects=0"),
+    ] {
+        quick::set(core, api, name, value);
+    }
+    // (a comma would start a second header)
+    let header = cstring(&at.header.replace(',', r"\,"));
+    quick::set(core, api, c"file-local-options/http-header-fields", &header);
+    quick::set(core, api, c"stream-open-filename", &cstring(&at.url));
+    net_alone(core, api);
+}
+
+/// What is read from the net leads to nothing but the net.
+fn net_alone(core: &Core, api: &ffi::VideoApi) {
+    // It is FFmpeg's to read, not mpv's own formats that name files (EDL, cue): a live stream is a
     // list of pieces, and FFmpeg keeps to these kinds of address for them, never a file. (`%n%`: mpv's
     // quoting of a value with commas in it.)
     const NET: &str = "http,https,tls,tcp,udp,rtp,rtsp,rtmp,rtmps,mmsh,mmst,httpproxy,crypto,data";
