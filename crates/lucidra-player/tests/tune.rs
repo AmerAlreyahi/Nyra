@@ -148,7 +148,8 @@ fn ac_pf_2_brightness_and_shape_change_the_picture() {
     };
     p.engine.set_look(&look, false);
     let until = Instant::now() + Duration::from_secs(5);
-    while p.engine.frames().display() != (320, 240) {
+    // (an older libmpv, Ubuntu 22.04's, rounds it to 239)
+    while !matches!(p.engine.frames().display(), (320, 239..=240)) {
         assert!(
             Instant::now() < until,
             "4:3 is {:?}",
