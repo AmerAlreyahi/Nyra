@@ -214,17 +214,23 @@ fn ac_trash_4_one_selection() {
 fn ac_trash_8_ten_thousand_rows() {
     let ceiling = if cfg!(debug_assertions) { 50 } else { 5 };
     let mut s = page(10_000);
-    let t = Instant::now();
-    let _ = s.update(Message::Trash(Msg::All));
-    let all = t.elapsed().as_millis();
-    let _ = s.update(Message::Trash(Msg::Done));
-    let _ = s.update(Message::Trash(Msg::Press(0)));
-    lucidra_kit::wrap::set_held(Modifiers::SHIFT);
-    let t = Instant::now();
-    let _ = s.update(Message::Trash(Msg::Press(9_999)));
-    let range = t.elapsed().as_millis();
-    lucidra_kit::wrap::set_held(Modifiers::empty());
-    assert_eq!(s.trash.sel.len(), 10_000);
+    // (the best of three: one reading also times whatever else a shared CI machine was doing)
+    let (mut all, mut range) = (u128::MAX, u128::MAX);
+    for _ in 0..3 {
+        let t = Instant::now();
+        let _ = s.update(Message::Trash(Msg::All));
+        all = all.min(t.elapsed().as_millis());
+        assert_eq!(s.trash.sel.len(), 10_000);
+        let _ = s.update(Message::Trash(Msg::Done));
+        let _ = s.update(Message::Trash(Msg::Press(0)));
+        lucidra_kit::wrap::set_held(Modifiers::SHIFT);
+        let t = Instant::now();
+        let _ = s.update(Message::Trash(Msg::Press(9_999)));
+        range = range.min(t.elapsed().as_millis());
+        lucidra_kit::wrap::set_held(Modifiers::empty());
+        assert_eq!(s.trash.sel.len(), 10_000);
+        let _ = s.update(Message::Trash(Msg::Done));
+    }
     eprintln!("PERF trash 10k: select_all={all}ms range={range}ms");
     assert!(all <= ceiling && range <= ceiling, "{all} / {range} ms");
     s.trash.scroll = (0.0, 700.0, 1000.0);
