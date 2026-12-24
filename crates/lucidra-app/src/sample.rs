@@ -176,8 +176,14 @@ impl Sample {
 
 /// Blocking: writes the sound and starts it, over and over.
 fn start(options: &VideoOptions, eq: Equaliser) -> Option<Playing> {
-    let file = std::env::temp_dir().join(format!("nyra-sea-{}.wav", std::process::id()));
-    std::fs::write(&file, sea()).ok()?;
+    // (Nyra's own folder, not the shared temporary one, and never through a file somebody put there)
+    let dir = lucidra_core::paths::cache_dir()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let file = dir.join(format!("sea-{}.wav", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let mut to = std::fs::File::create_new(&file).ok()?;
+    std::io::Write::write_all(&mut to, &sea()).ok()?;
+    drop(to);
     let gone = Arc::new(Gone(file.clone()));
     let engine = VideoMpv::new(options, |_: VideoEvent| {}).ok()?;
     engine.set_equaliser(eq.on.then(|| eq.gains()));
