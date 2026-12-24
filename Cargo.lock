@@ -2969,6 +2969,7 @@ dependencies = [
  "blake3",
  "keyring",
  "lucidra-core",
+ "md5",
  "rustls",
  "serde",
  "serde_json",

@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Immich's API, as far as Nyra needs it (docs/specs/immich.md; checked against 4.0.1). Blocking: every
 //! call belongs on a worker thread. The key goes in a header, never in an address.
-use std::io::{self, Read, Write};
+use std::io::Read;
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
 
 use lucidra_core::remote::{self, Asset, ItemId, Page, Source, civil};
 use serde::Deserialize;
@@ -95,29 +93,11 @@ impl std::fmt::Debug for Immich {
 
 impl Immich {
     /// `base` as [`crate::address::base`] gives it.
-    // ponytail: ring has no post-quantum key exchange (rustls marks its provider deprecated for that), as in
-    // lucidra-update. A server with a certificate of its own making is refused: offer to trust it when asked.
-    #[allow(deprecated)]
     pub fn new(base: &str, key: &str) -> Immich {
-        let tls = ureq::tls::TlsConfig::builder()
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .build();
-        let agent = ureq::Agent::config_builder()
-            .tls_config(tls)
-            .user_agent("Nyra")
-            .http_status_as_error(false)
-            // (a redirect could take the key's header to another host)
-            .max_redirects(0)
-            .timeout_connect(Some(Duration::from_secs(5)))
-            .timeout_recv_response(Some(Duration::from_secs(20)))
-            .timeout_recv_body(Some(Duration::from_secs(120)))
-            .max_idle_connections_per_host(8)
-            .build()
-            .into();
         Immich {
             base: base.to_string(),
             key: key.trim().to_string(),
-            agent,
+            agent: crate::web::agent(),
         }
     }
 
@@ -253,31 +233,8 @@ impl Immich {
         } else {
             LONGEST
         };
-        let mut body = self.ask("GET", &at, None)?.into_body().into_reader();
-        let words = |e: io::Error| Fault::Unreachable(e.to_string());
-        let part = to.with_extension(format!("part{:?}", std::thread::current().id()));
-        let done = (|| {
-            let mut file = own_file(&part)?;
-            let (mut chunk, mut got) = (vec![0; 128 << 10], 0);
-            loop {
-                if stop() {
-                    return Err(io::Error::from(io::ErrorKind::Interrupted));
-                }
-                let n = body.read(&mut chunk)?;
-                got += n as u64;
-                match n {
-                    0 => break,
-                    _ if got > most => return Err(io::ErrorKind::FileTooLarge.into()),
-                    n => file.write_all(&chunk[..n])?,
-                }
-            }
-            drop(file);
-            std::fs::rename(&part, to)
-        })();
-        if done.is_err() {
-            let _ = std::fs::remove_file(&part);
-        }
-        done.map_err(words)
+        let body = self.ask("GET", &at, None)?.into_body().into_reader();
+        crate::web::save(body, to, most, stop).map_err(|e| Fault::Unreachable(e.to_string()))
     }
 
     fn get<T: DeserializeOwned>(&self, at: &str) -> Result<T, Fault> {
@@ -338,15 +295,6 @@ impl Immich {
     }
 }
 
-/// A new file only this user can read.
-fn own_file(at: &Path) -> io::Result<std::fs::File> {
-    let mut how = std::fs::OpenOptions::new();
-    how.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut how, 0o600);
-    how.open(at)
-}
-
 fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result<T, Fault> {
     let mut text = Vec::new();
     let mut body = answer.into_body().into_reader().take(LONGEST);
@@ -355,7 +303,7 @@ fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result
 }
 
 /// The server and one of its users, in 16 bytes (ADR 0031 §2).
-fn source(base: &str, user: &ItemId) -> Source {
+pub(crate) fn source(base: &str, user: &[u8]) -> Source {
     let mut h = blake3::Hasher::new();
     h.update(crate::address::short(base).as_bytes());
     h.update(&[0]);
@@ -391,7 +339,7 @@ fn days(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// "2026-12-05T04:48:00.000Z" (or with "+02:00") in ms.
-fn instant(text: &str) -> Option<i64> {
+pub(crate) fn instant(text: &str) -> Option<i64> {
     let n = |r: std::ops::Range<usize>| text.get(r)?.parse::<i64>().ok();
     let day = days(n(0..4)?, n(5..7)?, n(8..10)?);
     let secs = n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?;

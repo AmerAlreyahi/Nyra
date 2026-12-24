@@ -17,6 +17,9 @@ serde = { version = "1", default-features = false, features = ["std", "derive"] 
 serde_json = { version = "1", default-features = false, features = ["std"] }
 # A server's 16-byte number from its address and user; in the tree through lucidra-library. CC0 OR Apache-2.0.
 blake3 = { version = "1", default-features = false }
+# OpenSubsonic's sign-in is an MD5 of the password and a salt: its rule, not our choice. In the tree already
+# (one small file, no dependencies). Apache-2.0 OR MIT.
+md5 = { version = "0.8", default-features = false }
 # The keys, in the system's own keyring: Credential Manager, the macOS keychain, the Secret Service (over the
 # zbus the media keys use; `v1`: that one store per system). MIT OR Apache-2.0.
 keyring = { version = "4", default-features = false, features = ["v1"] }

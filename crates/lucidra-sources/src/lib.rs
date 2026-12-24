@@ -7,3 +7,5 @@ pub mod fake;
 pub mod immich;
 pub mod keys;
 pub mod open;
+pub mod subsonic;
+mod web;

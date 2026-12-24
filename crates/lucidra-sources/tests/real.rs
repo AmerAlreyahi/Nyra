@@ -59,3 +59,36 @@ fn ac_imm_a_real_server_is_read_whole() {
     assert_eq!(now(&c), was);
     let _ = std::fs::remove_file(&to);
 }
+
+/// The same for a music server: `NYRA_SUBSONIC`, `NYRA_SUBSONIC_USER` and `NYRA_SUBSONIC_PASSWORD`, the one in
+/// `scripts/servers/navidrome`.
+#[test]
+#[ignore = "needs a server"]
+fn ac_sub_a_real_music_server_is_read_whole() {
+    use lucidra_sources::subsonic::{Fault, Subsonic};
+    let of = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
+    let (base, user) = (of("NYRA_SUBSONIC"), of("NYRA_SUBSONIC_USER"));
+    let c = Subsonic::new(&base, &user, &of("NYRA_SUBSONIC_PASSWORD"));
+    println!("{:?}", c.check().unwrap());
+    let wrong = Subsonic::new(&base, &user, "wrong");
+    assert_eq!(wrong.check(), Err(Fault::WrongPassword));
+    let songs = c.songs(0).unwrap();
+    assert_eq!(songs.len() as u64, c.scan().unwrap().unwrap().songs);
+    assert_eq!(c.songs(songs.len() as u32).unwrap(), []);
+    let one = &songs[0];
+    println!("{one:?}");
+    let to = std::env::temp_dir().join("nyra-real-cover");
+    let go = || false;
+    c.cover(one.cover.as_ref().unwrap(), 300, &to, &go).unwrap();
+    assert!(std::fs::metadata(&to).unwrap().len() > 100);
+    std::fs::remove_file(&to).unwrap();
+    // (Navidrome gives a picture of its own for what it does not know: only that nothing breaks)
+    let _ = c.cover("nope", 300, &to, &go);
+    let _ = std::fs::remove_file(&to);
+    c.favorite(&[&one.id], true).unwrap();
+    assert!(c.favorites().unwrap().iter().any(|s| s.id == one.id));
+    c.favorite(&[&one.id], false).unwrap();
+    assert!(c.favorites().unwrap().iter().all(|s| s.id != one.id));
+    c.played(&one.id, false).unwrap();
+    c.played(&one.id, true).unwrap();
+}

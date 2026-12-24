@@ -15,7 +15,7 @@ This file is written by `python3 scripts/third-party.py`; do not edit it by hand
 | Inter, JetBrains Mono, Noto Sans Arabic | Fonts | OFL-1.1 |
 | libjpeg-turbo | JPEG decoding | BSD-3-Clause, IJG, Zlib |
 
-## Rust libraries (48)
+## Rust libraries (49)
 
 Every library the crates depend on directly.
 
@@ -38,6 +38,7 @@ Every library the crates depend on directly.
 | `libc` | MIT OR Apache-2.0 |
 | `libloading` | ISC |
 | `lofty` | MIT OR Apache-2.0 |
+| `md5` | Apache-2.0 OR MIT |
 | `minisign-verify` | MIT |
 | `moxcms` | BSD-3-Clause OR Apache-2.0 |
 | `objc2` | MIT |
