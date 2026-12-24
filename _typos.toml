@@ -63,3 +63,5 @@ fre = "fre"
 FOF = "FOF"
 # "caf\xe9" in non-UTF-8 file name tests (a byte string: the bytes of "café" in Latin-1)
 caf = "caf"
+# a field of Windows' FORMATETC (crates/lucidra-platform/src/dropped.rs)
+ptd = "ptd"
