@@ -488,6 +488,7 @@ pub fn options(s: &Settings) -> VideoOptions {
         volume: s.player.volume(),
         muted: s.player.muted,
         card: crate::view::surface::may_stay_on_card(),
+        shaders: lucidra_core::paths::cache_dir().map(|d| d.join("film-shaders")),
         audio_out: None,
     }
 }

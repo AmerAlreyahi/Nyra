@@ -103,12 +103,18 @@ impl Device {
     }
 }
 
-/// Zeroed bytes.
+/// Zeroed bytes, as the system gives them: a photo's are written once, not twice.
 fn memory(size: u64) -> DeviceResult<Arc<Memory>> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(size as usize)
-        .map_err(|_| crate::DeviceError::OutOfMemory)?;
-    v.resize(size as usize, 0);
+    let size = (size as usize).max(1);
+    let layout =
+        core::alloc::Layout::array::<u8>(size).map_err(|_| crate::DeviceError::OutOfMemory)?;
+    // SAFETY: a layout of at least one byte.
+    let bytes = unsafe { alloc::alloc::alloc_zeroed(layout) };
+    if bytes.is_null() {
+        return Err(crate::DeviceError::OutOfMemory);
+    }
+    // SAFETY: `size` initialised bytes of the global allocator, in a `Vec<u8>`'s own layout.
+    let v = unsafe { Vec::from_raw_parts(bytes, size, size) };
     Ok(Arc::new(Memory(UnsafeCell::new(v))))
 }
 

@@ -171,6 +171,12 @@ impl State {
         };
         let mut state = State::new(start.settings);
         state.pending_show = show;
+        if let Some((size, scale)) = start.opens_at {
+            state.os_scale = scale;
+            state.window_size = size * (1.0 / state.scale_factor());
+            let scale = state.device_scale();
+            state.viewer.opens_at(state.window_size, scale);
+        }
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;

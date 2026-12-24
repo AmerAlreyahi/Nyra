@@ -57,14 +57,25 @@ pub use app::{Message, Options, State};
 
 /// Runs the library window until it closes.
 pub fn run(options: Options) -> iced::Result {
+    use lucidra_core::scale::InterfaceSize;
     // the bundled faces (Inter, Noto Sans Arabic, JetBrains Mono, the icons) into iced's font system
     // a new version that never started well is put back before anything else (ADR 0026 §8)
     if !options.no_settings && updates::boot(lucidra_core::paths::cache_dir()) {
         return Ok(());
     }
     lucidra_kit::text::load();
-    let start = app::load(&options);
-    let window = State::window_settings(&start.settings, &lucidra_platform::monitors::work_areas());
+    let mut start = app::load(&options);
+    let monitors = lucidra_platform::monitors::work_areas();
+    let at = lucidra_core::placement::place(&start.settings.window, &monitors);
+    // (the interface size of the screen it opens on, before anything is laid out or decoded for it;
+    // learnt from the open window it came late, and the first photo was made three times)
+    let a = &mut start.settings.appearance;
+    if let (InterfaceSize::Auto, Some(m)) = (a.interface_size, at.monitor(&monitors)) {
+        a.auto_percent = a.interface_size.percent(Some(m.screen), a.auto_percent);
+    }
+    start.opens_at =
+        lucidra_platform::monitors::scale().map(|s| (at.opens_at(&monitors).into(), s));
+    let window = State::window_settings(&start.settings, &monitors);
     if !options.open.is_empty() {
         iced_winit::reveal::hold(lucidra_kit::motion::OPEN_HOLD);
     }

@@ -627,6 +627,32 @@ fn ac_view_4_a_preview_alone_is_followed_by_the_screen_level() {
     assert!(w.slot().unwrap().ticket.is_none());
 }
 
+/// The window grew before its photo was sharp enough (it opens small, then fills the screen): the
+/// larger screen level is asked for, never all the photo's pixels beside it (76 MB, 2026-12-24).
+#[test]
+fn a_window_that_grew_asks_for_a_larger_screen_level_not_for_everything() {
+    let _one = serial();
+    let mut v = Viewer {
+        viewport: Size::new(900.0, 600.0),
+        ..Viewer::default()
+    };
+    v.show_decoded(
+        vec![PathBuf::from("/p/0.jpg")],
+        0,
+        header(4000, 5000),
+        (500, 625, vec![0; 500 * 625 * 4]),
+        None,
+    );
+    let _ = v.update(
+        Msg::Viewport(Size::new(5120.0, 1440.0)),
+        &mut settings::Viewer::default(),
+        false,
+    );
+    let slot = v.slot().unwrap();
+    assert!(slot.ticket.is_some(), "a larger screen level");
+    assert!(!slot.full_asked, "and nothing else");
+}
+
 #[test]
 fn ac_view_4_the_full_level_waits_for_the_screen_level_and_the_zoom() {
     let _one = serial();

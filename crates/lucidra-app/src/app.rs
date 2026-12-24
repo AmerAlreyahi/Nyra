@@ -335,6 +335,9 @@ pub struct Start {
     pub settings: Settings,
     pub found: Found,
     pub file: Option<std::path::PathBuf>,
+    /// The size the window will open at (the OS's logical px) and the screen's scale, where they are
+    /// known before it does: what is opened with it is prepared for that size.
+    pub opens_at: Option<(Size, f32)>,
 }
 
 /// Reads the settings file once (small, synchronous, before the first frame). Never fails.
@@ -353,6 +356,7 @@ pub fn load(options: &Options) -> Start {
         settings,
         found,
         file,
+        opens_at: None,
     }
 }
 

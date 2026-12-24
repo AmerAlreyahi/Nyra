@@ -659,6 +659,7 @@ fn the_window_opens_on_a_screen_even_when_it_was_saved_off_one() {
     (settings.window.width, settings.window.height) = (1440.0, 900.0);
     let hd = Monitor {
         work: Rect::new(0.0, 0.0, 1920.0, 1032.0),
+        screen: (1920.0, 1032.0),
         primary: true,
     };
     let w = State::window_settings(&settings, &[hd]);
@@ -1621,6 +1622,7 @@ fn owner_2026_12_12_a_restored_unstopped_queue_shows_the_paused_pill_at_start() 
                 settings,
                 found: Found::Missing,
                 file: None,
+                opens_at: None,
             },
             &Options {
                 no_settings: true,
@@ -1959,6 +1961,7 @@ fn breaker_b4_a_cold_start_opens_what_a_forward_opens() {
             settings: Settings::default(),
             found: Found::Missing,
             file: None,
+            opens_at: None,
         },
         &Options {
             no_settings: true,

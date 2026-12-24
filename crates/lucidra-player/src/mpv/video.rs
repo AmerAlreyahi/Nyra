@@ -232,6 +232,14 @@ impl VideoMpv {
         if let Some(ao) = &options.audio_out {
             opts.push((c"ao", cstring(ao)));
         }
+        // (films on the card come from Direct3D 11 to ANGLE, and no other way is tried: looking for them
+        // loaded CUDA and Direct3D 9, 35 MB and 100 ms for every film on an RTX 3090)
+        if cfg!(windows) {
+            opts.push((c"gpu-hwdec-interop", c"d3d11-egl".into()));
+        }
+        if let Some(folder) = options.shaders.as_deref().and_then(Path::to_str) {
+            opts.push((c"gpu-shader-cache-dir", cstring(folder)));
+        }
         for (name, value) in &opts {
             // SAFETY: valid C strings; before initialisation, as the API requires.
             unsafe { (lib.set_option_string)(handle, name.as_ptr(), value.as_ptr()) };

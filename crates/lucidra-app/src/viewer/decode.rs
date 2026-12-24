@@ -46,10 +46,23 @@ impl Viewer {
 
     /// The stage in device px (what the screen level must cover).
     pub(super) fn room(&self) -> (u32, u32) {
-        (
-            (self.viewport.width * self.scale).ceil().max(1.0) as u32,
-            (self.viewport.height * self.scale).ceil().max(1.0) as u32,
-        )
+        let px = |side: f32| (side * self.scale).ceil().max(1.0) as u32;
+        let (w, h) = (px(self.viewport.width), px(self.viewport.height));
+        match self.opening {
+            Some((at, until)) if Instant::now() < until => (w.max(at.0), h.max(at.1)),
+            _ => (w, h),
+        }
+    }
+
+    /// The window is about to open with a stage of `size` px at `scale`: photos are decoded for it
+    /// from now on.
+    pub fn opens_at(&mut self, size: Size, scale: f32) {
+        self.scale = scale;
+        self.viewport = size;
+        self.opening = Some((
+            self.room(),
+            Instant::now() + lucidra_kit::motion::OPEN_SETTLES,
+        ));
     }
 
     /// Asks the pool for what the window lacks, cancels what left it, trims the LRU.
@@ -119,7 +132,7 @@ impl Viewer {
             // (a screen level decoded for this stage already: never asked again, even if a
             // decoder gave fewer pixels than the fit; a preview alone is always followed up)
             let asked_enough = slot.asked.0 >= room.0 && slot.asked.1 >= room.1;
-            if covered || (screen.is_some() && asked_enough) {
+            if covered || ((screen.is_some() || slot.coming) && asked_enough) {
                 continue;
             }
             slot.asked = room;
@@ -161,6 +174,10 @@ impl Viewer {
         let (Some(level), Some(h)) = (&slot.level, slot.header) else {
             return false;
         };
+        // (a screen level for another stage size is on its way: the window opened larger, or grew)
+        if slot.ticket.is_some() {
+            return false;
+        }
         // (a preview alone says nothing: the screen level is on its way; the full one is never
         // asked for before it; nor when it would give no more pixels than the screen level. For
         // RAW, Stage::Screen is the embedded JPEG preview, so zooming past its resolution still
@@ -401,6 +418,7 @@ impl Viewer {
                 };
                 if (level.stage == Stage::Screen || level.stage == Stage::Full) && alpha.is_some() {
                     slot.ticket = None;
+                    slot.coming = true;
                     slot.open_allows_develop = false;
                     slot.preview_missing = false;
                 }
@@ -451,6 +469,7 @@ impl Viewer {
         let Some(slot) = self.live_slot(path, generation) else {
             return;
         };
+        slot.coming &= level.stage < Stage::Screen;
         if upload::better(slot.level.as_ref(), &level, want_flip) {
             slot.flip_asked = false;
             let old = slot.level.replace(level);

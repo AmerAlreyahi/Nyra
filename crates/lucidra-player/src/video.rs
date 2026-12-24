@@ -62,6 +62,10 @@ pub struct VideoOptions {
     /// Keep the frames on the graphics card where this PC can (ADR 0029); else, and by default, the
     /// software renderer's bytes.
     pub card: bool,
+    /// Where mpv keeps the drawing programs it compiled for the card, so that the next film starts
+    /// without that (`None`: compiled for every film).
+    // ponytail: never emptied; ~15 KB each, a few per kind of film. Bound it if a cache grows past a few MB.
+    pub shaders: Option<std::path::PathBuf>,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-video` use `"null"`.
     pub audio_out: Option<String>,
 }
@@ -73,6 +77,7 @@ impl Default for VideoOptions {
             volume: 80,
             muted: false,
             card: false,
+            shaders: None,
             audio_out: None,
         }
     }

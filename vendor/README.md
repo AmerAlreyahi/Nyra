@@ -13,9 +13,12 @@ Remove this folder and the patch line when the app moves to an iced release that
 
 ## iced_wgpu 0.14.0 (MIT, `LICENSES/MIT-iced.txt`)
 
-One change, marked `NYRA:` in `src/engine.rs`, `src/quad.rs` and `src/triangle.rs`: the drawing pipelines are made side
+Marked `NYRA:`. In `src/engine.rs`, `src/quad.rs` and `src/triangle.rs`: the drawing pipelines are made side
 by side instead of one after another. Each waits for the driver to compile its shaders, and the window waits for all of
 them. Guard: `crates/lucidra-app/tests/start_side_by_side.rs`.
+
+And in `src/image/cache.rs`: what a photo was sent to the card in is freed when it is there (it was kept: as much memory
+again as the largest photos shown).
 
 Remove this folder and the patch line when iced does the same.
 

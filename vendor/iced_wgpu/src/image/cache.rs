@@ -420,6 +420,9 @@ mod worker {
     use std::sync::mpsc;
     use std::thread;
 
+    /// The least a chunk of the belt holds.
+    const BELT: u64 = 4 * 1024 * 1024;
+
     pub struct Worker {
         jobs: mpsc::SyncSender<Job>,
         quit: mpsc::SyncSender<()>,
@@ -445,7 +448,7 @@ mod worker {
                 backend,
                 texture_layout,
                 shell: shell.clone(),
-                belt: wgpu::util::StagingBelt::new(4 * 1024 * 1024),
+                belt: wgpu::util::StagingBelt::new(BELT),
                 jobs: jobs_receiver,
                 output: work_sender,
                 quit: quit_receiver,
@@ -611,9 +614,14 @@ mod worker {
             let output = self.output.clone();
             let shell = self.shell.clone();
 
-            self.belt.finish();
+            // NYRA: a belt keeps every chunk it ever made, and a photo's are as large as the photo.
+            let mut belt = std::mem::replace(
+                &mut self.belt,
+                wgpu::util::StagingBelt::new(BELT),
+            );
+            belt.finish();
             let submission = self.queue.submit([encoder.finish()]);
-            self.belt.recall();
+            drop(belt);
 
             let bind_group = atlas.bind_group().clone();
 

@@ -61,6 +61,8 @@ impl Rect {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Monitor {
     pub work: Rect,
+    /// The whole screen's size.
+    pub screen: (f32, f32),
     pub primary: bool,
 }
 
@@ -142,6 +144,24 @@ pub fn place(saved: &Window, monitors: &[Monitor]) -> Placement {
             rect.y.clamp(work.y, work.bottom() - h),
         )),
         maximized,
+    }
+}
+
+impl Placement {
+    /// The monitor it opens on (`None`: none is known).
+    pub fn monitor<'a>(&self, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
+        let (x, y) = self.at?;
+        monitors.first()?;
+        let work = nearest(&Rect::new(x, y, self.width, self.height), monitors);
+        monitors.iter().find(|m| m.work == work)
+    }
+
+    /// The size the window has once it is open: a maximised one fills its screen.
+    pub fn opens_at(&self, monitors: &[Monitor]) -> (f32, f32) {
+        match self.monitor(monitors) {
+            Some(m) if self.maximized => (m.work.w, m.work.h),
+            _ => (self.width, self.height),
+        }
     }
 }
 

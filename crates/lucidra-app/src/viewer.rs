@@ -129,6 +129,8 @@ pub struct Slot {
     full_ticket: Option<Ticket>,
     /// The stage size (device px) the screen level was asked for.
     asked: (u32, u32),
+    /// The screen level asked for is decoded, and on its way to the card.
+    coming: bool,
     full_asked: bool,
     flip_asked: bool,
     /// Neighbour RAW had no ≥ 640 px preview: skip neighbour retries until it becomes current.
@@ -179,6 +181,7 @@ impl Slot {
     /// Its jobs stop (queued ones are skipped, running ones stop between stages, results in
     /// flight are dropped) and an error is forgotten: the next visit tries again (breaker 8).
     fn cancel(&mut self) {
+        self.coming = false;
         for t in [self.ticket.take(), self.full_ticket.take()]
             .into_iter()
             .flatten()
@@ -385,6 +388,9 @@ pub struct Viewer {
     opened: u64,
     images: ByteLru<PathBuf, Slot>,
     turns: HashMap<PathBuf, Turn>,
+    /// The stage (device px) the app's window opens at, for this long: a window that opens maximised
+    /// says for a moment that it is as small as the one it returns to.
+    opening: Option<((u32, u32), Instant)>,
     saves: files::Saves,
     pub view: zoom::View,
     /// Non-blocking snap dwell state for Fit/Fill during zoom gestures.
@@ -485,6 +491,7 @@ impl Default for Viewer {
             opened: 0,
             images: ByteLru::new(BUDGET),
             turns: HashMap::new(),
+            opening: None,
             saves: files::Saves::default(),
             view: zoom::View::default(),
             zoom_snap: zoom::Snap::default(),
