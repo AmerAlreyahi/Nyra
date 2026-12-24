@@ -367,6 +367,8 @@ impl Mpv {
             (c"ytdl", c"no".into()),
             // a playlist or EDL file named like music is not followed: it could point at a
             // URL and turn a local file into a network request (AGENTS.md rule 4)
+            // (it also holds for the next song, which mpv opens ahead without that song's own options,
+            // `sound_alone`: keep it for the whole engine)
             (c"access-references", c"no".into()),
             (c"config", c"no".into()),
             (c"load-scripts", c"no".into()),

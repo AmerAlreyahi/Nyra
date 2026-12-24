@@ -576,6 +576,19 @@ fn ac_sub_3_a_servers_song_leads_to_nothing_else() {
         let got = outcome(i);
         assert!(matches!(got, Some(Event::Failed { .. })), "{i}: {got:?}");
     }
+    // the same behind a song that plays: mpv opens the next one ahead (gapless), before that one's own options
+    // count, so what holds for the whole engine has to do it
+    for i in 0..n {
+        mpv.load(&here, 0.0, false);
+        mpv.set_next(Some(&song(i)));
+        let want = song(i);
+        let (got, seen) = wait_for(
+            &rx,
+            10,
+            |e| matches!(e, Event::Failed { path, .. } if *path == want),
+        );
+        assert!(got.is_some(), "{i}: {seen:?}");
+    }
     assert_eq!(
         calls.load(Ordering::Relaxed),
         0,
