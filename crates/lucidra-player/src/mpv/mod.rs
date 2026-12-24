@@ -563,6 +563,23 @@ impl Mpv {
     }
 }
 
+/// The options of a server's song: sound in one file, read from the net, and nothing else. A list of pieces (HLS,
+/// a playlist, a cue sheet) may name another computer or a file here, and what is on a server need not be its
+/// owner's own.
+fn sound_alone() -> CString {
+    const KINDS: &str = "mp3,flac,ogg,wav,w64,aac,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,aiff,ape,wv,asf,mpc,\
+                         mpc8,tta,dsf,iff,caf,ac3,eac3,dts,amr,au,tak";
+    const WAYS: &str = "http,https,tls,tcp";
+    // (`%n%`: mpv's quoting of a value with commas in it, here twice over)
+    let quoted = |t: &str| format!("%{}%{t}", t.len());
+    let only = format!(
+        "format_whitelist={},protocol_whitelist={}",
+        quoted(KINDS),
+        quoted(WAYS)
+    );
+    cstring(&format!("demuxer=lavf,demuxer-lavf-o={}", quoted(&only)))
+}
+
 /// Gives mpv the next file that waits for the event thread (it may block on a server).
 fn send_waiting(core: &Core, on_event: &dyn Fn(Event)) {
     let of = |s: &Shared, reply: u64| {
@@ -609,6 +626,16 @@ fn send_waiting(core: &Core, on_event: &dyn Fn(Event)) {
     };
     match at {
         // (sent with the lock held: what is asked for next comes after it)
+        Ok(at) if lucidra_core::remote::is_remote(&a.file) => {
+            let only = sound_alone();
+            let mut args = vec![c"loadfile", &*at, how];
+            // (an argument more since mpv 0.38: where in the list, -1 for its end)
+            if core.lib.api >= (2, 3) {
+                args.push(c"-1");
+            }
+            args.push(&only);
+            core.command_with(reply, &args);
+        }
         Ok(at) => core.command_with(reply, &[c"loadfile", &at, how]),
         Err(message) if load => {
             s.load = None;

@@ -67,9 +67,13 @@ pub fn song(path: &Path) -> Result<Address, String> {
     let server = open::server(&at.source).ok_or(format!("{DOWN}not connected"))?;
     let server = server.music().ok_or("server: no songs there")?;
     let song = known(&at).ok_or("server: no such song")?;
-    open::ready(&at.source).map_err(|f| format!("{DOWN}{f:?}"))?;
+    let url = server.stream(&song.id).map_err(|f| match f {
+        // (the song's own trouble: the others are tried)
+        Fault::Gone | Fault::Refused(_) => format!("server: {f:?}"),
+        f => format!("{DOWN}{f:?}"),
+    })?;
     Ok(Address {
-        url: server.stream(&song.id),
+        url,
         header: String::new(),
     })
 }

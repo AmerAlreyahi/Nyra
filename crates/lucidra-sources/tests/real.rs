@@ -85,6 +85,8 @@ fn ac_sub_a_real_music_server_is_read_whole() {
     // (Navidrome gives a picture of its own for what it does not know: only that nothing breaks)
     let _ = c.cover("nope", 300, &to, &go);
     let _ = std::fs::remove_file(&to);
+    assert!(c.stream(&one.id).is_ok());
+    assert_eq!(c.stream("nope"), Err(Fault::Gone));
     c.favorite(&[&one.id], true).unwrap();
     assert!(c.favorites().unwrap().iter().any(|s| s.id == one.id));
     c.favorite(&[&one.id], false).unwrap();

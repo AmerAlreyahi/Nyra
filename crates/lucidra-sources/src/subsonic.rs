@@ -76,11 +76,6 @@ impl Subsonic {
         })
     }
 
-    /// Whether it answers and knows the user.
-    pub fn ping(&self) -> Result<(), Fault> {
-        self.get::<Empty>("ping", &[]).map(drop)
-    }
-
     /// `None`: it is being scanned now, or does not say.
     pub fn scan(&self) -> Result<Option<Scan>, Fault> {
         #[derive(Deserialize)]
@@ -164,11 +159,27 @@ impl Subsonic {
             .map_err(|e| Fault::Unreachable(e.to_string()))
     }
 
-    /// The address song `id` plays at, as the file it is. It has the sign-in in it: for the player alone.
-    pub fn stream(&self, id: &str) -> String {
+    /// The address song `id` plays at, as the file it is, once the server has shown it gives it there itself:
+    /// mpv would follow it elsewhere (its options forbid that too, where it knows them). It has the sign-in in
+    /// it: for the player alone.
+    pub fn stream(&self, id: &str) -> Result<String, Fault> {
         let mut at = format!("{}/rest/stream?", self.base);
         at.push_str(&self.form(&[("id", id), ("format", "raw")]));
-        at
+        let request = ureq::http::Request::builder()
+            .uri(&at)
+            .header("Range", "bytes=0-0")
+            .body(())
+            .map_err(|_| Fault::OtherServer)?;
+        // (ureq's words may have the address in them)
+        let answer = (self.agent.run(request))
+            .map_err(|_| Fault::Unreachable("no answer for a song".into()))?;
+        let answer = passed(answer)?;
+        // (a refusal comes as words with status 200)
+        let kind = answer.headers().get("content-type").map(|k| k.as_bytes());
+        match kind.is_some_and(|k| k.starts_with(b"application/json") || k.starts_with(b"text/")) {
+            true => Err(read::<Empty>(answer).err().unwrap_or(Fault::Gone)),
+            false => Ok(at),
+        }
     }
 
     fn form(&self, more: &[(&str, &str)]) -> String {
@@ -210,11 +221,7 @@ impl Subsonic {
     /// The one place that talks to the server.
     // ponytail: form posts are an OpenSubsonic extension (`formPost`); every server tried has it. An older
     // Subsonic that lacks it says "parameter missing": send those as addresses if someone has one.
-    fn ask(
-        &self,
-        what: &str,
-        more: &[(&str, &str)],
-    ) -> Result<ureq::http::Response<ureq::Body>, Fault> {
+    fn ask(&self, what: &str, more: &[(&str, &str)]) -> Result<Answer, Fault> {
         let words = |e: String| Fault::Unreachable(e);
         let request = ureq::http::Request::builder()
             .method("POST")
@@ -223,13 +230,20 @@ impl Subsonic {
             .body(self.form(more))
             .map_err(|e| words(e.to_string()))?;
         let answer = (self.agent.run(request)).map_err(|e| words(e.to_string()))?;
-        match answer.status().as_u16() {
-            200..=299 => Ok(answer),
-            401 => Err(Fault::WrongKey),
-            403 => Err(Fault::NotAllowed),
-            404 => Err(Fault::OtherServer),
-            n => Err(Fault::Refused(n)),
-        }
+        passed(answer)
+    }
+}
+
+type Answer = ureq::http::Response<ureq::Body>;
+
+/// The answer, when it is one.
+fn passed(answer: Answer) -> Result<Answer, Fault> {
+    match answer.status().as_u16() {
+        200..=299 => Ok(answer),
+        401 => Err(Fault::WrongKey),
+        403 => Err(Fault::NotAllowed),
+        404 => Err(Fault::OtherServer),
+        n => Err(Fault::Refused(n)),
     }
 }
 

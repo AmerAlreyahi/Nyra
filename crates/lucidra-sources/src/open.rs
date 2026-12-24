@@ -15,8 +15,6 @@ use crate::subsonic::Subsonic;
 
 /// How long a server that did not answer is left alone: a page full of tiles asks once, not once each.
 const REST: Duration = Duration::from_secs(10);
-/// How long a server that answered is taken to be there.
-const THERE: Duration = Duration::from_secs(30);
 /// The side covers are asked for in (px): the player's largest; tiles are made from it.
 const COVER: u32 = 1000;
 
@@ -54,8 +52,6 @@ struct Open {
     server: Arc<Client>,
     /// It did not answer then.
     down: RwLock<Option<Instant>>,
-    /// It was asked whether it is there, and said yes, then.
-    there: RwLock<Option<Instant>>,
     /// Still connected. Read-locked while something of the server's is put in its place on this computer,
     /// written once by [`disconnect`]: what comes after it is not kept.
     open: RwLock<bool>,
@@ -75,7 +71,6 @@ pub fn connect(source: Source, server: Arc<Client>) {
     let entry = Open {
         server,
         down: RwLock::new(None),
-        there: RwLock::new(None),
         open: RwLock::new(true),
     };
     open.get_or_insert_default().insert(source, Arc::new(entry));
@@ -114,19 +109,6 @@ pub fn wake(source: &Source) {
     if let Some(o) = of(source) {
         *o.down.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
-}
-
-/// Whether the music server is there and still knows its user: asked at most twice a minute, before a song. (The
-/// player takes long to find that out, and does it again for each song.)
-pub fn ready(source: &Source) -> Result<(), Fault> {
-    let o = of(source).ok_or_else(|| Fault::Unreachable("not connected".into()))?;
-    let there = *o.there.read().unwrap_or_else(|e| e.into_inner());
-    if there.is_some_and(|t| t.elapsed() < THERE) {
-        return Ok(());
-    }
-    let answer = o.server.music().ok_or(Fault::Gone)?.ping();
-    *o.there.write().unwrap_or_else(|e| e.into_inner()) = answer.is_ok().then(Instant::now);
-    answer
 }
 
 /// Fetches item `at` to `to`, unless its server is resting.
@@ -370,17 +352,6 @@ mod tests {
             "it has no photos"
         );
         assert!(!dir.join("al-1").exists());
-        let n = songs.count();
-        assert_eq!(ready(&at.source), Err(Fault::OtherServer));
-        assert_eq!(ready(&at.source), Err(Fault::OtherServer));
-        assert_eq!(songs.count(), n + 2, "a no is asked again");
-        let yes = Fake::new(|_| (200, br#"{"subsonic-response":{"status":"ok"}}"#.to_vec()));
-        connect(
-            at.source,
-            Arc::new(Client::Music(Subsonic::new(&yes.base, "me", "p"))),
-        );
-        assert_eq!((ready(&at.source), ready(&at.source)), (Ok(()), Ok(())));
-        assert_eq!(yes.count(), 1, "a yes holds for a while");
         disconnect(&at.source);
         let _ = std::fs::remove_dir_all(&dir);
     }

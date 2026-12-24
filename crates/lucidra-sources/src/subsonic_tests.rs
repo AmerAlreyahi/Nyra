@@ -42,10 +42,8 @@ fn ac_sub_1_the_password_is_never_sent_and_no_salt_is_used_twice() {
     }
     assert_ne!(part(&asked[0].body, "s"), part(&asked[1].body, "s"));
     assert!(!format!("{c:?}").contains("word"));
-    let at = c.stream("a&b=c/../x");
-    assert!(
-        at.starts_with(&s.base) && at.contains("id=a%26b%3Dc%2F..%2Fx") && !at.contains("word")
-    );
+    let at = c.form(&[("id", "a&b=c/../x")]);
+    assert!(at.contains("id=a%26b%3Dc%2F..%2Fx") && !at.contains("word"));
 }
 
 #[test]
@@ -108,4 +106,24 @@ fn ac_sub_2_songs_are_read_with_what_is_missing_missing() {
     );
     assert_eq!(c.favorites().unwrap(), []);
     assert_eq!(c.scan().unwrap(), None, "not while it is scanning");
+}
+
+/// Before the player gets an address, the server has shown that it gives the song there itself.
+#[test]
+fn ac_sub_1_a_song_that_leads_elsewhere_has_no_address() {
+    let s = Fake::new(|_| (206, vec![0]));
+    let at = Subsonic::new(&s.base, "me", "pass-word")
+        .stream("a")
+        .unwrap();
+    assert!(at.starts_with(&s.base) && !at.contains("pass-word"));
+    for (status, fault) in [
+        (302, Fault::Refused(302)),
+        (401, Fault::WrongKey),
+        (500, Fault::Refused(500)),
+    ] {
+        let s = Fake::new(move |_| (status, vec![]));
+        let c = Subsonic::new(&s.base, "me", "p");
+        assert_eq!(c.stream("a"), Err(fault));
+        assert_eq!(s.count(), 1, "not followed");
+    }
 }

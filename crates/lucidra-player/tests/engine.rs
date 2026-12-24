@@ -486,3 +486,100 @@ fn ac_sub_3_a_servers_songs_play_in_a_queue_with_local_ones() {
     assert_eq!(late, None);
     mpv.shutdown();
 }
+
+/// A "song" that is a list naming another computer, or a file here: nobody is asked, nothing is opened.
+#[test]
+fn ac_sub_3_a_servers_song_leads_to_nothing_else() {
+    use lucidra_core::remote;
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    static AT: Mutex<String> = Mutex::new(String::new());
+    let _serial = serial();
+    let Some((mpv, rx)) = engine_with(AudioOptions {
+        audio_out: Some("null".into()),
+        server: Some(|path| {
+            let n = remote::parse(path).ok_or("no song")?.item[0];
+            Ok(lucidra_player::Address {
+                url: format!("{}/{n}.mp3", AT.lock().unwrap()),
+                header: String::new(),
+            })
+        }),
+        ..AudioOptions::default()
+    }) else {
+        return;
+    };
+    let dir = support::temp_dir("engine-hostile");
+    let here = dir.join("here.wav");
+    support::wav_tone(&here, 0.3, 440.0);
+    let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = format!("http://{}", elsewhere.local_addr().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    std::thread::spawn(move || {
+        for _ in elsewhere.incoming() {
+            seen.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let hls =
+        |to: &str| format!("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n{to}\n#EXT-X-ENDLIST\n");
+    let bad: Vec<Vec<u8>> = vec![
+        hls(&format!("{there}/a.ts")).into(),
+        hls(&format!("file://{}", here.display())).into(),
+        format!("#EXTM3U\n{there}/a.mp3\n").into(),
+        format!("[playlist]\nFile1={there}/a.mp3\nNumberOfEntries=1\n").into(),
+        format!("ffconcat version 1.0\nfile '{there}/a.mp3'\n").into(),
+        format!("# mpv EDL v0\n{there}/a.mp3,0,5\n").into(),
+        format!(
+            "FILE \"{}\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+            here.display()
+        )
+        .into(),
+    ];
+    let n = bad.len() as u8;
+    let good = std::fs::read(&here).unwrap();
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    *AT.lock().unwrap() = format!("http://{}", door.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut caller in door.incoming().flatten() {
+            let mut head = [0; 4096];
+            let got = caller.read(&mut head).unwrap_or(0);
+            let head = String::from_utf8_lossy(&head[..got]).into_owned();
+            let i = head[5..].split('.').next().and_then(|i| i.parse().ok());
+            let body = i.and_then(|i: usize| bad.get(i)).unwrap_or(&good);
+            // (FFmpeg takes a list for one by its label)
+            let kind = match body.starts_with(b"#EXTM3U") {
+                true => "application/vnd.apple.mpegurl",
+                false => "audio/mpeg",
+            };
+            let long = body.len();
+            let _ = caller.write_all(
+                format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {long}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            );
+            let _ = caller.write_all(body);
+        }
+    });
+    let song = |n: u8| {
+        remote::music_root(&[1; 16]).join(remote::song_rel("Sea", "Waves", &[n; 16], "a.mp3"))
+    };
+    let outcome = |i: u8| {
+        mpv.load(&song(i), 0.0, false);
+        wait_for(&rx, 10, |e| {
+            matches!(e, Event::Started { .. } | Event::Failed { .. })
+        })
+        .0
+    };
+    // (the options are taken: a real song plays with them)
+    assert!(matches!(outcome(n), Some(Event::Started { .. })));
+    for i in 0..n {
+        let got = outcome(i);
+        assert!(matches!(got, Some(Event::Failed { .. })), "{i}: {got:?}");
+    }
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        0,
+        "another computer was asked"
+    );
+    mpv.shutdown();
+}
