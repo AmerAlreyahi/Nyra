@@ -174,7 +174,6 @@ pub fn sweep(rows: Vec<lucidra_library::trash::Row>, now_ms: i64) -> Sweep {
     let mut unknown = Vec::new();
     for r in rows {
         let expired = now_ms >= r.key.1 + lucidra_library::trash::KEEP_MS;
-        let back = std::fs::symlink_metadata(&r.key.0).is_ok();
         match &r.handle {
             Some(h) => match state(h) {
                 Where::InTrash if expired => {
@@ -187,7 +186,8 @@ pub fn sweep(rows: Vec<lucidra_library::trash::Row>, now_ms: i64) -> Sweep {
                 Where::Gone => out.drop.push(r.key),
                 Where::Unreachable | Where::Denied => out.offline.push(r.key),
             },
-            None if back => out.drop.push(r.key),
+            // (it is back where it was; asked only here: a look at the disk for every row is slow on Windows)
+            None if std::fs::symlink_metadata(&r.key.0).is_ok() => out.drop.push(r.key),
             None => unknown.push(r.key),
         }
     }
