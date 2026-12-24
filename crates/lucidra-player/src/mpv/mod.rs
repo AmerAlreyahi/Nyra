@@ -487,8 +487,18 @@ fn cstring(s: &str) -> CString {
 // make one) is converted lossily and fails to open with mpv's message; pass it as a
 // `\\?\` wide path once mpv's API takes one.
 fn path_c(path: &Path) -> CString {
-    if lucidra_core::film::is_link(path) || lucidra_core::remote::is_remote(path) {
+    if lucidra_core::film::is_link(path) {
         return cstring(&path.to_string_lossy());
+    }
+    // (a server's item is no path: mpv, newer ones, would make one of it. An address of no kind mpv knows is
+    // left as it is until `on_load` gives the real one.)
+    if let Some(at) = lucidra_core::remote::parse(path) {
+        let hex = lucidra_core::remote::hex;
+        return cstring(&format!(
+            "nyra-item://{}/{}",
+            hex(&at.source),
+            hex(&at.item)
+        ));
     }
     // mpv opens the file later on its own thread; resolve a relative path against the caller's
     // working directory now, so a later directory change cannot break it (CI run 47661723831).

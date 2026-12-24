@@ -18,6 +18,30 @@ impl State {
         self.activity.notices.notify(n, Instant::now());
     }
 
+    /// A server's first sync is a long run: the pill shows it as it shows a folder's, unless a folder is
+    /// being read, which has the place. `None`: a sync ended.
+    pub(crate) fn feed_sync(&mut self, step: Option<lucidra_library::remote::Step>) {
+        if self.library.progress.is_some() {
+            return;
+        }
+        match step {
+            Some(step) => {
+                let p = lucidra_library::Progress {
+                    root: 0,
+                    of: 1,
+                    done_roots: 0,
+                    found: step.of,
+                    done: step.done.min(step.of),
+                    changed: step.done,
+                    walked: true,
+                    paused: false,
+                };
+                self.activity.on_progress(&p, self.now);
+            }
+            None => self.activity.on_idle(self.now),
+        }
+    }
+
     /// Follows a library event: the pill, the notices and the Storage figures (after the library
     /// itself took it, so the catalog and the roots' states are current).
     pub(super) fn feed_library(&mut self, e: Event) -> Task<Message> {

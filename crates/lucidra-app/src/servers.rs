@@ -323,17 +323,13 @@ impl State {
             Msg::Step(source, step) => {
                 if matches!(self.servers.doing(&source), Doing::Syncing(_)) {
                     self.servers.set(source, Doing::Syncing(step.done));
-                    // (a first sync is a long run: the title bar shows it as it shows a folder's, unless a
-                    // folder is being read, which has the place)
-                    if step.of > 0 && self.library.progress.is_none() {
-                        self.activity.on_progress(&progress(step), self.now);
+                    if step.of > 0 {
+                        self.feed_sync(Some(step));
                     }
                 }
             }
             Msg::Synced(source, how) => {
-                if self.library.progress.is_none() {
-                    self.activity.on_idle(self.now);
-                }
+                self.feed_sync(None);
                 if self.servers.live.iter().any(|(s, ..)| *s == source) {
                     let now = match how {
                         Err(Stopped::Server(f)) => Doing::Failed(f),
@@ -494,20 +490,6 @@ impl State {
             Message::Servers(Msg::Gone(source, whole == Some(true)))
         });
         Task::batch([film, gone])
-    }
-}
-
-/// A sync as the title bar's pill reads a scan.
-fn progress(step: Step) -> lucidra_library::Progress {
-    lucidra_library::Progress {
-        root: 0,
-        of: 1,
-        done_roots: 0,
-        found: step.of,
-        done: step.done.min(step.of),
-        changed: step.done,
-        walked: true,
-        paused: false,
     }
 }
 
