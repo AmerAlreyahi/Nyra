@@ -142,7 +142,7 @@ impl Core {
 ///
 /// # Safety
 /// `node` must be a node mpv handed over (valid during this call).
-pub(super) unsafe fn devices(node: &ffi::mpv_node) -> Vec<(String, String)> {
+pub(in crate::mpv) unsafe fn devices(node: &ffi::mpv_node) -> Vec<(String, String)> {
     // SAFETY: forwarded: every node read here is part of `node`.
     unsafe {
         ffi::node_items(node)

@@ -42,8 +42,18 @@ pub fn dated_page<'a>(
     empty: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid)
-        .then(|| crate::select::view::head_end(state, s, which, || layout_switch(state, s, mode)));
+    // (the Videos page can open what is not in it: a file, a link, a playlist)
+    let opens = which == Which::Videos;
+    let switch = match kind {
+        Body::Grid => Some(crate::select::view::head_end(state, s, which, || {
+            let layout = layout_switch(state, s, mode);
+            match opens {
+                true => crate::view::link::beside(layout, s),
+                false => layout,
+            }
+        })),
+        _ => opens.then(|| crate::view::link::open_button(s)),
+    };
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),

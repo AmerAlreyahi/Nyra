@@ -59,10 +59,12 @@ fn ac_ml_8_the_old_frame_and_the_drop_target_keep_the_widget_tree() {
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
     assert_eq!(tree(&s), rest, "the gone old frame changes the tree");
     let _ = s.update(Message::InterfaceSize(InterfaceSize::Percent(125)));
-    let _ = s.update(Message::DropOver(true));
+    let _ = s.update(Message::DropOver(Some(
+        lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+    )));
     let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
     assert_eq!(tree(&s), rest, "the drop target changes the tree");
-    let _ = s.update(Message::DropOver(false));
+    let _ = s.update(Message::DropOver(None));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
     assert_eq!(tree(&s), rest, "the gone drop target changes the tree");
 }

@@ -16,7 +16,7 @@ use std::borrow::Cow;
 pub use super::settings_mode::{MODE_ORDER, lists_colour_themes, mode_words};
 use iced::widget::{Space, button, container, opaque, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
-use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
+use lucidra_core::settings::{GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
@@ -108,6 +108,7 @@ fn frame_style() -> container::Style {
 
 /// The dialog: the frame (centred, at most `FRAME`) and its two cards.
 pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    widgets::window_is(state.window_size.width);
     let cards = dir::row([nav(state, page, s), body(state, page, s)])
         .spacing(GAP)
         .height(Fill);

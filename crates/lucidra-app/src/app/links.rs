@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 /// The link field's id (it has the keyboard when the dialog opens).
 pub const FIELD: &str = "open-link";
+/// The Open button's (its menu hangs from it).
+pub const OPEN_BUTTON: &str = "open-button";
 
 /// What the "Open a link" dialog holds.
 #[derive(Debug, Clone, Default)]
@@ -26,6 +28,9 @@ pub enum LinkMsg {
     Ask,
     Typed(String),
     Open,
+    /// A link dropped on the window, or "Play this link" in the search: played at once (the drop, the press,
+    /// is the user's word).
+    Play(String),
     /// "Open a playlist…": the dialog, what it picked, what that lists.
     PickList,
     ListPicked(Option<PathBuf>),
@@ -51,7 +56,7 @@ impl State {
                 self.link.bad = false;
             }
             LinkMsg::Open if self.modal == Modal::OpenLink => match film::link(&self.link.text) {
-                Some(link) => {
+                Some(link) if !film::is_web_page(&link) => {
                     let list = self.link.list.take();
                     self.link = Form::default();
                     let closed = self.close_modal();
@@ -60,9 +65,29 @@ impl State {
                     let opened = self.open_video_in(path, list.unwrap_or_default());
                     return Task::batch([closed, opened]);
                 }
-                None => self.link.bad = true,
+                _ => self.link.bad = true,
             },
             LinkMsg::Open => {}
+            LinkMsg::Play(words) => {
+                let question = !matches!(
+                    self.modal,
+                    Modal::None | Modal::Settings(_) | Modal::Search | Modal::Shortcuts
+                );
+                if let (Some(link), false) = (film::link(&words), question) {
+                    if film::is_web_page(&link) {
+                        // (the dialog says why, with the address in it)
+                        return self.ask_link(Form {
+                            text: link,
+                            bad: true,
+                            list: None,
+                        });
+                    }
+                    self.end_search();
+                    self.ctx = None;
+                    self.modal = Modal::None;
+                    return self.open_video(PathBuf::from(link));
+                }
+            }
             LinkMsg::PickList => {
                 let s = i18n::s();
                 let dialog = rfd::AsyncFileDialog::new()
@@ -113,6 +138,29 @@ impl State {
             }
         }
         Task::none()
+    }
+
+    /// The app itself, not a test or a golden: it has a library of its own.
+    pub(crate) fn real_run(&self) -> bool {
+        self.real
+    }
+
+    /// The typed search is a link, written whole.
+    pub fn search_link(&self) -> Option<String> {
+        self.search
+            .contains("://")
+            .then(|| film::link(&self.search))
+            .flatten()
+    }
+
+    /// The Open button's menu, hanging from it.
+    pub(super) fn open_menu_at(&mut self, at: Option<iced::Rectangle>) -> Task<Message> {
+        let Some(b) = at else {
+            return Task::none();
+        };
+        let x = if self.rtl() { b.x } else { b.x + b.width };
+        let at = Point::new(x, b.y + b.height + 6.0);
+        self.ctx_msg(context::Msg::Open(Place::OpenButton, at, false))
     }
 
     fn ask_link(&mut self, form: Form) -> Task<Message> {

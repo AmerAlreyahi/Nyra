@@ -55,11 +55,23 @@ pub const PLAYER: &[Sect] = &[
             Spot::AutoNext,
             Spot::ResumeMode,
             Spot::KeepAwake,
+            Spot::Smooth,
         ],
     },
     Sect {
         head: |s| s.sec_tracks,
-        rows: &[Spot::SubLang, Spot::AudioLang],
+        rows: &[
+            Spot::SubLang,
+            Spot::AudioLang,
+            Spot::SubSize,
+            Spot::SubColour,
+            Spot::SubBehind,
+            Spot::SubPlace,
+        ],
+    },
+    Sect {
+        head: |s| s.p_sound,
+        rows: &[Spot::Equaliser, Spot::Output],
     },
     Sect {
         head: |s| s.music,

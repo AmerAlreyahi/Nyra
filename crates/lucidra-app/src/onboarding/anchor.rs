@@ -75,6 +75,30 @@ impl Operation<Vec<(Anchor, Rectangle)>> for Report {
     }
 }
 
+/// Where the container with one id is.
+struct One(Id, Option<Rectangle>);
+
+impl Operation<Option<Rectangle>> for One {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<Rectangle>>)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&self.0) {
+            self.1.get_or_insert(bounds);
+        }
+    }
+
+    fn finish(&self) -> operation::Outcome<Option<Rectangle>> {
+        operation::Outcome::Some(self.1)
+    }
+}
+
+/// Where the container `id` is now (window px), if it is on screen.
+pub fn find_one(id: &'static str) -> Task<Option<Rectangle>> {
+    widget::operate(One(Id::new(id), None))
+}
+
 /// Where every anchor on screen is now (window px).
 pub fn find<M: Send + 'static>(
     to: impl Fn(Vec<(Anchor, Rectangle)>) -> M + Send + 'static,

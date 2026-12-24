@@ -27,6 +27,8 @@ use crate::video::SPEEDS;
 /// What a menu was opened on.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Place {
+    /// The Open button of the Videos and Music pages (docs/specs/player-features.md AC-PF-14).
+    OpenButton,
     /// The expanded Player's picture (flow §3.1).
     VideoStage,
     /// The Viewer's photo (§3.3).
@@ -113,6 +115,7 @@ pub enum Action {
     OpenWith,
     OpenFile,
     OpenLink,
+    OpenList,
     AddFolder,
     GoToNowPlaying,
     Rescan,
@@ -210,6 +213,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::OpenWith => v(s.m_open_with, None, Icon::AppWindow, Locate),
         Action::OpenFile => v(s.m_open_file, cmd("Ctrl+O", "Cmd+O"), Icon::File, Locate),
         Action::OpenLink => v(s.m_open_link, cmd("Ctrl+N", "Cmd+N"), Icon::Globe, Locate),
+        Action::OpenList => v(s.p_open_list, None, Icon::ListVideo, Locate),
         // (a library entry's first row: what the place is for)
         Action::AddFolder => v(s.m_add_folder, None, Icon::FolderPlus, Primary),
         Action::GoToNowPlaying => v(s.m_now_playing, None, Icon::Disc, Locate),
@@ -283,6 +287,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     use Action::*;
     let s = crate::i18n::s();
     let mut rows = match place {
+        Place::OpenButton => vec![Row::on(OpenFile), Row::on(OpenLink), Row::on(OpenList)],
         Place::VideoStage => {
             let v = &state.video;
             let mut rows = vec![
@@ -545,6 +550,9 @@ pub fn alive(place: &Place, state: &State) -> bool {
     let page = state.modal == Modal::None && !state.viewer.shown && !state.expanded();
     match place {
         Place::VideoStage => state.video.covers() && state.modal == Modal::None,
+        Place::OpenButton => {
+            page && matches!(state.route(), Route::Videos | Route::Music) && !state.searching()
+        }
         Place::ViewerImage | Place::ViewerError => {
             state.viewer.shown && !state.video.covers() && state.modal == Modal::None
         }

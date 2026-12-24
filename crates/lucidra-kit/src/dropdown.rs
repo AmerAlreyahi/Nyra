@@ -22,6 +22,23 @@ use super::text::{MONO, font};
 use super::themes::c;
 use super::tokens::{Role, radius, size};
 
+thread_local! {
+    /// An open list was closed by the last Esc.
+    static TOOK_ESCAPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The last Esc closed an open list, so it closes nothing else (one Esc, one thing). Asked once per Esc, on
+/// the thread that draws: the app only hears that some widget took the key.
+pub fn took_escape() -> bool {
+    TOOK_ESCAPE.take()
+}
+
+/// As if an open list had just taken an Esc (the app's tests).
+#[doc(hidden)]
+pub fn tests_took_escape() {
+    TOOK_ESCAPE.set(true);
+}
+
 /// The opener's line and room: 12 px text on a 1.3 line, 7x11 px round it
 /// (32 px with the edge, as `.oc-input`).
 const LINE: f32 = 1.3;
@@ -683,6 +700,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Menu<'_
                 ..
             }) => {
                 *self.open = false;
+                TOOK_ESCAPE.set(true);
                 shell.capture_event();
                 shell.request_redraw();
                 return;

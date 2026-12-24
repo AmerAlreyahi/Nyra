@@ -24,6 +24,7 @@ impl State {
         // a channel that wakes only when the pointer comes or goes)
         if cfg!(windows) {
             subs.push(Subscription::run(snap::hover));
+            subs.push(Subscription::run(drops::stream));
         }
         // (a marked setting fades in, holds, and fades back: a 250 ms beat only while one is marked)
         if self.mark.is_some() {

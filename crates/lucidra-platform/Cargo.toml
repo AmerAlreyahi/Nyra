@@ -124,12 +124,23 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_Shell",
+    # the window's drop target (`dropped.rs`): the declarations only
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
     # waking the graphics card at the start (`gpu.rs`): the declarations only
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
 ] }
+
+# The `implement` macro of `windows` names this crate itself (`dropped.rs`: a COM object of our own). The same
+# 0.62 `windows` is made of, already in the tree. MIT OR Apache-2.0.
+windows-core = { version = "0.62", default-features = false }
 
 # Windows-only test of the media keys (tests/os_media_windows.rs): the same `windows` 0.62 as above,
 # plus the WinRT "global media session" reader that stands in for a media key. Dev-only: no effect

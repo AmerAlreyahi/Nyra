@@ -25,6 +25,7 @@ pub mod awake;
 pub mod clipboard;
 pub mod console;
 pub mod disk;
+pub mod dropped;
 pub mod fileop;
 pub mod gpu;
 pub mod instance;

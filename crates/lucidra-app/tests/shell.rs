@@ -72,14 +72,14 @@ fn check_at(
     check_scrolled(name, size, cases, scales, None, prepare);
 }
 
-/// `check_at` with the scroll area `scrolled.0` scrolled to its end first (a Settings page seen
-/// from its foot: the headless draw runs no `Task`, so the page is scrolled here).
+/// `check_at` with the scroll area `scrolled.0` scrolled down by `scrolled.1` first (a Settings page seen
+/// from further down: the headless draw runs no `Task`, so the page is scrolled here).
 fn check_scrolled(
     name: &str,
     size: Size,
     cases: &[(ThemeId, Direction)],
     scales: &[f32],
-    scrolled: Option<&'static str>,
+    scrolled: Option<(&'static str, f32)>,
     prepare: impl Fn(&mut State),
 ) {
     if !testing::goldens_comparable() {
@@ -95,13 +95,13 @@ fn check_scrolled(
                 None => {
                     testing::render_rgba(|| lucidra_app::view::view(&s), size, scale, theme, dir)
                 }
-                Some(id) => testing::render_rgba_scrolled(
+                Some(to) => testing::render_rgba_scrolled(
                     || lucidra_app::view::view(&s),
                     size,
                     scale,
                     theme,
                     dir,
-                    (id, 1.0e6),
+                    to,
                 ),
             };
             let path = file(&format!(
@@ -1213,7 +1213,7 @@ fn ac_set2_8_settings_v02_goldens() {
         (ThemeId::Sapphire, Direction::Ltr),
         (ThemeId::Sapphire, Direction::Rtl),
     ];
-    let end = Some(SETTINGS_PAGE);
+    let end = Some((SETTINGS_PAGE, 1.0e6));
     check_scrolled("settings-general-end", SIZE, &all, &[1.0], end, |s| {
         page(s, SettingsPage::General);
         s.prefs.update_row = UpdateRow::UpToDate {
@@ -1427,5 +1427,89 @@ fn owner_2026_12_22_settings_closes_on_the_dim_and_esc_without_a_close_button() 
             Modal::None,
             "{dir:?}: Esc in the empty search field closes it too"
         );
+    }
+}
+
+/// AC-PF-13: Settings › Player, further down: the subtitles' look with its preview, the equaliser with
+/// its sound, the outputs.
+#[test]
+fn ac_pf_13_settings_player_further_down() {
+    let cases = [
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+    ];
+    for (name, down) in [("subtitles", 640.0), ("sound", 1180.0)] {
+        let name = format!("settings-player-{name}");
+        let to = Some((SETTINGS_PAGE, down));
+        check_scrolled(&name, SIZE, &cases, &[1.0], to, |s| {
+            s.settings.video.sub_style.colour = lucidra_core::film::SubColour::Yellow;
+            s.settings.video.equaliser.on = true;
+            s.settings.video.equaliser.preset = lucidra_core::film::Preset::Bass;
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+        });
+    }
+}
+
+/// AC-PF-12, AC-PF-14, AC-PF-15: the Open button's menu, a link in the search, something held over the
+/// window.
+#[test]
+fn ac_pf_14_the_ways_in_without_a_film() {
+    let cases = [
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+    ];
+    for (name, route) in [("open-videos", Route::Videos), ("open-music", Route::Music)] {
+        check_cases(name, &cases, &[1.0], |s| {
+            s.window_size = SIZE;
+            let _ = s.update(Message::Go(route));
+            // (where the button is drawn, as `anchor::find_one` answers)
+            let x = if s.rtl() { 24.0 } else { 1178.0 };
+            let b = iced::Rectangle::new(iced::Point::new(x, 86.0), Size::new(78.0, 36.0));
+            let _ = s.update(Message::OpenMenuAt(Some(b)));
+        });
+    }
+    check_cases("search-link", &cases, &[1.0], |s| {
+        s.window_size = SIZE;
+        s.modal = lucidra_app::app::Modal::Search;
+        let _ = s.update(Message::Search("https://radio.example.com/live.mp3".into()));
+    });
+    let page = "https://youtu.be/DEu5EJ18wP8";
+    check_cases("search-page", &cases, &[1.0], |s| {
+        s.window_size = SIZE;
+        s.modal = lucidra_app::app::Modal::Search;
+        let _ = s.update(Message::Search(page.into()));
+    });
+    check_cases("link-page", &cases, &[1.0], |s| {
+        let _ = s.update(Message::Link(lucidra_app::app::links::LinkMsg::Play(
+            page.into(),
+        )));
+    });
+    use lucidra_platform::dropped::Held;
+    let link = Held::Link("https://example.com/live/coast.m3u8?key=1".into());
+    let photos = Held::Files("/p/A day at the beach.jpg".into(), 3);
+    for (name, held) in [("drop", link), ("drop-files", photos)] {
+        check_cases(name, &cases, &[1.0], |s| {
+            s.window_size = SIZE;
+            let _ = s.update(Message::DropOver(Some(held.clone())));
+            s.now += std::time::Duration::from_secs(2);
+        });
+    }
+}
+
+/// AC-PF-13: the page in the smallest window: every row has its words, and nothing runs out of the dialog.
+#[test]
+fn ac_pf_13_settings_player_in_a_small_window() {
+    let (w, h) = lucidra_core::settings::Window::MIN;
+    let small = Size::new(w, h);
+    let cases = [(ThemeId::Sapphire, Direction::Ltr)];
+    for (name, down) in [("small", 560.0), ("small-sound", 2010.0)] {
+        let name = format!("settings-player-{name}");
+        let to = Some((SETTINGS_PAGE, down));
+        check_scrolled(&name, small, &cases, &[1.0], to, |s| {
+            s.window_size = small;
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+        });
     }
 }

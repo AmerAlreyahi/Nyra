@@ -914,6 +914,7 @@ mod tune;
 use self::events::*;
 pub use self::files::*;
 use self::quick::Quick;
+pub(super) use self::tune::devices;
 
 #[cfg(test)]
 #[path = "video_tests.rs"]

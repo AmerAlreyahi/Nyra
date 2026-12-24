@@ -203,8 +203,10 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
         Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
         Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
-        Event::Window(window::Event::FileHovered(_)) => Some(Message::DropOver(true)),
-        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DropOver(false)),
+        Event::Window(window::Event::FileHovered(path)) => Some(Message::DropOver(Some(
+            lucidra_platform::dropped::Held::Files(path, 1),
+        ))),
+        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DropOver(None)),
         _ => None,
     }
 }

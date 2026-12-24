@@ -32,6 +32,7 @@ pub mod player;
 pub mod prefs;
 pub mod reflow;
 pub mod route;
+pub mod sample;
 pub mod saver;
 pub mod search_window;
 pub mod select;

@@ -52,8 +52,9 @@ const GAP: f32 = 12.0;
 const LINE_H: f32 = 3.0;
 const LINE_SIDE: f32 = 14.0;
 const LINE_BOTTOM: f32 = 5.0;
-/// The picture's corner (inside the surface's).
-const PICTURE_RADIUS: f32 = 10.0;
+/// The picture's corner: the surface's own less the room between them, so the two curves run side by side
+/// (owner, 2026-12-24: "make them the same").
+const PICTURE_RADIUS: f32 = k::RADIUS - PICTURE_INSET;
 
 /// The film's own corner in the card, as drawn: whoever draws the picture rounds it (nothing
 /// around it can: a layer clips to a rectangle).

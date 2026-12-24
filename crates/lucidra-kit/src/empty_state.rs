@@ -37,7 +37,7 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
     let headline = container(text::text(Role::EMPTY_HEAD, e.headline)).center_x(Fill);
     // (line 1.5: the 14 px lines 21 apart)
     let body = column(
-        lines(e.body, len(v::EMPTY_MAX_W - 20.0))
+        text::broken(Role::EMPTY_BODY, e.body, len(v::EMPTY_MAX_W - 20.0))
             .into_iter()
             .map(|l| {
                 container(text::sub(Role::EMPTY_BODY, l).line_height(1.5))
@@ -72,29 +72,6 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
         block = block.push(keys(e.keys));
     }
     block.into()
-}
-
-/// `s` broken at spaces into lines at most `room` px wide in `NOTE` (a word longer than the
-/// room keeps its own line).
-fn lines(s: &str, room: f32) -> Vec<String> {
-    let (px, font) = (text::size(Role::EMPTY_BODY), text::font(Role::EMPTY_BODY));
-    let mut out: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for word in s.split_whitespace() {
-        let next = match line.is_empty() {
-            true => word.to_string(),
-            false => format!("{line} {word}"),
-        };
-        if !line.is_empty() && text::width(&next, px, font) > room {
-            out.push(std::mem::replace(&mut line, word.to_string()));
-        } else {
-            line = next;
-        }
-    }
-    if !line.is_empty() {
-        out.push(line);
-    }
-    out
 }
 
 /// `block` centred across its room with its centre at 40 % of the height (spec: optically a

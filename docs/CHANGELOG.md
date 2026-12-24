@@ -15,6 +15,10 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 - **Shift+S saves the picture** on screen, whole, in Pictures › Nyra.
 - **Open a link (Ctrl+N)** and play a video, a radio station or a live stream. Nyra goes online only for a
   link you open, never for one inside a file or a playlist.
+- **Play without opening a film first:** an Open button on the Videos and Music pages, a link pasted in the
+  search box, a link dragged from the browser (Windows).
+- **Settings › Player** has the subtitles' look, the equaliser and the sound output, with a preview to see and
+  the sea to hear.
 - **Playlists:** open `.m3u` and `.m3u8` files, and save Up next as one.
 - **Turning a photo turns its file**, so every app shows it turned: JPEG, HEIC and PNG, without
   quality loss. The new file is written and checked beside the old one, then takes its place. Other
@@ -140,6 +144,10 @@ OLED; 10 languages including Arabic (right to left). Builds are not code-signed 
   controls everyone knows (back, previous / next, zoom ±, the info panel's ×).
 
 ### Fixed
+- A playlist file dropped on the window was ignored.
+- Settings rows lost their names in the smallest window.
+- Esc closes an open list first, and only then Settings.
+- The picture in the small player has the same curve as its card, and a link says where it comes from.
 - Next and Previous moved one film only: a second press opened the same film again.
 - The cache limit and Clear take the film player's compiled shaders too.
 - Audio (review): a stopped player no longer spins a core; a broken or deleted next track no

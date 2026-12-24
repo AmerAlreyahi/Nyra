@@ -139,7 +139,21 @@ pub(super) fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message>
     out.into()
 }
 
-/// One setting row (title + description on the start side, control on the end side).
+thread_local! {
+    /// The window being drawn is narrow (set by the dialog before its page is built).
+    static NARROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Under this window width a row's control column (300 px) leaves its words too little.
+const NARROW_UNDER: f32 = 900.0;
+
+/// The dialog is about to be built for a window this wide.
+pub(super) fn window_is(width: f32) {
+    NARROW.set(width < NARROW_UNDER);
+}
+
+/// One setting row (title + description on the start side, control on the end side; in a narrow window a
+/// wide control under them: 2026-12-24, "Resume playback" had no name left at 720 px).
 pub(super) fn setting_row<'a>(
     name: &'a str,
     desc: impl iced::widget::text::IntoFragment<'a>,
@@ -147,19 +161,24 @@ pub(super) fn setting_row<'a>(
     spot: Spot,
     mark: Option<(Spot, f32)>,
 ) -> Element<'a, Message> {
-    markable(
-        dir::row([
-            column![text::text(CHOICE, name), lines(sub(DESC, desc))]
-                .spacing(2)
-                .width(Fill)
-                .align_x(dir::start())
-                .into(),
-            control,
-        ])
-        .spacing(16)
-        .align_y(Center),
-        marked_by(mark, spot),
-    )
+    // (a control that leaves the words no room stands under them; a switch never does)
+    let small = matches!(control.as_widget().size().width, iced::Length::Fixed(w) if w < 100.0);
+    let words = column![text::text(CHOICE, name), lines(sub(DESC, desc))]
+        .spacing(2)
+        .width(Fill)
+        .align_x(dir::start());
+    let row: Element<'a, Message> = match NARROW.get() && !small {
+        true => column![words, control]
+            .spacing(8)
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        false => dir::row([words.into(), control])
+            .spacing(16)
+            .align_y(Center)
+            .into(),
+    };
+    markable(row, marked_by(mark, spot))
 }
 
 /// A section's head: its name, level with the rows' text.

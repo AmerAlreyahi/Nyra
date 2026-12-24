@@ -273,7 +273,9 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
         }),
         ("drop target (APPEAR)", |s| {
-            let _ = s.update(Message::DropOver(true));
+            let _ = s.update(Message::DropOver(Some(
+                lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+            )));
         }),
     ]
 }

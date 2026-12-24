@@ -95,6 +95,37 @@ pub fn library_info() -> Option<(PathBuf, (u32, u32))> {
     library().ok().map(|l| (l.from.clone(), l.api))
 }
 
+/// The sound outputs there are (mpv's name and the one to show), without a film: an mpv of its own, made
+/// and gone within this call. Blocking (~50 ms). Nothing where there is no libmpv.
+pub fn outputs() -> Vec<(String, String)> {
+    let Ok(lib) = library() else {
+        return Vec::new();
+    };
+    // SAFETY: mpv_create has no preconditions; NULL means it failed. The handle is this call's alone and is
+    // destroyed once, at its end; the node is mpv's until it is freed, once, and read in between.
+    unsafe {
+        let handle = (lib.create)();
+        if handle.is_null() {
+            return Vec::new();
+        }
+        for (name, value) in [(c"config", c"no"), (c"vo", c"null"), (c"idle", c"yes")] {
+            (lib.set_option_string)(handle, name.as_ptr(), value.as_ptr());
+        }
+        let mut list = Vec::new();
+        if (lib.initialize)(handle) >= 0 {
+            let mut node = std::mem::zeroed::<ffi::mpv_node>();
+            let name = c"audio-device-list".as_ptr();
+            let to = (&raw mut node).cast::<c_void>();
+            if (lib.get_property)(handle, name, ffi::FORMAT_NODE, to) >= 0 {
+                list = video::devices(&node);
+                (lib.free_node_contents)(&raw mut node);
+            }
+        }
+        (lib.terminate_destroy)(handle);
+        list
+    }
+}
+
 /// A file the caller asked mpv to play (`load`) or to continue with (`set_next`), matched to
 /// mpv's playlist entry by the id `loadfile` replies with, so every event names the right file
 /// even when loads race mpv (fast next / previous, a broken file replaced at once).

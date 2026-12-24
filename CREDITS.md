@@ -15,7 +15,7 @@ This file is written by `python3 scripts/third-party.py`; do not edit it by hand
 | Inter, JetBrains Mono, Noto Sans Arabic | Fonts | OFL-1.1 |
 | libjpeg-turbo | JPEG decoding | BSD-3-Clause, IJG, Zlib |
 
-## Rust libraries (45)
+## Rust libraries (47)
 
 Every library the crates depend on directly.
 
@@ -29,8 +29,8 @@ Every library the crates depend on directly.
 | `flate2` | MIT OR Apache-2.0 |
 | `iced` | MIT |
 | `iced_runtime` | MIT |
-| `iced_winit` | MIT |
 | `iced_tiny_skia` | MIT |
+| `iced_winit` | MIT |
 | `image` | MIT OR Apache-2.0 |
 | `jxl-oxide` | MIT OR Apache-2.0 |
 | `kamadak-exif` | BSD-2-Clause |
@@ -65,5 +65,6 @@ Every library the crates depend on directly.
 | `turbojpeg` | Unlicense OR MIT |
 | `ureq` | MIT OR Apache-2.0 |
 | `windows` | MIT OR Apache-2.0 |
+| `windows-core` | MIT OR Apache-2.0 |
 | `windows-sys` | MIT OR Apache-2.0 |
 | `zbus` | MIT |

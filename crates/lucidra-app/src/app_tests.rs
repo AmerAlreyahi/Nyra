@@ -556,19 +556,22 @@ fn settings_search_opens_hits_and_esc_clears_before_it_closes() {
     assert!(matches!(s.modal, Modal::Settings(_)));
     // ↓ then Enter opens the second hit's page and marks its row
     let _ = s.update(Message::SettingsPage(SettingsPage::Sources));
-    let _ = s.update(Message::SettingsSearch("density".into()));
+    let _ = s.update(Message::SettingsSearch("interface size".into()));
     let _ = s.update(Message::SearchMove(1));
     let _ = s.update(Message::SearchMove(-1));
     let _ = s.update(Message::SettingsSearchGo);
     assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
-    assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+    assert_eq!(s.mark.map(|m| m.0), Some(Spot::InterfaceSize));
     // AC-UXF-7: the query survives the page switch, and Esc clears it
-    assert!(s.find.open() && s.find.query == "density");
+    assert!(s.find.open() && s.find.query == "interface size");
     let _ = s.update(Message::SettingsPage(SettingsPage::Library));
-    assert_eq!(s.find.query, "density", "a page switch keeps the query");
+    assert_eq!(
+        s.find.query, "interface size",
+        "a page switch keeps the query"
+    );
     let _ = s.update(Message::EscapeCaptured);
     assert!(!s.find.open());
-    let _ = s.update(Message::SettingsSearch("density".into()));
+    let _ = s.update(Message::SettingsSearch("interface size".into()));
     let _ = s.update(Message::SettingsSearchGo);
     // the mark goes after a moment (the beat runs only while it is there)
     let later = Instant::now() + settings_search::MARK;
@@ -1438,19 +1441,23 @@ fn ac_ml_4_the_drop_target_appears_while_files_are_held_over() {
     let mut s = State::new(Settings::default());
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
     assert!(!s.drop_over.visible(s.now) && !s.animating());
-    let _ = s.update(Message::DropOver(true));
+    let _ = s.update(Message::DropOver(Some(
+        lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+    )));
     assert!(s.drop_over.on() && s.animating());
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(
         s.drop_over.visible(s.now) && !s.animating(),
         "shown at rest"
     );
-    let _ = s.update(Message::DropOver(false));
+    let _ = s.update(Message::DropOver(None));
     assert!(!s.drop_over.on() && s.animating(), "it fades out");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(!s.drop_over.visible(s.now) && !s.animating());
     // a drop hides it too
-    let _ = s.update(Message::DropOver(true));
+    let _ = s.update(Message::DropOver(Some(
+        lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+    )));
     let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
     assert!(!s.drop_over.on());
 }
@@ -1497,9 +1504,9 @@ fn ac_ml_6_the_search_hit_mark_fades_in_and_back() {
     lucidra_kit::motion::set_reduced(false);
     let mut s = State::new(Settings::default());
     let _ = s.update(Message::OpenSettings);
-    let _ = s.update(Message::SettingsSearch("density".into()));
+    let _ = s.update(Message::SettingsSearch("interface size".into()));
     let _ = s.update(Message::SettingsSearchGo);
-    assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+    assert_eq!(s.mark.map(|m| m.0), Some(Spot::InterfaceSize));
     let t = s.now;
     let a = |at| s.mark_fade.alpha(at);
     assert!(a(t) < 0.3, "starts clear: {}", a(t));

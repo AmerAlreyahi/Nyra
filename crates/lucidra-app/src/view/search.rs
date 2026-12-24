@@ -21,6 +21,17 @@ use crate::settings_search::results;
 use super::library::{dated_grid, layout_switch, page as titled};
 
 pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    if let Some(link) = state.search_link() {
+        let row = iced::widget::container(super::link::play_row(&link, s))
+            .width(Fill)
+            .height(Fill)
+            .padding(
+                Padding::ZERO
+                    .left(super::library::PAD_X)
+                    .right(super::library::PAD_X),
+            );
+        return titled(s.search_label, None, row.into());
+    }
     let hits = &state.library.hits;
     let mode = state.settings.library.layout;
     let grid = state.results_grid().is_some();

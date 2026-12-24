@@ -74,12 +74,9 @@ fn ac_set2_7_every_row_is_searchable() {
         use SettingsPage as P;
         match spot {
             Spot::Page | Spot::Shortcut(_) | Spot::Server(_) => None,
-            Spot::Mode
-            | Spot::Themes
-            | Spot::Motion
-            | Spot::Glass
-            | Spot::Density
-            | Spot::InterfaceSize => Some(P::Appearance),
+            Spot::Mode | Spot::Themes | Spot::Motion | Spot::Glass | Spot::InterfaceSize => {
+                Some(P::Appearance)
+            }
             Spot::Language
             | Spot::StartPage
             | Spot::OpenAtLogin
@@ -102,6 +99,13 @@ fn ac_set2_7_every_row_is_searchable() {
             | Spot::ResumeMode
             | Spot::KeepAwake
             | Spot::SubLang
+            | Spot::Smooth
+            | Spot::SubSize
+            | Spot::SubColour
+            | Spot::SubBehind
+            | Spot::SubPlace
+            | Spot::Equaliser
+            | Spot::Output
             | Spot::AudioLang => Some(P::Player),
             Spot::LoopEnds
             | Spot::KeepZoom

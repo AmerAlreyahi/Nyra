@@ -17,6 +17,7 @@ pub(crate) fn film_list_near() -> usize {
 }
 mod categories;
 mod category;
+mod drop;
 mod favorites;
 mod found;
 pub mod library;
@@ -296,7 +297,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // a menu's launch that failed, in words, until dismissed (no timer)
     let failure = context::failure(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
-    let target = state.drop_over.view(state.now, None, |_| drop_target());
+    let target = (state.drop_over).view(state.now, None, |held| drop::target(state, held, s));
     // the tour's notes (always a slot, empty at rest)
     let tour = onboarding::tour_layer(state, s);
     let none = || Space::new().into();
@@ -351,26 +352,6 @@ fn old_frame<'a>(shot: &crate::look_fade::Shot, alpha: f32) -> Element<'a, Messa
             .into()
     });
     lucidra_kit::context_menu::inert(iced::widget::Column::with_children(strips).into())
-}
-
-/// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.
-// ponytail: the board draws no drop target; this is the minimum (no words, so no new strings);
-// give it the board's look when the owner picks one.
-fn drop_target<'a>() -> Element<'a, Message> {
-    lucidra_kit::context_menu::inert(
-        container(Space::new().width(Fill).height(Fill))
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                background: Some(c().accent_soft.into()),
-                border: Border::default()
-                    .rounded(WINDOW_RADIUS)
-                    .width(2.0)
-                    .color(c().accent),
-                ..container::Style::default()
-            })
-            .into(),
-    )
 }
 
 /// The Move to Trash confirm card (the shared card, with its "Don't ask again" tick).

@@ -53,7 +53,7 @@ pub enum ThemeMode {
     Oled,
 }
 
-/// Density (design spec §7). Stored now; applied once the kit has a density scope.
+/// Density (design spec §7). Kept in the file; no page offers it until something follows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {

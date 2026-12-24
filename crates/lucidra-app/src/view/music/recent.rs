@@ -6,28 +6,20 @@ use iced::widget::column;
 use iced::{Element, Fill, Padding};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::icon::Icon;
-use lucidra_kit::text;
-use lucidra_kit::themes::c;
-use lucidra_kit::tokens::Role;
 
 use super::rows;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::route::Route;
-use crate::view::library::{PAD_X, head_pad, section_words};
+use crate::view::library::{PAD_X, section_words};
 
 /// The room between two rows (the queue's).
 const ROW_GAP: f32 = lucidra_kit::now_playing::ROW_GAP;
 
 /// The page head and Recently played (or the empty state).
 pub fn recent<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let title = iced::widget::container(text::line(Role::PAGE, Route::Music.title(s), c().text))
-        .width(Fill)
-        .padding(head_pad());
-    column![title, body(state, s)]
-        .width(Fill)
-        .height(Fill)
-        .into()
+    let open = crate::view::link::open_button(s);
+    crate::view::library::page(Route::Music.title(s), Some(open), body(state, s))
 }
 
 /// Recently played under a page head (its heading and rows, or the empty state).

@@ -71,13 +71,12 @@ strings! {
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,
     results_one, results_two, results_few, results_many,
-    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_glass, kw_interface_size,
+    kw_mode, kw_theme, kw_language, kw_motion, kw_server, kw_transparency, kw_glass, kw_interface_size,
     // appearance
     mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_oled, mode_oled_d,
     mode_auto, mode_auto_d, colour_theme, colour_theme_oled, colour_theme_d, when_light, when_dark, themes_n,
     sec_language, app_language, app_language_d, lang_english, lang_arabic,
     sec_motion, reduce_motion, reduce_motion_d, off, on,
-    sec_layout, density, density_d, comfortable, compact,
     reduce_transparency, reduce_transparency_d, glass, glass_d, glass_tinted, glass_liquid,
     glass_smoked, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
@@ -144,6 +143,7 @@ strings! {
     m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_fill, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_add_favorite, m_remove_favorite, fav_empty_title, fav_empty_body, fav_go_timeline, k_v_favorite, m_info, m_hide_controls, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
     // the player's picture, sound, subtitles, links and playlists (docs/specs/player-features.md)
     // video A-B loop and file loop (docs/specs/ab-loop.md)
+    drop_t, drop_t_play, drop_d, drop_d_link, sr_play_link, sr_play_link_d, p_cant_link_hint, st_sub_size, st_sub_size_d, st_sub_colour, st_sub_colour_d, st_sub_behind, st_sub_behind_d, st_sub_place, st_sub_place_d, st_sub_preview, st_eq_d, st_out_d, st_sample, st_sample_play, st_sample_stop, kw_sub_style, kw_equaliser, kw_output, kw_smooth,
     p_sound, p_picture, p_normal, p_changed, p_brightness, p_contrast, p_colour, p_gamma, p_smooth, p_smooth_d, p_reset, p_shape, p_auto, p_fine_speed, p_equaliser, p_eq_flat, p_eq_bass, p_eq_voices, p_eq_film, p_eq_night, p_eq_own, p_play_on, p_out_system, p_second_sub, p_sub_style, p_white, p_yellow, p_green, p_blue, p_behind, p_outline, p_box, p_place, p_bottom, p_top, p_save_picture, p_picture_saved, p_picture_failed, p_louder, m_open_link, p_link, p_link_d, p_link_note, p_link_bad, p_open_list, p_save_list, p_list_files, p_list_empty, p_list_saved, p_list_failed,
     p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
     // OS media keys and now-playing panel (docs/specs/media-keys.md)

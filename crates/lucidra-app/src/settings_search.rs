@@ -23,13 +23,20 @@ pub type Words = fn(&Strings) -> &'static str;
 /// Where on its page a hit lands: the page's top, or one of its rows (the row is marked).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
+    /// Settings › Player: what the Player's own menus set too (docs/specs/player-features.md AC-PF-13).
+    Smooth,
+    SubSize,
+    SubColour,
+    SubBehind,
+    SubPlace,
+    Equaliser,
+    Output,
     Page,
     Mode,
     Themes,
     Language,
     Motion,
     Glass,
-    Density,
     InterfaceSize,
     /// The Sources page's servers, by their order there.
     Server(u8),
@@ -100,11 +107,10 @@ impl Spot {
             Spot::ThumbCache | Spot::TrashDays => 1.0,
             Spot::Themes => 0.2,
             // ponytail: eyeballed from the page's section heights (Glass sits between the
-            // motion rows and Density, as in the dialog); measure the real offsets if a row ever
+            // motion rows and the size, as in the dialog); measure the real offsets if a row ever
             // lands below the fold.
             Spot::Motion => 0.84,
             Spot::Glass => 0.92,
-            Spot::Density => 0.98,
             Spot::InterfaceSize => 1.0,
             // (the three pages' rows: `along` found them)
             _ => 0.0,
@@ -144,7 +150,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 56] = [
+pub static INDEX: [Entry; 62] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -199,13 +205,6 @@ pub static INDEX: [Entry; 56] = [
         |s| s.glass,
         |s| s.glass_d,
         |s| s.kw_glass,
-    ),
-    row(
-        P::Appearance,
-        Spot::Density,
-        |s| s.density,
-        |s| s.density_d,
-        |s| s.kw_density,
     ),
     row(
         P::Appearance,
@@ -360,6 +359,55 @@ pub static INDEX: [Entry; 56] = [
         |s| s.audio_lang,
         |s| s.audio_lang_d,
         |s| s.kw_audio_lang,
+    ),
+    row(
+        P::Player,
+        Spot::Smooth,
+        |s| s.p_smooth,
+        |s| s.p_smooth_d,
+        |s| s.kw_smooth,
+    ),
+    row(
+        P::Player,
+        Spot::SubSize,
+        |s| s.st_sub_size,
+        |s| s.st_sub_size_d,
+        |s| s.kw_sub_style,
+    ),
+    row(
+        P::Player,
+        Spot::SubColour,
+        |s| s.st_sub_colour,
+        |s| s.st_sub_colour_d,
+        |s| s.kw_sub_style,
+    ),
+    row(
+        P::Player,
+        Spot::SubBehind,
+        |s| s.st_sub_behind,
+        |s| s.st_sub_behind_d,
+        |s| s.kw_sub_style,
+    ),
+    row(
+        P::Player,
+        Spot::SubPlace,
+        |s| s.st_sub_place,
+        |s| s.st_sub_place_d,
+        |s| s.kw_sub_style,
+    ),
+    row(
+        P::Player,
+        Spot::Equaliser,
+        |s| s.p_equaliser,
+        |s| s.st_eq_d,
+        |s| s.kw_equaliser,
+    ),
+    row(
+        P::Player,
+        Spot::Output,
+        |s| s.p_play_on,
+        |s| s.st_out_d,
+        |s| s.kw_output,
     ),
     row(
         P::Player,

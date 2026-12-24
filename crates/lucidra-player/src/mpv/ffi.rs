@@ -256,6 +256,7 @@ type WaitEvent = unsafe extern "C" fn(*mut mpv_handle, c_double) -> *mut mpv_eve
 type Wakeup = unsafe extern "C" fn(*mut mpv_handle);
 type ErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type Free = unsafe extern "C" fn(*mut c_void);
+type FreeNode = unsafe extern "C" fn(*mut mpv_node);
 type ClientApiVersion = unsafe extern "C" fn() -> c_ulong;
 type SetProperty =
     unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int;
@@ -290,6 +291,7 @@ pub struct Lib {
     pub wakeup: Wakeup,
     pub error_string: ErrorString,
     pub free: Free,
+    pub free_node_contents: FreeNode,
     /// What only the video engine needs (ADR 0012 §2): `None` when this libmpv lacks one of
     /// them, so music still plays and video says the library is too old.
     pub video: Option<VideoApi>,
@@ -396,6 +398,7 @@ fn resolve(lib: Library, from: &Path) -> Result<Lib, libloading::Error> {
             wakeup: *lib.get(b"mpv_wakeup\0")?,
             error_string: *lib.get(b"mpv_error_string\0")?,
             free: *lib.get(b"mpv_free\0")?,
+            free_node_contents: *lib.get(b"mpv_free_node_contents\0")?,
             video: video_api(&lib),
             from: from.to_path_buf(),
             api: ((v >> 16) as u32, (v & 0xffff) as u32),

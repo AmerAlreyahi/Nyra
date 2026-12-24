@@ -11,7 +11,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
 use lucidra_core::placement::{self, Monitor};
-use lucidra_core::settings::{self, Density, Found, GlassStyle, Saver, Settings, ThemeMode};
+use lucidra_core::settings::{self, Found, GlassStyle, Saver, Settings, ThemeMode};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
@@ -191,7 +191,6 @@ pub enum Message {
     DarkTheme(&'static str),
     Language(Lang),
     ReduceMotion(bool),
-    Density(Density),
     /// The OS's light / dark preference (at start and when it changes).
     OsTheme(iced::theme::Mode),
     /// The OS battery saver turned on or off (`saver::os_events`).
@@ -264,6 +263,11 @@ pub enum Message {
     OsMedia(os_media::Msg),
     /// Windows `HWND` for SMTC registration once the main window opens.
     OsMediaHwnd(isize),
+    /// Settings › Player's sound sample and outputs (`sample.rs`).
+    Sample(crate::sample::Msg),
+    /// The Open button of the Videos and Music pages: where it is, then its menu.
+    OpenMenu,
+    OpenMenuAt(Option<iced::Rectangle>),
     /// A link and playlist files (`app/links.rs`).
     Link(links::LinkMsg),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
@@ -273,7 +277,7 @@ pub enum Message {
     /// A file dropped on the window (images to the Viewer, the rest to the player as before).
     Dropped(std::path::PathBuf),
     /// Files are (not any more) held over the window: its drop target shows (`Appear`).
-    DropOver(bool),
+    DropOver(Option<lucidra_platform::dropped::Held>),
     /// The right-click menus (`context.rs`).
     Ctx(context::Msg),
     /// A press on a library tile, from every grid: the one place it is decided whether it opens,
@@ -442,6 +446,7 @@ pub struct State {
     pub video: Video,
     /// The "Open a link" dialog's field.
     pub link: links::Form,
+    pub sample: crate::sample::Sample,
     /// The current media's own state: the song stage, the panel's tab, the drag, the toast.
     pub current: Current,
     /// OS media keys and now-playing panel controller (`docs/specs/media-keys.md`).
@@ -450,6 +455,8 @@ pub struct State {
     pub focused: bool,
     /// The library: its catalog snapshot, scans, thumbnails and the views' state.
     pub library: Library,
+    /// See [`State::real_run`] (`library_paths` is gone once the library has started).
+    real: bool,
     /// Where the library starts once the window is open (`State::start` sets it).
     library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
@@ -524,7 +531,7 @@ pub struct State {
     /// The stage's words as it folded away (`HERO` exit), while its copy is drawn.
     pub stage_fold: Option<crate::view::song::Words>,
     /// The drop target over the window while files are dragged over it.
-    pub drop_over: lucidra_kit::anim::Appear<()>,
+    pub drop_over: lucidra_kit::anim::Appear<lucidra_platform::dropped::Held>,
     /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
     pub notes: crate::notes::Notes,
     /// A change of theme, mode or language fades the old frame out over the new UI (`CROSSFADE`,

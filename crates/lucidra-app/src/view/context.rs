@@ -76,7 +76,13 @@ pub fn placed(menu: &Menu, state: &State, s: &'static Strings) -> Rectangle {
     let size = card_size(&labels(menu, s), breaks, min);
     let room = state.window_size;
     let size = Size::new(size.width, size.height.min(room.height - 2.0 * kit::MARGIN));
-    Rectangle::new(kit::place(menu.at, size, room, rtl), size)
+    // (a button's menu ends where the button ends, at the page's end)
+    let from = match (matches!(menu.place, crate::context::Place::OpenButton), rtl) {
+        (false, _) => menu.at,
+        (true, false) => Point::new(menu.at.x - size.width, menu.at.y),
+        (true, true) => Point::new(menu.at.x + size.width, menu.at.y),
+    };
+    Rectangle::new(kit::place(from, size, room, rtl), size)
 }
 
 fn cards<'a>(

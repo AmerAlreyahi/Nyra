@@ -51,7 +51,8 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     hint: None,
                 },
             );
-            return super::library::page(title, None, empty);
+            let open = super::link::open_button(s);
+            return super::library::page(title, Some(open), empty);
         }
         return recent(state, s);
     }
@@ -70,7 +71,11 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let body = column![filters::bar(state, s), body]
         .width(Fill)
         .height(Fill);
-    let page = super::library::page(title, Some(switch::pill(state, s)), body.into());
+    let page = super::library::page(
+        title,
+        Some(super::link::beside(switch::pill(state, s), s)),
+        body.into(),
+    );
     filters::with_panels(state, s, page)
 }
 

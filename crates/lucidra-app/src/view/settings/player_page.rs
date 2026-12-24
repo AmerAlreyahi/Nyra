@@ -3,6 +3,11 @@
 
 use super::*;
 use crate::prefs::Msg as Prefs;
+use crate::sample::Output;
+use crate::video::{Msg as VideoMsg, Tune};
+use crate::view::video_menus::film_look;
+use iced::widget::{column, stack};
+use lucidra_core::film::SubStyle;
 use lucidra_core::settings::{SLIDESHOW_INTERVALS, SlideshowTransition, ViewerZoom};
 use lucidra_core::settings_v02::{BarStyle, ResumeMode};
 
@@ -21,6 +26,10 @@ pub(super) fn player<'a>(
         setting_row(name, desc, control, spot, mark)
     };
     let langs = &state.prefs.langs;
+    fn tune(t: Tune) -> Message {
+        Message::Video(VideoMsg::Tune(t))
+    }
+    let style = v.sub_style;
     sections(crate::settings_order::PLAYER, s, |spot| match spot {
         Spot::Volume => line(
             s.default_volume,
@@ -130,6 +139,87 @@ pub(super) fn player<'a>(
             )),
             spot,
         ),
+        Spot::Smooth => line(
+            s.p_smooth,
+            s.p_smooth_d,
+            switch(s.p_smooth, v.smooth, s, |on| tune(Tune::Smooth(on))),
+            spot,
+        ),
+        Spot::SubSize => column![
+            container(preview(v, s)).padding(Padding::ZERO.top(8.0).bottom(4.0)),
+            line(
+                s.st_sub_size,
+                s.st_sub_size_d,
+                track(&film_look::SIZES, v.sub_size, |x| {
+                    Message::Video(VideoMsg::SubSize(x))
+                }),
+                spot,
+            ),
+        ]
+        .spacing(4)
+        .into(),
+        Spot::SubColour => line(
+            s.st_sub_colour,
+            s.st_sub_colour_d,
+            control(
+                container(film_look::colours(v.sub_style, s))
+                    .width(Fill)
+                    .align_x(dir::end()),
+            ),
+            spot,
+        ),
+        Spot::SubBehind => line(
+            s.st_sub_behind,
+            s.st_sub_behind_d,
+            track(
+                &[(false, s.p_outline), (true, s.p_box)],
+                v.sub_style.boxed,
+                move |boxed| tune(Tune::Style(SubStyle { boxed, ..style })),
+            ),
+            spot,
+        ),
+        Spot::SubPlace => line(
+            s.st_sub_place,
+            s.st_sub_place_d,
+            track(
+                &[(false, s.p_bottom), (true, s.p_top)],
+                v.sub_style.top,
+                move |top| tune(Tune::Style(SubStyle { top, ..style })),
+            ),
+            spot,
+        ),
+        Spot::Equaliser => column![
+            line(
+                s.p_equaliser,
+                s.st_eq_d,
+                switch(s.p_equaliser, v.equaliser.on, s, |on| {
+                    tune(Tune::Equaliser(on))
+                }),
+                spot,
+            ),
+            equaliser(state, s),
+        ]
+        .spacing(4)
+        .into(),
+        Spot::Output => line(
+            s.p_play_on,
+            s.st_out_d,
+            control(lucidra_kit::dropdown::dropdown(
+                &state.sample.outputs,
+                Some(Output {
+                    name: v.audio_device.clone(),
+                    words: match state.video.output_label(&v.audio_device) {
+                        // (chosen before, not here now: what it was is all there is to say)
+                        "" if !v.audio_device.is_empty() => v.audio_device.clone(),
+                        "" => s.p_out_system.to_string(),
+                        words => words.to_string(),
+                    },
+                }),
+                "",
+                |o: Output| tune(Tune::Output(o.name)),
+            )),
+            spot,
+        ),
         Spot::Gapless => line(
             s.gapless,
             s.gapless_d,
@@ -156,6 +246,125 @@ pub(super) fn player<'a>(
         ),
         _ => Space::new().into(),
     })
+}
+
+/// Choices side by side in a row's control column.
+fn track<'a, T: Copy + PartialEq + 'a>(
+    options: &[(T, &'a str)],
+    now: T,
+    on: impl Fn(T) -> Message + 'a,
+) -> Element<'a, Message> {
+    lucidra_kit::segmented::segmented(options, now, now, 1.0, on)
+}
+
+/// A subtitle as it will look, on a piece of sea and sky.
+fn preview<'a>(v: &lucidra_core::settings::Video, s: &'static Strings) -> Element<'a, Message> {
+    const H: f32 = 150.0;
+    let style = v.sub_style;
+    let [r, g, b] = style.colour.rgb();
+    let role = lucidra_kit::tokens::Role {
+        size: 19.0 * v.sub_size.scale() as f32,
+        weight: iced::font::Weight::Bold,
+        mono: false,
+    };
+    let words = |colour: Color| text::text(role, s.st_sub_preview).color(colour);
+    let line = words(Color::from_rgb8(r, g, b));
+    let shown: Element<'a, Message> = match style.boxed {
+        true => container(line)
+            .padding([2.0, 10.0])
+            .style(|_| {
+                container::Style::default()
+                    .background(Color::from_rgba8(0, 0, 0, 0.6))
+                    .border(Border::default().rounded(4))
+            })
+            .into(),
+        // (iced draws no outline: the words in black round about, a step off each way)
+        false => {
+            let mut layers = stack![container(words(Color::TRANSPARENT)).padding(2)];
+            for (x, y) in [
+                (0, 0),
+                (1, 0),
+                (2, 0),
+                (0, 1),
+                (2, 1),
+                (0, 2),
+                (1, 2),
+                (2, 2),
+            ] {
+                layers = layers.push(container(words(Color::BLACK)).padding(Padding {
+                    left: x as f32,
+                    top: y as f32,
+                    ..Padding::ZERO
+                }));
+            }
+            layers.push(container(line).padding(1)).into()
+        }
+    };
+    let place = match style.top {
+        true => iced::alignment::Vertical::Top,
+        false => iced::alignment::Vertical::Bottom,
+    };
+    container(shown)
+        .width(Fill)
+        .height(H)
+        .center_x(Fill)
+        .align_y(place)
+        .padding(14)
+        .style(|_| {
+            let sky = iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+                .add_stop(0.0, Color::from_rgb8(120, 176, 214))
+                .add_stop(0.49, Color::from_rgb8(201, 222, 232))
+                .add_stop(0.5, Color::from_rgb8(58, 122, 158))
+                .add_stop(1.0, Color::from_rgb8(22, 62, 92));
+            container::Style::default()
+                .background(iced::Background::Gradient(sky.into()))
+                .border(Border::default().rounded(12))
+        })
+        .into()
+}
+
+/// The curve under the equaliser's switch, and the sea to hear it with.
+fn equaliser<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let on = state.sample.on;
+    // (the row's own width at the usual window, less in a small one: the dialog, its list of pages and the
+    // paddings take the rest)
+    let width = (state.window_size.width - 640.0).clamp(280.0, 640.0);
+    let hear = setting_line(
+        s.st_sample,
+        lucidra_kit::button::regular(
+            if on {
+                s.st_sample_stop
+            } else {
+                s.st_sample_play
+            },
+            false,
+            Some(Message::Sample(crate::sample::Msg::Toggle)),
+        ),
+    );
+    column![
+        container(film_look::curve(state, s, width)).center_x(Fill),
+        hear
+    ]
+    .spacing(4)
+    .width(Fill)
+    .into()
+}
+
+/// A quiet line of words and its button.
+fn setting_line<'a>(words: &'a str, end: Element<'a, Message>) -> Element<'a, Message> {
+    container(
+        dir::row([
+            container(sub(DESC, words))
+                .width(Fill)
+                .align_x(dir::start())
+                .into(),
+            end,
+        ])
+        .spacing(16)
+        .align_y(Center),
+    )
+    .padding(MARK_PAD)
+    .into()
 }
 
 /// Settings › Viewer (`SettingsViewer-v02`, AC-SET2-1): Browsing and Slideshow, built from

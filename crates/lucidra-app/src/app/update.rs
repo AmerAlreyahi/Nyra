@@ -221,13 +221,14 @@ impl State {
         }
         self.apply();
         self.prefs.langs.follow(&self.settings.video);
+        let sample = self.follow_sample();
         // the selection follows the grid (a new catalog, filter or page), and the tile the keyboard
         // went to takes the focus once it is built (after `apply`: the language is current)
         self.select.relabel(crate::i18n::s());
         let focus = self.follow_select();
         self.trash.sel.relabel(crate::i18n::s());
         let trash = self.follow_trash();
-        let task = Task::batch([task, focus, trash]);
+        let task = Task::batch([task, focus, trash, sample]);
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
@@ -252,6 +253,8 @@ impl State {
                 return self.open_news(from);
             }
             // (Esc: the guide's own order, before any other thing that is open)
+            // (a list that was open over it all took this one)
+            Message::EscapeCaptured if lucidra_kit::dropdown::took_escape() => {}
             Message::Escape | Message::EscapeCaptured
                 if self.onboarding_open() || self.tour.is_some() =>
             {
@@ -595,9 +598,13 @@ impl State {
             Message::FocusSearch => return self.open_search(true),
             Message::OpenSearch => return self.open_search(false),
             Message::Search(text) => {
-                self.library.search(&text);
                 self.search = text;
                 self.search_sel = None;
+                match self.search_link() {
+                    // (nothing to look for: it is not a name)
+                    Some(_) => self.library.clear_search(),
+                    None => self.library.search(&self.search),
+                }
             }
             Message::SearchSubmit => return self.search_submit(),
             Message::SearchPick(pick) => return self.search_pick(pick),
@@ -625,10 +632,6 @@ impl State {
             }
             Message::ReduceMotion(on) => {
                 self.settings.appearance.reduce_motion = on;
-                self.remember();
-            }
-            Message::Density(d) => {
-                self.settings.appearance.density = d;
                 self.remember();
             }
             Message::OsTheme(mode) => {
@@ -915,17 +918,26 @@ impl State {
             }
             Message::Open => return pick_media(),
             Message::Link(m) => return self.link_msg(m),
+            Message::Sample(m) => return self.sample_msg(m),
+            Message::OpenMenu => {
+                return crate::onboarding::anchor::find_one(links::OPEN_BUTTON)
+                    .map(Message::OpenMenuAt);
+            }
+            Message::OpenMenuAt(at) => return self.open_menu_at(at),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
-            Message::DropOver(on) => {
-                match (on, self.drop_over.on()) {
-                    (true, false) => self.drop_over.show((), self.now),
-                    (false, true) => self.drop_over.hide(self.now),
+            Message::DropOver(held) => {
+                match (held, self.drop_over.on()) {
+                    (Some(held), false) => self.drop_over.show(held, self.now),
+                    (None, true) => self.drop_over.hide(self.now),
                     _ => {}
                 }
                 return Task::none();
             }
             Message::Dropped(path) => {
                 self.drop_over.hide(self.now);
+                if video::m3u::is_playlist(&path) {
+                    return self.read_list(path);
+                }
                 // a subtitle on the Player is added (AC-VIDEO-7); a film opens it
                 if self.video.covers() && lucidra_player::video::is_subtitle(&path) {
                     self.video.add_subtitle(&path);

@@ -3,7 +3,7 @@
 //! behind their rows (docs/specs/player-features.md, `design/canvas/player-v04`). A page has its name and a
 //! way back at its top; what it changes is seen or heard at once, so it stays open. Pure: a function of
 //! `State`.
-use iced::widget::{Space, button as raw, column, container, mouse_area};
+use iced::widget::{Space, button as raw, container, mouse_area};
 use iced::{Border, Center, Element, Fill, Padding};
 use lucidra_core::film::{BANDS, GAIN_MAX, Preset, Shape, SubColour, SubStyle};
 use lucidra_core::settings_v02::SubSize;
@@ -223,18 +223,9 @@ fn second<'a>(v: &'a Video, s: &'static Strings) -> Vec<Row<'a>> {
 
 fn sub_style<'a>(state: &State, s: &'static Strings) -> Vec<Row<'a>> {
     let now = state.settings.video.sub_style;
-    let sizes = [
-        (SubSize::Small, "S"),
-        (SubSize::Medium, "M"),
-        (SubSize::Large, "L"),
-        (SubSize::XLarge, "XL"),
-    ];
     let size = state.settings.video.sub_size;
-    let size = segmented::inline(&sizes, size, size, 1.0, |x| vm(Msg::SubSize(x)));
-    let colours = SubColour::ALL.map(|colour| {
-        let to = SubStyle { colour, ..now };
-        swatch(colour, now.colour == colour, colour_name(colour, s), to)
-    });
+    let size = segmented::inline(&film_look::SIZES, size, size, 1.0, |x| vm(Msg::SubSize(x)));
+    let colours = film_look::colours(now, s);
     let either = |a: &'a str, b: &'a str, on: bool, to: fn(SubStyle, bool) -> SubStyle| {
         segmented::inline(&[(false, a), (true, b)], on, on, 1.0, move |x| {
             tune(Tune::Style(to(now, x)))
@@ -251,35 +242,10 @@ fn sub_style<'a>(state: &State, s: &'static Strings) -> Vec<Row<'a>> {
     vec![
         head(Menu::SubStyle, s.p_sub_style, reset(s, Tune::PlainStyle)),
         control_row(s.p_size, size),
-        control_row(s.p_colour, dir::row(Vec::from(colours)).into()),
+        control_row(s.p_colour, colours),
         control_row(s.p_behind, boxed),
         control_row(s.p_place, top),
     ]
-}
-
-/// A subtitle colour to press: its dot, ringed while it is the one.
-fn swatch<'a>(colour: SubColour, on: bool, name: &'a str, to: SubStyle) -> Row<'a> {
-    const SIDE: f32 = 36.0;
-    let [r, g, b] = colour.rgb();
-    let dot = container(Space::new().width(20).height(20)).style(move |_| {
-        container::Style::default()
-            .background(iced::Color::from_rgb8(r, g, b))
-            .border(Border::default().rounded(10))
-    });
-    let ring = container(dot).center(28).style(move |_| {
-        let edge = Border::default().rounded(14);
-        container::Style::default().border(match on {
-            true => edge.width(2).color(c().accent),
-            false => edge,
-        })
-    });
-    let face = raw(container(ring).center(Fill))
-        .width(SIDE)
-        .height(SIDE)
-        .padding(0)
-        .style(|_, _| raw::Style::default());
-    let stop = focus::press(face, SIDE / 2.0, Some(tune(Tune::Style(to))));
-    tooltip::tip(stop, name, iced::widget::tooltip::Position::Top)
 }
 
 /// The playback button: the speed, and the pages of the sound and the picture.
@@ -405,38 +371,13 @@ fn equaliser<'a>(state: &State, s: &'static Strings) -> Vec<Row<'a>> {
     let switch = segmented::boolean(s.p_equaliser, [s.off, s.on], eq.on, |on| {
         tune(Tune::Equaliser(on))
     });
-    let presets = Preset::ALL.map(|p| (p, preset_name(p, s)));
-    let bands: Vec<Row<'a>> = (BANDS.iter().zip(eq.gains()).enumerate())
-        .map(|(i, (hz, gain))| {
-            let name = match *hz {
-                hz if hz >= 1000 => format!("{}k", hz / 1000),
-                hz => hz.to_string(),
-            };
-            column![
-                slider::band(GAIN_MAX, gain, BAND_H, move |g| tune(Tune::Band(i, g))),
-                text::own(Role::META, name).color(c().text_sub),
-            ]
-            .spacing(8)
-            .width(Fill)
-            .align_x(Center)
-            .into()
-        })
-        .collect();
-    let bands = {
-        // (low to high, left to right, as every equaliser)
-        let _ltr = dir::scope(false);
-        dir::row(bands).width(Fill)
-    };
     vec![
         head(
             Menu::Equaliser,
             s.p_equaliser,
             Some(container(switch).width(60).into()),
         ),
-        across(EQUALISER_W - 40.0, &presets, eq.preset, |p| {
-            tune(Tune::Preset(p))
-        }),
-        container(bands).padding([12.0, 10.0]).into(),
+        film_look::curve(state, s, EQUALISER_W - 40.0),
     ]
 }
 
@@ -563,4 +504,91 @@ pub(super) fn menu_layer<'a>(
     )
     .on_press(vm(Msg::CloseMenu))
     .into()
+}
+
+/// What the player's menus and Settings › Player both show (one look, one behaviour).
+pub(super) mod film_look {
+    use iced::widget::column;
+
+    use super::*;
+
+    pub const SIZES: [(SubSize, &str); 4] = [
+        (SubSize::Small, "S"),
+        (SubSize::Medium, "M"),
+        (SubSize::Large, "L"),
+        (SubSize::XLarge, "XL"),
+    ];
+
+    /// The subtitle colours to press.
+    pub fn colours<'a>(now: SubStyle, s: &'static Strings) -> Row<'a> {
+        let all = SubColour::ALL.map(|colour| {
+            let to = SubStyle { colour, ..now };
+            swatch(colour, now.colour == colour, colour_name(colour, s), to)
+        });
+        dir::row(Vec::from(all)).into()
+    }
+
+    /// A subtitle colour to press: its dot, ringed while it is the one.
+    fn swatch<'a>(colour: SubColour, on: bool, name: &'a str, to: SubStyle) -> Row<'a> {
+        const SIDE: f32 = 36.0;
+        let [r, g, b] = colour.rgb();
+        let dot = container(Space::new().width(20).height(20)).style(move |_| {
+            container::Style::default()
+                .background(iced::Color::from_rgb8(r, g, b))
+                // (white on the light theme's white would not be seen)
+                .border(
+                    Border::default()
+                        .rounded(10)
+                        .width(1)
+                        .color(iced::Color { a: 0.2, ..c().text }),
+                )
+        });
+        let ring = container(dot).center(28).style(move |_| {
+            let edge = Border::default().rounded(14);
+            container::Style::default().border(match on {
+                true => edge.width(2).color(c().accent),
+                false => edge,
+            })
+        });
+        let face = raw(container(ring).center(Fill))
+            .width(SIDE)
+            .height(SIDE)
+            .padding(0)
+            .style(|_, _| raw::Style::default());
+        let stop = focus::press(face, SIDE / 2.0, Some(tune(Tune::Style(to))));
+        tooltip::tip(stop, name, iced::widget::tooltip::Position::Top)
+    }
+
+    /// The equaliser's ready-made curves, `width` across, over its ten bands.
+    pub fn curve<'a>(state: &State, s: &'static Strings, width: f32) -> Row<'a> {
+        let eq = state.settings.video.equaliser;
+        let presets = Preset::ALL.map(|p| (p, preset_name(p, s)));
+        let bands: Vec<Row<'a>> = (BANDS.iter().zip(eq.gains()).enumerate())
+            .map(|(i, (hz, gain))| {
+                let name = match *hz {
+                    hz if hz >= 1000 => format!("{}k", hz / 1000),
+                    hz => hz.to_string(),
+                };
+                column![
+                    slider::band(GAIN_MAX, gain, BAND_H, move |g| tune(Tune::Band(i, g))),
+                    text::own(Role::META, name).color(c().text_sub),
+                ]
+                .spacing(8)
+                .width(Fill)
+                .align_x(Center)
+                .into()
+            })
+            .collect();
+        let bands = {
+            // (low to high, left to right, as every equaliser)
+            let _ltr = dir::scope(false);
+            dir::row(bands).width(Fill)
+        };
+
+        column![
+            across(width, &presets, eq.preset, |p| tune(Tune::Preset(p))),
+            container(bands).width(width + 28.0).padding([12.0, 10.0]),
+        ]
+        .into()
+    }
 }

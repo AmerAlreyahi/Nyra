@@ -146,7 +146,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or(""),
-                byline: s.g_media,
+                byline: film_from(v, s),
                 playing: v.playing(),
                 siblings: (false, false),
                 scrub: scrub(state, item),
@@ -188,6 +188,19 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
     )
 }
 
+/// The line under a film's name: a link's address, else what it is.
+fn film_from<'a>(v: &'a crate::video::Video, s: &'static Strings) -> &'a str {
+    match v
+        .path
+        .as_deref()
+        .filter(|_| v.online())
+        .and_then(|p| p.to_str())
+    {
+        Some(link) => lucidra_core::film::link_host(link),
+        None => s.g_media,
+    }
+}
+
 /// What the floating player shows now, borrowed: kept for its exit by `Current::follow_look`.
 pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::current::Look<'a> {
     let pl = &state.player;
@@ -215,7 +228,7 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or(""),
-                s.g_media,
+                film_from(v, s),
                 v.playing(),
                 (false, false),
                 match v.duration {

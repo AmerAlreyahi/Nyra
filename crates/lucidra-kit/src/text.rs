@@ -411,12 +411,35 @@ pub fn sub<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
     text(role, s).color(themes::current().c.text_sub)
 }
 
+/// `s` broken at spaces into lines at most `room` px wide in `role` (a word longer than the
+/// room keeps its own line): a line with a Latin name in Arabic can be laid out wider than its room by the
+/// text engine (PORTING.md, known gaps).
+pub fn broken(role: Role, s: &str, room: f32) -> Vec<String> {
+    let (px, font) = (size(role), font(role));
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in s.split_whitespace() {
+        let next = match line.is_empty() {
+            true => word.to_string(),
+            false => format!("{line} {word}"),
+        };
+        if !line.is_empty() && width(&next, px, font) > room {
+            out.push(std::mem::replace(&mut line, word.to_string()));
+        } else {
+            line = next;
+        }
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
+}
+
 /// A wrapped paragraph in a box as wide as its room (a card's lines): right
 /// to left it fills the room and starts at its right edge, where a column
 /// that is not start-aligned would leave it at the left. Left to right it is
-/// as it was. (The lines themselves wrap inside the room: a line with a Latin
-/// name in Arabic was laid out wider than its room by the text engine until
-/// its vendored fix, `vendor/cosmic-text`.)
+/// as it was. (A line with a Latin name in Arabic
+/// can run past its room: `broken`.)
 pub fn paragraph(line: Text<'_>) -> Text<'_> {
     match super::dir::rtl() {
         true => line

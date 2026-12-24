@@ -16,5 +16,10 @@ two menus the bar already has, on pages behind their rows; a page stays open whi
 | AC-PF-9 | Ctrl+N opens a link (http, https, rtsp, rtmp, mms, rtp). Nyra goes online only for a link the user opened: a file or a playlist never leads there by itself. A link is never written to the settings. |
 | AC-PF-10 | `.m3u` and `.m3u8` open (menu, drop, Open with) and the Up next list is saved as one. |
 | AC-PF-11 | Every page in both themes, left to right and right to left (picture tests). |
+| AC-PF-12 | A link dragged from a browser plays; files, folders and playlists as before; anything else is refused while it is held. The window says what it takes. Links: Windows only for now (winit takes files alone; X11 and macOS need it changed, Wayland has no drops). |
+| AC-PF-13 | Settings › Player has the subtitles' look with a preview, the equaliser with a sound of the sea to hear it by, the output and "Smooth old video", with no film open. The same settings as the Player's menus. The sound ends with the page. |
+| AC-PF-14 | The Videos and Music pages have an Open button (a file, a link, a playlist), also while they are empty. |
+| AC-PF-15 | A link typed or pasted in the search is offered as "Play this link" and played on Enter, with an empty library too; it is never searched for and never kept among the recent searches. |
+| AC-PF-16 | A YouTube address (a page, not a video's own address) is not opened and nothing goes online: the search, a drop and the dialog say at once that pages can't be played yet. |
 
 Known limits: adjusting the picture is not part of a saved frame; the two subtitles share one style.

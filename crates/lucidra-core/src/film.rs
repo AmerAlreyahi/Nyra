@@ -193,6 +193,28 @@ pub fn link_name(link: &str) -> String {
     last.unwrap_or(host).to_string()
 }
 
+/// Where a link leads (its host), without the name or password in it.
+pub fn link_host(link: &str) -> &str {
+    let rest = link.split_once("://").map_or(link, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host.rsplit('@').next().unwrap_or_default()
+}
+
+/// The link is a page of YouTube, not a video's own address: known by its host, so Nyra says so without
+/// going online for nothing.
+// ponytail: YouTube alone, the one people paste; other pages say the same after a try. Goes when YouTube
+// links play (v0.3).
+pub fn is_web_page(link: &str) -> bool {
+    let host = link_host(link).to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or_default();
+    ["youtube.com", "youtu.be", "youtube-nocookie.com"]
+        .iter()
+        .any(|site| {
+            host.strip_suffix(site)
+                .is_some_and(|h| h.is_empty() || h.ends_with('.'))
+        })
+}
+
 #[cfg(test)]
 #[path = "film_tests.rs"]
 mod tests;

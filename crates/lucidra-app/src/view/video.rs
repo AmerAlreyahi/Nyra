@@ -490,7 +490,13 @@ fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message
     let (hint, detail) = match f {
         Failure::Missing(tried) => (s.p_missing_hint, tried.clone()),
         Failure::Start(why) => (s.p_start_hint, why.clone()),
-        Failure::Unplayable(why) => (s.p_cant_play_hint, format!("{} · {why}", v.title())),
+        Failure::Unplayable(why) => (
+            match v.online() {
+                true => s.p_cant_link_hint,
+                false => s.p_cant_play_hint,
+            },
+            format!("{} · {why}", v.title()),
+        ),
     };
     let open = v.details;
     media::chrome_dark(move || {

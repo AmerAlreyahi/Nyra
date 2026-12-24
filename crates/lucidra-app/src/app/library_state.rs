@@ -14,7 +14,8 @@ impl State {
     /// The search field holds a query and the library has something to search: the Search page
     /// shows instead of the page of the route (Esc or an empty field brings that page back).
     pub fn searching(&self) -> bool {
-        self.library.searching() && !self.library.empty()
+        // (or a link to play, which needs no library: AC-PF-15)
+        (self.library.searching() && !self.library.empty()) || self.search_link().is_some()
     }
 
     /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
