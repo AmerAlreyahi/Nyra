@@ -461,6 +461,13 @@ impl Frames {
         self.turns.store(0, Ordering::Relaxed);
     }
 
+    /// The film playing opens again (at another place): its last frame stays on screen until
+    /// [`Frames::loaded`], and nothing in between is shown.
+    pub fn hold(&self) {
+        let _front = self.front.lock().unwrap_or_else(|e| e.into_inner());
+        self.loading.store(true, Ordering::Release);
+    }
+
     /// The file loaded: its frames are published again (and the current one rendered again,
     /// in case it came while the gate was shut).
     pub fn loaded(&self) {

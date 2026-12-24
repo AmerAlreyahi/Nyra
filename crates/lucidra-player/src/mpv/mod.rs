@@ -108,6 +108,8 @@ struct Asked {
     replied: bool,
     /// Where to start (loads only).
     start: f64,
+    /// The film already playing, opened again with its table (`video::quick`): the app is not told.
+    again: bool,
 }
 
 impl Asked {
@@ -485,6 +487,7 @@ impl PlaybackEngine for Mpv {
             s.replies += 1;
             s.load = Some(Asked {
                 reply: s.replies,
+                again: false,
                 path: p.clone(),
                 file: path.to_path_buf(),
                 id: None,
@@ -511,6 +514,7 @@ impl PlaybackEngine for Mpv {
             let reply = s.replies;
             s.next = next.clone().map(|c| Asked {
                 reply,
+                again: false,
                 path: c,
                 file: path.map(Path::to_path_buf).unwrap_or_default(),
                 id: None,

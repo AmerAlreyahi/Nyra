@@ -817,3 +817,140 @@ fn chapters_and_waiting_are_reported() {
     engine.set_subtitle_scale(1.35);
     engine.shutdown();
 }
+
+/// A 12 s film in one-second pieces with two audio tracks, saying its length up front, as a screen
+/// recorder writes it. `None`: no ffmpeg here.
+fn film_in_pieces(dir: &Path) -> Option<std::path::PathBuf> {
+    if !support::ffmpeg() {
+        eprintln!("SKIP (no ffmpeg here)");
+        return None;
+    }
+    let file = dir.join("pieces.mp4");
+    let ok = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("testsrc2=s=320x180:r=25:d=12")
+        .args(["-f", "lavfi", "-i", "sine=f=300:d=12"])
+        .args(["-f", "lavfi", "-i", "sine=f=600:d=12"])
+        .args(["-map", "0:v", "-map", "1:a", "-map", "2:a"])
+        .args(["-c:v", "mpeg4", "-g", "25", "-c:a", "aac"])
+        .args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"])
+        .arg(&file)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok, "ffmpeg made the film");
+    // (ffmpeg leaves the length 0; a recorder writes it when it stops)
+    let mut b = std::fs::read(&file).unwrap();
+    let at = b.windows(4).position(|w| w == b"mvhd").unwrap() + 4;
+    b[at + 12..at + 16].copy_from_slice(&1000u32.to_be_bytes());
+    b[at + 16..at + 20].copy_from_slice(&12_000u32.to_be_bytes());
+    std::fs::write(&file, b).unwrap();
+    Some(file)
+}
+
+/// Owner, 2026-12-24: a long screen recording took 5.5 s to its first picture. It opens without its
+/// table of pieces now; the first seek opens it again with it, and the app never notices: one
+/// `Loaded`, the right length all along, the last place asked for, the tracks and subtitles chosen.
+#[test]
+fn a_film_in_pieces_opens_at_once_and_still_seeks() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-pieces");
+    let Some(file) = film_in_pieces(&dir) else {
+        return;
+    };
+    let sub = dir.join("mine.srt");
+    support::srt(&sub, "Hello");
+    engine.frames().set_target(160, 160);
+    engine.want_position(true);
+    engine.load(&file, 0.0, true);
+    let (loaded, before) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    let Some(VideoEvent::Loaded { duration, .. }) = loaded else {
+        panic!("loads: {before:?}");
+    };
+    assert_eq!(
+        duration,
+        Some(12.0),
+        "the film's own length, not the first piece's"
+    );
+    engine.set_audio(Some(2));
+    engine.add_subtitle(&sub);
+    let (subbed, _) = wait_for(
+        &rx,
+        10,
+        |e| matches!(e, VideoEvent::Tracks(t) if t.iter().any(|t| t.external && t.selected)),
+    );
+    assert!(subbed.is_some(), "the subtitle file is shown");
+    // a slider on its way: the last place counts
+    engine.seek(5.0, false);
+    engine.seek(9.0, true);
+    let (there, mut seen) = wait_for(
+        &rx,
+        10,
+        |e| matches!(e, VideoEvent::Position(t) if (t - 9.0).abs() < 0.05),
+    );
+    assert!(there.is_some(), "at 9 s: {seen:?}");
+    // from here on mpv seeks by the table
+    engine.seek(3.0, true);
+    let (back, more) = wait_for(
+        &rx,
+        10,
+        |e| matches!(e, VideoEvent::Position(t) if (t - 3.0).abs() < 0.05),
+    );
+    assert!(back.is_some(), "back at 3 s: {more:?}");
+    seen.extend(more);
+    engine.seek(11.0, true);
+    engine.set_paused(false);
+    let (ended, more) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Ended));
+    assert!(ended.is_some(), "plays to its end: {more:?}");
+    seen.extend(more);
+    for e in &seen {
+        match e {
+            VideoEvent::Loaded { .. } | VideoEvent::Failed { .. } => {
+                panic!("the app is told {e:?}")
+            }
+            VideoEvent::Duration(d) => assert!((d - 12.0).abs() < 0.2, "the length became {d}"),
+            _ => {}
+        }
+    }
+    let tracks = seen.iter().rev().find_map(|e| match e {
+        VideoEvent::Tracks(t) if !t.is_empty() => Some(t),
+        _ => None,
+    });
+    let tracks = tracks.expect("the tracks are told again");
+    let on = |kind| tracks.iter().find(|t| t.kind == kind && t.selected);
+    assert_eq!(on(TrackKind::Audio).map(|t| t.id), Some(2), "{tracks:?}");
+    assert!(
+        on(TrackKind::Subtitle).is_some_and(|t| t.external),
+        "{tracks:?}"
+    );
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The same film played without a seek runs past the first piece, to its end.
+#[test]
+fn a_film_in_pieces_plays_through() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-pieces-through");
+    let Some(file) = film_in_pieces(&dir) else {
+        return;
+    };
+    engine.frames().set_target(160, 160);
+    engine.want_position(true);
+    engine.set_speed(4.0);
+    engine.load(&file, 0.0, false);
+    let (ended, seen) = wait_for(&rx, 15, |e| matches!(e, VideoEvent::Ended));
+    assert!(ended.is_some(), "ends: {seen:?}");
+    let last = seen.iter().filter_map(|e| match e {
+        VideoEvent::Position(t) => Some(*t),
+        _ => None,
+    });
+    assert!(last.fold(0.0, f64::max) > 6.0, "{seen:?}");
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&dir);
+}

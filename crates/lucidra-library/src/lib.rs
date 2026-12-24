@@ -21,7 +21,6 @@ pub mod ident;
 pub mod identity;
 pub mod index;
 pub mod kind;
-pub mod mp4;
 pub mod pathbytes;
 pub mod people;
 pub mod probe;

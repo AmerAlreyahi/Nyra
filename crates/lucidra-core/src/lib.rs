@@ -11,6 +11,7 @@ pub mod folders;
 pub mod helper;
 pub mod loader;
 pub mod migrate;
+pub mod mp4;
 pub mod music_view;
 pub mod paths;
 pub mod placement;

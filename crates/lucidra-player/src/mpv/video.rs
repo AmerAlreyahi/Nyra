@@ -59,6 +59,8 @@ struct Shared {
     current: Option<(i64, PathBuf)>,
     /// The entry of the last `START_FILE`.
     starting: Option<i64>,
+    /// The film playing (or loading) was opened without its table of pieces.
+    quick: Option<Quick>,
 }
 
 struct Core {
@@ -177,6 +179,7 @@ impl VideoMpv {
                 load: None,
                 current: None,
                 starting: None,
+                quick: None,
             }),
             frames: frames.clone(),
         });
@@ -408,8 +411,10 @@ impl VideoEngine for VideoMpv {
         let reply = {
             let mut s = self.core.shared();
             s.replies += 1;
+            s.quick = None;
             s.load = Some(Asked {
                 reply: s.replies,
+                again: false,
                 path: p.clone(),
                 file: path.to_path_buf(),
                 id: None,
@@ -434,6 +439,9 @@ impl VideoEngine for VideoMpv {
 
     fn seek(&self, secs: f64, exact: bool) {
         if !secs.is_finite() {
+            return;
+        }
+        if self.core.open_again(secs.max(0.0)) {
             return;
         }
         let to = cstring(&format!("{:.3}", secs.max(0.0)));
@@ -482,15 +490,28 @@ impl VideoEngine for VideoMpv {
     }
 
     fn set_audio(&self, id: Option<i64>) {
-        self.core.set_string(c"aid", &track_value(id));
+        let id = track_value(id);
+        if let Some(q) = &mut self.core.shared().quick {
+            q.audio = Some(id.clone());
+        }
+        self.core.set_string(c"aid", &id);
     }
 
     fn set_subtitle(&self, id: Option<i64>) {
-        self.core.set_string(c"sid", &track_value(id));
+        let id = track_value(id);
+        if let Some(q) = &mut self.core.shared().quick {
+            q.subtitle = Some(id.clone());
+        }
+        self.core.set_string(c"sid", &id);
     }
 
     fn add_subtitle(&self, path: &Path) {
-        self.core.command(&[c"sub-add", &path_c(path), c"select"]);
+        let p = path_c(path);
+        if let Some(q) = &mut self.core.shared().quick {
+            q.subtitles.push(p.clone());
+            q.subtitle = None;
+        }
+        self.core.command(&[c"sub-add", &p, c"select"]);
     }
 
     fn set_hwdec(&self, on: bool) {
@@ -671,9 +692,11 @@ impl Drop for Continue<'_> {
 // One job per file (ADR 0019); the children see this file's items and imports.
 mod events;
 mod files;
+mod quick;
 
 use self::events::*;
 pub use self::files::*;
+use self::quick::Quick;
 
 #[cfg(test)]
 #[path = "video_tests.rs"]

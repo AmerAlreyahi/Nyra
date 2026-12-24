@@ -36,6 +36,7 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
         }
         return;
     }
+    quick::on_load(core, api, &path);
     let subs = subtitles_for(&path);
     if subs.is_empty() {
         return;
@@ -209,6 +210,11 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 s.load = None;
                 s.loaded = true;
                 s.current = id.map(|i| (i, l.file.clone()));
+                let length = s.quick.as_ref().map(|q| q.length);
+                let before = match l.again {
+                    true => s.quick.take(),
+                    false => None,
+                };
                 drop(s);
                 // the new file's frames from here on (its size comes with VIDEO_RECONFIG)
                 (dw, dh) = (0, 0);
@@ -218,9 +224,15 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     core.command(&[c"seek", &to, c"absolute+exact"]);
                 }
                 next_position = None;
+                if l.again {
+                    if let Some(q) = before {
+                        q.restore(core);
+                    }
+                    continue;
+                }
                 on_event(VideoEvent::Loaded {
                     path: l.file.clone(),
-                    duration: core.get_double(c"duration"),
+                    duration: length.or_else(|| core.get_double(c"duration")),
                 });
             }
             ffi::EVENT_END_FILE if !ev.data.is_null() => {
@@ -295,7 +307,8 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     (2, ffi::FORMAT_DOUBLE) => {
                         // SAFETY: DOUBLE data points at a double.
                         let d = unsafe { *(p.data as *const f64) };
-                        if d.is_finite() && d > 0.0 {
+                        // (a film opened without its table: mpv knows only the pieces read so far)
+                        if d.is_finite() && d > 0.0 && core.shared().quick.is_none() {
                             on_event(VideoEvent::Duration(d));
                         }
                     }

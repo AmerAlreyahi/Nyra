@@ -14,8 +14,8 @@ use lofty::probe::Probe;
 use crate::db::Facts;
 use crate::ident::{self, CHUNK};
 use crate::kind::{self, Kind};
-use crate::mp4;
 use crate::walk::Found;
+use lucidra_core::mp4;
 
 /// How far an image's probe reads when its header is not in the first chunk (a camera JPEG's
 /// EXIF segment alone may be 64 KiB; the frame header comes after it). The quick id still hashes
