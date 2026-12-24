@@ -156,7 +156,18 @@ fn server(core: &Core, api: &ffi::VideoApi, at: &Address) {
     let header = cstring(&at.header.replace(',', r"\,"));
     quick::set(core, api, c"file-local-options/http-header-fields", &header);
     quick::set(core, api, c"stream-open-filename", &cstring(&at.url));
-    net_alone(core, api);
+    // A film in one file and nothing else: a list of pieces (HLS, DASH, concat) may name another computer,
+    // and FFmpeg would take the header there. What is on a server need not be its owner's own.
+    const KINDS: &str =
+        "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,yuv4mpegpipe";
+    const WAYS: &str = "http,https,tls,tcp";
+    let only = cstring(&format!(
+        "format_whitelist=%{}%{KINDS},protocol_whitelist=%{}%{WAYS}",
+        KINDS.len(),
+        WAYS.len()
+    ));
+    quick::set(core, api, c"file-local-options/demuxer", c"lavf");
+    quick::set(core, api, c"file-local-options/demuxer-lavf-o", &only);
 }
 
 /// What is read from the net leads to nothing but the net.

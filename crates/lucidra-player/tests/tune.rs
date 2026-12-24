@@ -512,6 +512,31 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
         VideoEvent::Failed { message, .. } => (message == "server: not there").then_some(()),
         _ => None,
     });
+    // a "film" that is a list naming another computer: not followed, so the key does not get there
+    for list in [
+        format!(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{elsewhere}/a.y4m\n#EXT-X-ENDLIST\n"
+        ),
+        format!("ffconcat version 1.0\nfile {elsewhere}/a.y4m\n"),
+        format!("#EXTM3U\n{elsewhere}/a.y4m\n"),
+        format!("# mpv EDL v0\n{elsewhere}/a.y4m\n"),
+    ] {
+        let (at, _) = door(Arc::new(move |_| {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}",
+                list.len()
+            )
+            .into_bytes()
+        }));
+        *AT.lock().unwrap() = at;
+        p.engine.load(&item("a.mp4"), 0.0, true);
+        assert!(!p.opened(), "a list was opened");
+        assert_eq!(
+            leaked.lock().unwrap().len(),
+            0,
+            "another computer was asked"
+        );
+    }
     *AT.lock().unwrap() = sends_away;
     p.engine.load(&item("a.mp4"), 0.0, true);
     let _ = p.opened();
