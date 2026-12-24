@@ -542,6 +542,15 @@ pub fn make_in_place(on: bool) {
     IN_PLACE.store(on, Ordering::Relaxed);
 }
 
+/// Taken by the thread that makes the pipeline.
+static MAKING: Mutex<()> = Mutex::new(());
+
+/// Tests of the first frames: while this is held, the pipeline is not ready, however fast the driver.
+#[doc(hidden)]
+pub fn hold_pipeline() -> std::sync::MutexGuard<'static, ()> {
+    MAKING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl shader::Pipeline for Shared {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let mut shared = Shared {
@@ -571,6 +580,7 @@ impl shader::Pipeline for Shared {
                         }
                     }
                     let _told = Told;
+                    drop(hold_pipeline());
                     let _ = to.send(Pipeline::new(&its, format));
                 });
             if thread.is_ok() {

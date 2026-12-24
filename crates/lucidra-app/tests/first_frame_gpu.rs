@@ -48,6 +48,8 @@ fn owner_2026_12_23_the_first_frame_does_not_wait_for_the_glass() {
         gpu::frame(&mut r, view, SIZE, 1.0, ThemeId::Sapphire, Direction::Ltr).2
     };
     assert!(!glass::coming() && glass::support().is_none());
+    // (a fast driver has the glass before the first frame is drawn, a Mac's: this holds it back)
+    let slow = glass::gpu::hold_pipeline();
     let first = frame();
     assert_eq!(
         STATS.draws.load(Ordering::Relaxed),
@@ -55,6 +57,7 @@ fn owner_2026_12_23_the_first_frame_does_not_wait_for_the_glass() {
         "flat bars, no glass"
     );
     assert!(glass::coming(), "frames are wanted until it shows");
+    drop(slow);
     // (the frames a window draws meanwhile)
     let end = Instant::now() + Duration::from_secs(60);
     while glass::coming() {
