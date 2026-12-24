@@ -147,7 +147,6 @@ pub static ES: Strings = Strings {
     th_graphite: "Grafito",
     th_daylight: "Luz de día",
     th_sandstone: "Arenisca",
-    sec_servers: "Servidores",
     not_connected: "Sin conexión",
     connect: "Conectar…",
     sources_note: "El contenido conectado aparece en Cronología, Música y Vídeos con una insignia de fuente. Desactivado por defecto.",

@@ -7,6 +7,10 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 ## [Unreleased]
 
 ### Added
+- **Your own Immich server** (Settings › Sources, `docs/specs/immich.md`): its photos and videos stand among
+  yours with a small server sign, with their hearts, dates and places in the Folders page. Films stream,
+  photos open with the server's preview first. Your key stays in the system's keyring; Nyra changes nothing
+  on the server but the hearts you press. Immich 2.0 or newer.
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

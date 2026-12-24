@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
 lucidra-media = { path = "../lucidra-media", default-features = false }
-lucidra-sources = { path = "../lucidra-sources" }
 # The helper's client and wire (no tract here: `infer` stays off, ADR 0022 §10).
 lucidra-tag = { path = "../lucidra-tag" }
 rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache"] }
@@ -28,7 +27,6 @@ windows-sys = { version = "0.52", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-lucidra-sources = { path = "../lucidra-sources", features = ["testing"] }
 # Tiny generated images for the tests (never in the binary).
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
 # The thumbnail bench's encoder comparison (examples only; the same image the app builds).

@@ -284,29 +284,27 @@ fn from_server(
     side: u32,
     ticket: &Ticket,
 ) -> Made {
-    use lucidra_sources::immich::{Fault, Size};
-    // (the server's small one is 250 px on its short side)
-    let size = if side <= thumb::SIDE {
-        Size::Thumb
-    } else {
-        Size::Preview
+    use crate::remote::{Fetched, PICTURES};
+    let Some(pictures) = PICTURES.get() else {
+        return Made::Cancelled;
     };
     let part = file_at(cache, id, side).with_extension("server");
     let _ = part.parent().map(fs::create_dir_all);
-    let got = lucidra_sources::open::fetch(item, size, &part, &|| ticket.cancelled());
+    // (the server's small one is 250 px or more on its short side)
+    let got = (pictures.fetch)(item, side > thumb::SIDE, &part, &|| ticket.cancelled());
     let made = match got {
-        Ok(()) => fs::read(&part)
+        Fetched::Here => fs::read(&part)
             .ok()
             .and_then(|b| thumb::from_bytes_fit(b, side).ok()),
-        Err(Fault::Gone) => None,
-        // (it says nothing about the picture: asked again when the tile comes back)
-        Err(_) => return Made::Cancelled,
+        Fetched::None => None,
+        // (asked again when the tile comes back)
+        Fetched::Later => return Made::Cancelled,
     };
     let _ = fs::remove_file(&part);
     let Some(rgba) = made else { return Made::None };
     if let Some(bytes) = thumb::encode(&rgba) {
-        lucidra_sources::open::keep(&item.source, || {
-            write_atomic(&file_at(cache, id, side), &bytes)
+        (pictures.keep)(&item.source, &mut || {
+            let _ = write_atomic(&file_at(cache, id, side), &bytes);
         });
     }
     Made::Picture(rgba)

@@ -1,17 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A server's items in the catalog (ADR 0031): its root, their rows, and what a sync does. Nothing here is
-//! logged for a later sync between computers, nor kept as a missing item: the server is their home.
+//! logged for a later sync between computers, nor kept as a missing item: the server is their home. This crate
+//! has no way to the network (the tagging helper's tests build it): what talks to the server is handed in, a
+//! [`Server`] for a sync and [`Pictures`] for the thumbnails.
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{self, SyncSender};
 
-use lucidra_core::remote::{self, ItemId, Remote, Source};
-use lucidra_sources::immich::{Asset, Fault, Immich, civil};
+use lucidra_core::remote::{self, Asset, ItemId, Page, Remote, Source, civil};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{self, Writer};
 use crate::kind::Kind;
 use crate::{ident, pathbytes, search, thumbs};
+
+/// A server as a sync needs it. Each call blocks.
+pub trait Server {
+    type Fault;
+    /// Page `page` (from 1) of the items, newest first; `since` (ms): only what changed from then on.
+    fn page(&self, page: u32, since: Option<i64>) -> Result<Page, Self::Fault>;
+    /// The months (`2026-12…`) and how many items each has.
+    fn months(&self) -> Result<Vec<(String, u64)>, Self::Fault>;
+    /// Every item of a month, as [`Self::months`] names it.
+    fn month(&self, month: &str) -> Result<Vec<ItemId>, Self::Fault>;
+    /// The copies of these items' pictures kept outside this crate are stale.
+    fn stale(&self, items: &[ItemId]);
+}
+
+/// How a server's pictures come (the app gives it once, when it starts).
+#[derive(Clone, Copy)]
+pub struct Pictures {
+    /// Writes the item's picture to the path, the server's small one or its preview (`true`).
+    pub fetch: fn(&Remote, bool, &Path, &dyn Fn() -> bool) -> Fetched,
+    /// Runs the write while the item's server is connected; `false`: it is not any more, nothing ran.
+    pub keep: fn(&Source, &mut dyn FnMut()) -> bool,
+}
+
+/// What became of a picture asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fetched {
+    Here,
+    /// The server has none.
+    None,
+    /// It could not be asked: that says nothing about the picture.
+    Later,
+}
+
+pub static PICTURES: std::sync::OnceLock<Pictures> = std::sync::OnceLock::new();
 
 /// What the writer is asked, each answered once it is in the catalog.
 #[derive(Debug)]
@@ -57,14 +92,10 @@ impl Shelf {
         self.ask(Write::Show(source, on)).is_some()
     }
 
-    /// Removes the server from the catalog, and its thumbnails and copies from `cache`; `false`: not all of
-    /// it went.
+    /// Removes the server from the catalog, and its thumbnails from `cache`; `false`: not all of it went.
+    /// (The caller has let the server go first: nothing of it is written any more.)
     pub fn close(&self, source: Source, cache: &Path) -> bool {
-        // (first: from here on nothing of it is written)
-        lucidra_sources::open::disconnect(&source);
-        self.ask(Write::Close(source)).is_some()
-            && thumbs::forget_server(cache, &source).is_ok()
-            && lucidra_sources::open::clear(&source).is_ok()
+        self.ask(Write::Close(source)).is_some() && thumbs::forget_server(cache, &source).is_ok()
     }
 }
 
@@ -315,27 +346,40 @@ fn known(conn: &Connection, s: &Source) -> rusqlite::Result<HashMap<String, Hash
 pub struct Synced {
     pub put: u64,
     pub gone: u64,
+    /// The items there are, of a first sync (0: a later one, which asks for changes alone).
+    pub of: u64,
+}
+
+/// How far a sync is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Step {
+    pub done: u64,
+    /// [`Synced::of`].
+    pub of: u64,
+}
+
+impl Synced {
+    fn step(&self) -> Step {
+        Step {
+            done: self.put,
+            of: self.of,
+        }
+    }
 }
 
 /// Why a sync stopped. What it wrote stays; the next one goes on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stopped {
-    Server(Fault),
+pub enum Stopped<F> {
+    Server(F),
     /// The catalog could not be read or written.
     Catalog,
     /// Asked to.
     Asked,
 }
 
-impl From<Fault> for Stopped {
-    fn from(f: Fault) -> Stopped {
-        Stopped::Server(f)
-    }
-}
-
 /// One server's sync.
-pub struct Sync<'a> {
-    pub server: &'a Immich,
+pub struct Sync<'a, S: Server> {
+    pub server: &'a S,
     pub source: Source,
     /// The catalog's folder, and the thumbnails'.
     pub data: &'a Path,
@@ -343,13 +387,22 @@ pub struct Sync<'a> {
     pub shelf: &'a Shelf,
 }
 
-impl Sync<'_> {
+impl<S: Server> Sync<'_, S> {
     /// Brings the catalog up to date with the server (AC-IMM-5, AC-IMM-6). Blocking, on a thread of its own.
-    /// `step(done)` hears how many items have come and answers whether to go on.
-    pub fn run(&self, step: &mut dyn FnMut(u64) -> bool) -> Result<Synced, Stopped> {
+    /// `step` hears how far it is and answers whether to go on.
+    pub fn run(&self, step: &mut dyn FnMut(Step) -> bool) -> Result<Synced, Stopped<S::Fault>> {
         let root = self.write(Write::Open(self.source))?.root;
         let since = last_sync(&self.read()?, &self.source).map_err(|_| Stopped::Catalog)?;
         let mut out = Synced::default();
+        if since.is_none() {
+            out.of = self
+                .server
+                .months()
+                .map_err(Stopped::Server)?
+                .iter()
+                .map(|m| m.1)
+                .sum();
+        }
         let newest = self.pull(root, since, &mut out, step)?;
         let mut newest = newest.max(since.unwrap_or(0));
         // what is not on the server's timeline any more leaves (a delete is no change an item could tell);
@@ -362,24 +415,25 @@ impl Sync<'_> {
         Ok(out)
     }
 
-    fn read(&self) -> Result<Connection, Stopped> {
+    fn read(&self) -> Result<Connection, Stopped<S::Fault>> {
         db::open_reader(self.data).map_err(|_| Stopped::Catalog)
     }
 
-    fn write(&self, w: Write) -> Result<Done, Stopped> {
+    fn write(&self, w: Write) -> Result<Done, Stopped<S::Fault>> {
         self.shelf.ask(w).ok_or(Stopped::Catalog)
     }
 
     /// The pictures of these items kept here are not theirs any more.
     fn drop_pictures(&self, items: &[ItemId]) {
-        for &item in items {
-            let at = Remote {
+        let at = |&item: &ItemId| {
+            Remote {
                 source: self.source,
                 item,
-            };
-            thumbs::forget(self.cache, &[at.id()]);
-            lucidra_sources::open::stale(&at);
-        }
+            }
+            .id()
+        };
+        thumbs::forget(self.cache, &items.iter().map(at).collect::<Vec<_>>());
+        self.server.stale(items);
     }
 
     /// Fetches the pages; the newest change among them.
@@ -388,14 +442,14 @@ impl Sync<'_> {
         root: i64,
         since: Option<i64>,
         out: &mut Synced,
-        step: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<i64, Stopped> {
+        step: &mut dyn FnMut(Step) -> bool,
+    ) -> Result<i64, Stopped<S::Fault>> {
         let (mut newest, mut page) = (0, Some(1));
         while let Some(n) = page {
-            if !step(out.put) {
+            if !step(out.step()) {
                 return Err(Stopped::Asked);
             }
-            let found = self.server.page(n, since)?;
+            let found = self.server.page(n, since).map_err(Stopped::Server)?;
             out.put += found.assets.len() as u64;
             newest = (found.assets.iter())
                 .map(|a| a.changed)
@@ -407,7 +461,7 @@ impl Sync<'_> {
                 self.drop_pictures(&done.changed);
             }
         }
-        step(out.put);
+        step(out.step());
         Ok(newest)
     }
 
@@ -416,22 +470,27 @@ impl Sync<'_> {
         &self,
         root: i64,
         out: &mut Synced,
-        step: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<bool, Stopped> {
+        step: &mut dyn FnMut(Step) -> bool,
+    ) -> Result<bool, Stopped<S::Fault>> {
         let mut here = known(&self.read()?, &self.source).map_err(|_| Stopped::Catalog)?;
         let mut whole = true;
         let mut gone: Vec<ItemId> = Vec::new();
-        for (name, count) in self.server.months()? {
+        for (name, count) in self.server.months().map_err(Stopped::Server)? {
             let month = here
                 .remove(name.get(..7).unwrap_or(&name))
                 .unwrap_or_default();
             if month.len() as u64 == count {
                 continue;
             }
-            if !step(out.put) {
+            if !step(out.step()) {
                 return Err(Stopped::Asked);
             }
-            let there: HashSet<ItemId> = self.server.month(&name)?.into_iter().collect();
+            let there: HashSet<ItemId> = self
+                .server
+                .month(&name)
+                .map_err(Stopped::Server)?
+                .into_iter()
+                .collect();
             whole &= there.is_subset(&month);
             gone.extend(month.difference(&there));
         }

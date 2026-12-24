@@ -239,3 +239,12 @@ fn ac_imm_8_a_photos_facts_are_read_for_the_info_panel() {
     );
     assert_eq!(s.asked.lock().unwrap()[0].at, format!("/api/assets/{ITEM}"));
 }
+
+/// One server and user is one source (so one key in the keyring) whether its address says http or https.
+#[test]
+fn ac_imm_3_the_scheme_is_no_part_of_who_the_server_is() {
+    let of = |base: &str, user: u8| source(base, &[user; 16]);
+    assert_eq!(of("http://a.org", 1), of("https://a.org", 1));
+    assert_ne!(of("https://a.org", 1), of("https://a.org", 2));
+    assert_ne!(of("https://a.org", 1), of("https://b.org", 1));
+}

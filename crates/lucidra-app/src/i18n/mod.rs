@@ -83,7 +83,7 @@ strings! {
     th_sapphire, th_titanium, th_amethyst, th_emerald, th_rose,
     th_graphite, th_daylight, th_sandstone,
     // sources page
-    sec_servers, not_connected, connect, sources_note,
+    not_connected, connect, sources_note,
     // shortcut sheet
     shortcuts_title, shortcuts_sub, k_back, k_forward, k_sidebar, k_search, k_settings,
     k_sheet, k_close,

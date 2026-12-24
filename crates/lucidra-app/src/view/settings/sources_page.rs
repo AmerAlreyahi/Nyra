@@ -51,9 +51,10 @@ fn button<'a>(label: &'a str, width: f32, kind: Kind, m: Option<Msg>) -> Element
 
 /// A dot and a line of words.
 fn status<'a>(dot: Color, words: String) -> Element<'a, Message> {
-    dir::row([chip::dot(dot), sub(DESC, words).into()])
+    // (words that take two lines keep the dot at the first)
+    let dot = container(chip::dot(dot)).padding(Padding::ZERO.top(5.0));
+    dir::row([dot.into(), sub(DESC, words).into()])
         .spacing(6)
-        .align_y(Center)
         .into()
 }
 

@@ -146,7 +146,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or(""),
-                byline: film_from(v, s),
+                byline: film_from(state, s),
                 playing: v.playing(),
                 siblings: (false, false),
                 scrub: scrub(state, item),
@@ -188,8 +188,12 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
     )
 }
 
-/// The line under a film's name: a link's address, else what it is.
-fn film_from<'a>(v: &'a crate::video::Video, s: &'static Strings) -> &'a str {
+/// The line under a film's name: its server or a link's address, else what it is.
+fn film_from<'a>(state: &'a State, s: &'static Strings) -> &'a str {
+    let v = &state.video;
+    if let Some(server) = v.path.as_deref().and_then(|p| state.server_name(p)) {
+        return server;
+    }
     match v
         .path
         .as_deref()
@@ -228,7 +232,7 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or(""),
-                film_from(v, s),
+                film_from(state, s),
                 v.playing(),
                 (false, false),
                 match v.duration {

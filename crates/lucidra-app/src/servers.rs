@@ -6,14 +6,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::Task;
-use lucidra_core::remote::{self, Source};
+use lucidra_core::remote::{self, ItemId, Page, Remote, Source};
 use lucidra_core::settings_servers::{Server as Saved, ServerKind};
-use lucidra_library::remote::{Shelf, Stopped, Sync, Synced};
-use lucidra_sources::immich::{Fault, Immich, Server};
+use lucidra_library::remote::{self as library, Fetched, Pictures, Shelf, Step, Sync, Synced};
+use lucidra_sources::immich::{Fault, Immich, Server, Size};
 use lucidra_sources::{address, keys, open};
 
 use crate::app::{Message, State};
 use crate::jobs::{Bus, blocking};
+
+type Stopped = library::Stopped<Fault>;
 
 /// What a sync tells while it runs.
 static STEPS: Bus<Msg> = Bus::new();
@@ -35,8 +37,8 @@ pub enum Msg {
     Show(Source, bool),
     Sync(Source),
     Stop(Source),
-    /// So many items have come.
-    Step(Source, u64),
+    /// How far it is.
+    Step(Source, Step),
     Synced(Source, Result<Synced, Stopped>),
     AskDisconnect(Source),
     KeepConnected,
@@ -99,7 +101,8 @@ impl Servers {
         of.map_or(Doing::NoKey, |(_, d, _)| d.clone())
     }
 
-    fn set(&mut self, s: Source, d: Doing) {
+    /// What `s` is doing now (public for the pictures of the page).
+    pub fn set(&mut self, s: Source, d: Doing) {
         match self.live.iter_mut().find(|(id, ..)| *id == s) {
             Some(l) => l.1 = d,
             None => self.live.push((s, d, Arc::default())),
@@ -118,6 +121,50 @@ impl Servers {
 pub fn steps() -> impl iced::futures::Stream<Item = Message> {
     use iced::futures::StreamExt;
     STEPS.stream().map(Message::Servers)
+}
+
+/// Immich as the library's sync knows a server (the library itself has no way to the network).
+struct Theirs<'a>(&'a Immich, Source);
+
+impl library::Server for Theirs<'_> {
+    type Fault = Fault;
+
+    fn page(&self, page: u32, since: Option<i64>) -> Result<Page, Fault> {
+        self.0.page(page, since)
+    }
+
+    fn months(&self) -> Result<Vec<(String, u64)>, Fault> {
+        self.0.months()
+    }
+
+    fn month(&self, month: &str) -> Result<Vec<ItemId>, Fault> {
+        self.0.month(month)
+    }
+
+    fn stale(&self, items: &[ItemId]) {
+        for &item in items {
+            open::stale(&Remote {
+                source: self.1,
+                item,
+            });
+        }
+    }
+}
+
+/// Once, as the app starts: where copies are kept, and how the library gets a server's pictures.
+pub fn start(cache: &Path) {
+    open::keep_in(cache);
+    let _ = library::PICTURES.set(Pictures {
+        fetch: |at, large, to, stop| {
+            let size = if large { Size::Preview } else { Size::Thumb };
+            match open::fetch(at, size, to, stop) {
+                Ok(()) => Fetched::Here,
+                Err(Fault::Gone) => Fetched::None,
+                Err(_) => Fetched::Later,
+            }
+        },
+        keep: |source, put| open::keep(source, put).is_some(),
+    });
 }
 
 /// Where the film at `path` plays from (the film engine asks, on its own thread).
@@ -154,7 +201,7 @@ impl State {
         }
         let load = move || {
             let link = |id: &Source, at: &str| {
-                let key = keys::load(&account(at, id)).ok()?;
+                let key = keys::load(&account(id)).ok()?;
                 Some(Link(Arc::new(Immich::new(at, &key))))
             };
             saved.iter().map(|(id, at)| (*id, link(id, at))).collect()
@@ -212,10 +259,10 @@ impl State {
                     .filter(|_| press == self.servers.press);
                 let Some(f) = form else {
                     // (cancelled meanwhile: what the press had saved goes again, unless it was there before)
-                    if let Ok((server, Link(l))) = answer
+                    if let Ok((server, _)) = answer
                         && self.server(&server.source).is_none()
                     {
-                        let at = account(l.base(), &server.source);
+                        let at = account(&server.source);
                         let forget = blocking("nyra-servers", move || keys::forget(&at).is_ok());
                         return Task::perform(forget, |_| Message::Servers(Msg::KeepConnected));
                     }
@@ -273,12 +320,20 @@ impl State {
                 return self.sync_server(source);
             }
             Msg::Stop(source) => self.stop_sync(&source),
-            Msg::Step(source, n) => {
+            Msg::Step(source, step) => {
                 if matches!(self.servers.doing(&source), Doing::Syncing(_)) {
-                    self.servers.set(source, Doing::Syncing(n));
+                    self.servers.set(source, Doing::Syncing(step.done));
+                    // (a first sync is a long run: the title bar shows it as it shows a folder's, unless a
+                    // folder is being read, which has the place)
+                    if step.of > 0 && self.library.progress.is_none() {
+                        self.activity.on_progress(&progress(step), self.now);
+                    }
                 }
             }
             Msg::Synced(source, how) => {
+                if self.library.progress.is_none() {
+                    self.activity.on_idle(self.now);
+                }
                 if self.servers.live.iter().any(|(s, ..)| *s == source) {
                     let now = match how {
                         Err(Stopped::Server(f)) => Doing::Failed(f),
@@ -395,6 +450,13 @@ impl State {
         })
     }
 
+    /// Every sync that runs ends after the page in hand (the Activity card's Stop).
+    pub(crate) fn stop_syncs(&mut self) {
+        for (_, _, stop) in &self.servers.live {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn stop_sync(&mut self, source: &Source) {
         if let Some((_, _, stop)) = self.servers.live.iter().find(|(s, ..)| s == source) {
             stop.store(true, Ordering::Relaxed);
@@ -403,38 +465,63 @@ impl State {
 
     fn disconnect_server(&mut self, source: Source) -> Task<Message> {
         self.stop_sync(&source);
-        let Some(saved) = self.server(&source).cloned() else {
+        if self.server(&source).is_none() {
             return Task::none();
+        }
+        // (its film goes with it)
+        let of_it = |p: &Path| remote::source_of(p) == Some(source);
+        let film = match self.video.path.as_deref().is_some_and(of_it) {
+            true => self.video_msg(crate::video::Msg::Close),
+            false => Task::none(),
         };
         self.settings.servers.retain(|s| s.id() != Some(source));
         self.servers.live.retain(|(s, ..)| *s != source);
         self.remember();
         let (shelf, cache) = (self.library.shelf(), self.library.cache_dir());
         let leave = move || {
+            // (first: from here on nothing of it is written)
+            open::disconnect(&source);
             // (each is tried whatever became of the others)
-            let key = keys::forget(&account(&saved.address, &source)).is_ok();
+            let key = keys::forget(&account(&source)).is_ok();
             let rest = match shelf.zip(cache) {
                 Some((shelf, cache)) => shelf.close(source, &cache),
                 None => false,
             };
-            key && rest
+            let copies = open::clear(&source).is_ok();
+            key && rest && copies
         };
-        Task::perform(blocking("nyra-servers", leave), move |whole| {
+        let gone = Task::perform(blocking("nyra-servers", leave), move |whole| {
             Message::Servers(Msg::Gone(source, whole == Some(true)))
-        })
+        });
+        Task::batch([film, gone])
     }
 }
 
-/// What the keyring lists the key under: two people of one server each have theirs.
-fn account(address: &str, source: &Source) -> String {
-    format!("{address} {}", remote::hex(source))
+/// A sync as the title bar's pill reads a scan.
+fn progress(step: Step) -> lucidra_library::Progress {
+    lucidra_library::Progress {
+        root: 0,
+        of: 1,
+        done_roots: 0,
+        found: step.of,
+        done: step.done.min(step.of),
+        changed: step.done,
+        walked: true,
+        paused: false,
+    }
+}
+
+/// What the keyring lists the key under: the server and its user, by Nyra's number for them alone. One of them
+/// has one key there, however its address was written, so replacing it or letting it go leaves none behind.
+fn account(source: &Source) -> String {
+    format!("Immich {}", remote::hex(source))
 }
 
 /// Asks who the server is, then keeps its key.
 fn connect(at: String, key: String) -> Result<(Server, Link), Trouble> {
     let link = Immich::new(&at, &key);
     let server = link.check().map_err(Trouble::Server)?;
-    keys::save(&account(&at, &server.source), &key).map_err(|_| Trouble::Keyring)?;
+    keys::save(&account(&server.source), &key).map_err(|_| Trouble::Keyring)?;
     Ok((server, Link(Arc::new(link))))
 }
 
@@ -447,14 +534,14 @@ fn sync(
     stop: &AtomicBool,
 ) -> Result<Synced, Stopped> {
     Sync {
-        server,
+        server: &Theirs(server, source),
         source,
         data,
         cache,
         shelf,
     }
-    .run(&mut |n| {
-        STEPS.send(Msg::Step(source, n));
+    .run(&mut |step| {
+        STEPS.send(Msg::Step(source, step));
         !stop.load(Ordering::Relaxed)
     })
 }

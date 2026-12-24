@@ -147,7 +147,6 @@ pub static TR: Strings = Strings {
     th_graphite: "Grafit",
     th_daylight: "Gün Işığı",
     th_sandstone: "Kumtaşı",
-    sec_servers: "Sunucular",
     not_connected: "Bağlı değil",
     connect: "Bağlan…",
     sources_note: "Bağlı medya Zaman akışı, Müzik ve Videolar’da kaynak rozetiyle görünür. Varsayılan olarak kapalıdır.",

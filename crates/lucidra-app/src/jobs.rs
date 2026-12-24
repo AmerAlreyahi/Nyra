@@ -93,6 +93,12 @@ impl<T> Slot<T> {
     }
 }
 
+impl<T> Default for Bus<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T> Default for Slot<T> {
     fn default() -> Self {
         Self::new()

@@ -147,7 +147,6 @@ pub static FR: Strings = Strings {
     th_graphite: "Graphite",
     th_daylight: "Lumière du jour",
     th_sandstone: "Grès",
-    sec_servers: "Serveurs",
     not_connected: "Non connecté",
     connect: "Connecter…",
     sources_note: "Les médias connectés apparaissent dans Chronologie, Musique et Vidéos avec un badge de source. Désactivé par défaut.",

@@ -26,6 +26,50 @@ impl Remote {
     }
 }
 
+/// A photo or a film on the server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asset {
+    pub item: ItemId,
+    pub video: bool,
+    pub name: String,
+    pub size: u64,
+    pub width: u32,
+    pub height: u32,
+    /// When it was taken, by the clock on the wall there (seconds).
+    pub taken: i64,
+    /// When it changed on the server (ms).
+    pub changed: i64,
+    pub duration_ms: Option<u64>,
+    pub favorite: bool,
+    pub camera: Option<String>,
+    pub lens: Option<String>,
+    /// Its bytes' checksum: a new one is a new picture.
+    pub checksum: String,
+}
+
+/// One answer to "what is there?".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub assets: Vec<Asset>,
+    pub next: Option<u32>,
+}
+
+/// Days since 1970 as a date (Howard Hinnant's `civil_from_days`).
+pub fn civil(day: i64) -> (i64, u32, u32) {
+    let z = day + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (
+        yoe + era * 400 + i64::from(m <= 2),
+        m as u32,
+        (doy - (153 * mp + 2) / 5 + 1) as u32,
+    )
+}
+
 pub fn hex(id: &[u8; 16]) -> String {
     id.iter().map(|b| format!("{b:02x}")).collect()
 }

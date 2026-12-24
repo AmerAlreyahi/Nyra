@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-use lucidra_sources::fake::Fake;
 
 use super::*;
 use crate::{Catalog, Cmd, Event, Library, Options};
@@ -36,88 +35,95 @@ fn id(n: u8) -> ItemId {
     [n; 16]
 }
 
-/// Answers as Immich does: pages of two, `updatedAfter`, the months, a month.
-fn immich(items: &Items) -> Fake {
-    let items = items.clone();
-    Fake::new(move |a| {
-        let items = items.lock().unwrap().clone();
-        let text = match a.at.split('?').next().unwrap() {
-            "/api/search/metadata" => {
-                let number = |k: &str| {
-                    let at = a.body.find(&format!("\"{k}\":"))? + k.len() + 3;
-                    let digits: String = a.body[at..]
-                        .chars()
-                        .take_while(char::is_ascii_digit)
-                        .collect();
-                    digits.parse::<usize>().ok()
-                };
-                let after = match a.body.contains("updatedAfter") {
-                    // (1970-01-01T00:00:0N.000Z: whole seconds do for these tests)
-                    true => {
-                        a.body.split("T00:00:0").nth(1).unwrap()[..1]
-                            .parse::<i64>()
-                            .unwrap()
-                            * 1000
-                    }
-                    false => 0,
-                };
-                let found: Vec<&There> = items.iter().filter(|i| i.changed >= after).collect();
-                let page = number("page").unwrap();
-                let shown: Vec<String> = found
-                    .iter()
-                    .skip((page - 1) * 2)
-                    .take(2)
-                    .map(|i| json(i))
-                    .collect();
-                let next = match found.len() > page * 2 {
-                    true => format!("\"{}\"", page + 1),
-                    false => "null".into(),
-                };
-                format!(
-                    r#"{{"assets":{{"items":[{}],"nextPage":{next}}}}}"#,
-                    shown.join(",")
-                )
-            }
-            "/api/timeline/buckets" => {
-                let mut months: Vec<&str> = items.iter().map(|i| &i.taken[..7]).collect();
-                months.sort_unstable();
-                months.dedup();
-                let count = |m: &str| items.iter().filter(|i| i.taken.starts_with(m)).count();
-                let all: Vec<String> = (months.iter())
-                    .map(|m| format!(r#"{{"timeBucket":"{m}-01","count":{}}}"#, count(m)))
-                    .collect();
-                format!("[{}]", all.join(","))
-            }
-            "/api/timeline/bucket" => {
-                let month = a.at.split("timeBucket=").nth(1).unwrap()[..7].to_string();
-                let ids: Vec<String> = (items.iter().filter(|i| i.taken.starts_with(&month)))
-                    .map(|i| format!("\"{}\"", remote::hex(&id(i.n))))
-                    .collect();
-                format!(r#"{{"id":[{}]}}"#, ids.join(","))
-            }
-            _ => return (404, vec![]),
-        };
-        (200, text.into_bytes())
-    })
+/// A server that answers as Immich does (`crates/lucidra-sources` tests the real client): pages of two, what
+/// changed from a moment on, the months, a month.
+struct Fake {
+    items: Items,
+    asked: AtomicUsize,
+    /// It answers nothing but this.
+    broken: bool,
+    /// Whose pictures it was told are stale.
+    stale: Mutex<Vec<ItemId>>,
 }
 
-fn json(i: &There) -> String {
-    format!(
-        r#"{{"id":"{}","type":"{}","originalFileName":"photo {}.jpg","localDateTime":"{}T10:00:00.000Z",
-        "updatedAt":"1970-01-01T00:00:0{}.000Z","isFavorite":{},"checksum":"{}","width":400,"height":300,
-        "exifInfo":{{"fileSizeInByte":1234}}}}"#,
-        remote::hex(&id(i.n)),
-        if i.n.is_multiple_of(5) {
-            "VIDEO"
-        } else {
-            "IMAGE"
-        },
-        i.n,
-        i.taken,
-        i.changed / 1000,
-        i.favorite,
-        i.checksum
-    )
+fn immich(items: &Items) -> Fake {
+    Fake {
+        items: items.clone(),
+        asked: AtomicUsize::new(0),
+        broken: false,
+        stale: Mutex::default(),
+    }
+}
+
+impl Fake {
+    fn count(&self) -> usize {
+        self.asked.load(Ordering::Relaxed)
+    }
+
+    fn ask(&self) -> Result<Vec<There>, &'static str> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        match self.broken {
+            true => Err("broken"),
+            false => Ok(self.items.lock().unwrap().clone()),
+        }
+    }
+}
+
+impl Server for Fake {
+    type Fault = &'static str;
+
+    fn page(&self, page: u32, since: Option<i64>) -> Result<Page, &'static str> {
+        let mut items = self.ask()?;
+        items.retain(|i| since.is_none_or(|s| i.changed >= s));
+        let from = (page as usize - 1) * 2;
+        Ok(Page {
+            assets: items.iter().skip(from).take(2).map(asset).collect(),
+            next: (items.len() > from + 2).then_some(page + 1),
+        })
+    }
+
+    fn months(&self) -> Result<Vec<(String, u64)>, &'static str> {
+        let items = self.ask()?;
+        let mut months: Vec<&str> = items.iter().map(|i| &i.taken[..7]).collect();
+        months.sort_unstable();
+        months.dedup();
+        let count = |m: &str| items.iter().filter(|i| i.taken.starts_with(m)).count() as u64;
+        Ok(months
+            .iter()
+            .map(|m| (format!("{m}-01"), count(m)))
+            .collect())
+    }
+
+    fn month(&self, month: &str) -> Result<Vec<ItemId>, &'static str> {
+        let items = self.ask()?;
+        let of = items.iter().filter(|i| i.taken.starts_with(&month[..7]));
+        Ok(of.map(|i| id(i.n)).collect())
+    }
+
+    fn stale(&self, items: &[ItemId]) {
+        self.stale.lock().unwrap().extend(items);
+    }
+}
+
+fn asset(i: &There) -> Asset {
+    let n = |r: std::ops::Range<usize>| i.taken[r].parse::<i64>().unwrap();
+    let (y, m, d) = (n(0..4), n(5..7), n(8..10));
+    let day = (0..40_000).find(|&day| civil(day) == (y, m as u32, d as u32));
+    Asset {
+        item: id(i.n),
+        video: i.n.is_multiple_of(5),
+        name: format!("photo {}.jpg", i.n),
+        size: 1234,
+        width: 400,
+        height: 300,
+        taken: day.unwrap() * 86_400 + 36_000,
+        changed: i.changed,
+        duration_ms: None,
+        favorite: i.favorite,
+        camera: None,
+        lens: None,
+        checksum: i.checksum.into(),
+    }
 }
 
 struct Lib {
@@ -138,17 +144,17 @@ impl Lib {
         Lib { lib, events, dir }
     }
 
-    fn sync(&self, server: &Fake) -> Result<Synced, Stopped> {
+    fn sync(&self, server: &Fake) -> Result<Synced, Stopped<&'static str>> {
         self.sync_while(server, &mut |_| true)
     }
 
     fn sync_while(
         &self,
         server: &Fake,
-        step: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<Synced, Stopped> {
+        step: &mut dyn FnMut(Step) -> bool,
+    ) -> Result<Synced, Stopped<&'static str>> {
         Sync {
-            server: &Immich::new(&server.base, "k"),
+            server,
             source: S,
             data: &self.dir,
             cache: &self.dir.join("cache"),
@@ -197,7 +203,14 @@ fn ac_imm_5_the_items_stand_in_the_timeline_with_a_path_that_says_where_they_are
     items.lock().unwrap()[1].favorite = true;
     let server = immich(&items);
     let lib = Lib::new("first");
-    assert_eq!(lib.sync(&server), Ok(Synced { put: 5, gone: 0 }));
+    assert_eq!(
+        lib.sync(&server),
+        Ok(Synced {
+            put: 5,
+            gone: 0,
+            of: 5
+        })
+    );
     let cat = lib.catalog(|c| c.items.len() == 5);
     assert_eq!((cat.images, cat.videos, cat.timeline.len()), (4, 1, 5));
     let newest = cat.timeline[0];
@@ -253,7 +266,7 @@ fn ac_imm_6_a_later_sync_asks_for_changes_alone_and_sees_what_is_gone() {
     let lib = Lib::new("later");
     lib.sync(&server).unwrap();
     let first = server.count();
-    assert_eq!(first, 4, "three pages and the months");
+    assert_eq!(first, 5, "three pages, and the months before and after");
     assert_eq!(lib.sync(&server).unwrap().gone, 0);
     {
         let mut i = items.lock().unwrap();
@@ -278,7 +291,14 @@ fn ac_imm_6_a_later_sync_asks_for_changes_alone_and_sees_what_is_gone() {
     std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
     std::fs::write(&thumb, "x").unwrap();
     let before = server.count();
-    assert_eq!(lib.sync(&server), Ok(Synced { put: 2, gone: 1 }));
+    assert_eq!(
+        lib.sync(&server),
+        Ok(Synced {
+            put: 2,
+            gone: 1,
+            of: 0
+        })
+    );
     assert!(!thumb.exists());
     // (one page, the months; the month of the deleted one is empty there: not asked for)
     assert_eq!(server.count() - before, 2);
@@ -324,33 +344,16 @@ fn ac_imm_6_another_day_or_name_moves_the_item_and_a_new_picture_is_told() {
             .is_some_and(|&i| &*c.items[i as usize].name == "photo 1.jpg")
     });
     assert_eq!(cat.items.len(), 5, "it was copied, not moved");
-    let shelf = lib.lib.shelf();
-    let same = |sum: &str| Asset {
-        item: id(9),
-        video: false,
-        name: "x.jpg".into(),
-        size: 1,
-        width: 1,
-        height: 1,
-        taken: 0,
-        changed: 0,
-        duration_ms: None,
-        favorite: false,
-        camera: None,
-        lens: None,
-        checksum: sum.into(),
-    };
-    let root = shelf.ask(Write::Open(S)).unwrap().root;
-    let put = |sum: &str| {
-        shelf
-            .ask(Write::Put(root, S, vec![same(sum)]))
-            .unwrap()
-            .changed
-    };
-    assert_eq!(
-        (put("a"), put("a"), put("b")),
-        (vec![], vec![], vec![id(9)])
-    );
+    // another picture under the same item: whoever keeps a copy is told, once
+    assert!(server.stale.lock().unwrap().is_empty());
+    {
+        let mut i = items.lock().unwrap();
+        i[1].checksum = "b";
+        i[1].changed = 3000;
+    }
+    lib.sync(&server).unwrap();
+    lib.sync(&server).unwrap();
+    assert_eq!(*server.stale.lock().unwrap(), [id(2)]);
 }
 
 #[test]
@@ -395,14 +398,24 @@ fn ac_imm_5_a_sync_can_be_stopped_and_a_broken_one_is_not_taken_for_whole() {
     let items = five();
     let server = immich(&items);
     let lib = Lib::new("stopped");
-    let r = lib.sync_while(&server, &mut |n| n < 2);
+    let r = lib.sync_while(&server, &mut |s| {
+        assert_eq!(s.of, 5, "a first sync knows how much there is");
+        s.done < 2
+    });
     assert_eq!(r, Err(Stopped::Asked));
     lib.catalog(|c| c.items.len() == 2);
-    let gone = Fake::new(|_| (500, vec![]));
-    assert_eq!(lib.sync(&gone), Err(Stopped::Server(Fault::Refused(500))));
+    let broken = Fake {
+        broken: true,
+        ..immich(&items)
+    };
+    assert_eq!(lib.sync(&broken), Err(Stopped::Server("broken")));
     assert_eq!(
         lib.sync(&server),
-        Ok(Synced { put: 5, gone: 0 }),
+        Ok(Synced {
+            put: 5,
+            gone: 0,
+            of: 5
+        }),
         "the next one reads it whole"
     );
 }

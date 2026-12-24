@@ -120,6 +120,7 @@ impl State {
                 self.activity.stop();
                 self.index_share.set([0.0], now);
                 self.library.send(Cmd::Cancel);
+                self.stop_syncs();
             }
             M::TryAgain => self.index_again(),
             M::CloseDone => {

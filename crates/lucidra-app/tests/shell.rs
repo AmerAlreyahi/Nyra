@@ -1513,3 +1513,65 @@ fn ac_pf_13_settings_player_in_a_small_window() {
         });
     }
 }
+
+/// AC-IMM-2, AC-IMM-3, AC-IMM-4, AC-IMM-10: Settings › Sources: the form (empty; an address the key would cross
+/// the net to in the clear; what the test found; what is wrong), a connected server (up to date, syncing, not
+/// answering), and the question before it goes.
+#[test]
+fn ac_imm_2_the_sources_page() {
+    use lucidra_app::servers::{Doing, Msg, Trouble};
+    use lucidra_core::settings_servers::Server as Saved;
+    use lucidra_sources::immich::{Fault, Server};
+    let cases = [
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+    ];
+    let send = |s: &mut State, m: Msg| {
+        let _ = s.update(Message::Servers(m));
+    };
+    let page = |s: &mut State| {
+        s.window_size = SIZE;
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Sources));
+    };
+    let form = |s: &mut State, at: &str, answer: Option<Result<Server, Trouble>>| {
+        page(s);
+        send(s, Msg::Ask(None));
+        send(s, Msg::Address(at.into()));
+        send(s, Msg::Key("0123456789abcdef".into()));
+        s.servers.form.as_mut().unwrap().answer = answer;
+    };
+    let found = Server {
+        version: "4.0.1".into(),
+        source: [1; 16],
+        user: "Amal".into(),
+        photos: 18_302,
+        videos: 412,
+    };
+    check_cases("sources-form", &cases, &[1.0], |s| {
+        form(s, "https://photos.example.com", Some(Ok(found.clone())));
+    });
+    check_cases("sources-form-wrong", &cases, &[1.0], |s| {
+        let wrong = Trouble::Server(Fault::WrongKey);
+        form(s, "http://photos.example.com", Some(Err(wrong)));
+    });
+    let connected = |s: &mut State, doing: Doing| {
+        page(s);
+        s.settings.servers = vec![Saved {
+            address: "https://photos.example.com".into(),
+            source: "01".repeat(16),
+            ..Saved::default()
+        }];
+        s.servers.set([1; 16], doing);
+    };
+    check_cases("sources-syncing", &cases, &[1.0], |s| {
+        connected(s, Doing::Syncing(12_000));
+    });
+    check_cases("sources-down", &cases, &[1.0], |s| {
+        connected(s, Doing::Failed(Fault::Unreachable(String::new())));
+    });
+    check_cases("sources-leave", &cases, &[1.0], |s| {
+        connected(s, Doing::Nothing);
+        send(s, Msg::AskDisconnect([1; 16]));
+    });
+}

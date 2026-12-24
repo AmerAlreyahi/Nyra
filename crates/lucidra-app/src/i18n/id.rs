@@ -147,7 +147,6 @@ pub static ID: Strings = Strings {
     th_graphite: "Grafit",
     th_daylight: "Siang Hari",
     th_sandstone: "Batu Pasir",
-    sec_servers: "Server",
     not_connected: "Tidak terhubung",
     connect: "Hubungkan…",
     sources_note: "Media yang terhubung muncul di Linimasa, Musik, dan Video dengan lencana sumber. Nonaktif secara default.",

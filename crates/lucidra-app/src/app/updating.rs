@@ -109,6 +109,7 @@ impl State {
         self.activity.notices.toast = None;
         if self.indexing_now() {
             self.library.send(Cmd::Cancel);
+            self.stop_syncs();
         }
         self.save_state();
         let task = self.updates.restart().unwrap_or_else(Task::none);

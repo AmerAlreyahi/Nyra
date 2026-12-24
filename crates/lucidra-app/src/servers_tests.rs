@@ -100,7 +100,7 @@ fn ac_imm_3_connect_keeps_the_key_in_the_keyring_alone_and_disconnect_forgets_it
         (saved.address.as_str(), saved.user.as_str()),
         (server.base.as_str(), "Amal")
     );
-    let kept = account(&saved.address, &id);
+    let kept = account(&id);
     assert_eq!(keys::load(&kept).as_deref(), Ok("good"));
     assert!(!format!("{:?}", s.settings.servers).contains("good"));
     assert!(open::server(&id).is_some());
@@ -144,13 +144,41 @@ fn ac_imm_10_a_sync_that_failed_says_why_until_the_next() {
     press(&mut s, &server.base, "good", connect, Msg::Connected);
     let id = s.settings.servers[0].id().unwrap();
     s.servers.set(id, Doing::Syncing(0));
-    send(&mut s, Msg::Step(id, 1200));
+    send(
+        &mut s,
+        Msg::Step(
+            id,
+            Step {
+                done: 1200,
+                of: 4800,
+            },
+        ),
+    );
     assert_eq!(s.servers.syncing(), Some(1200));
+    let share = s.activity.indexing.as_ref().map(|i| i.share);
+    assert!(
+        share.is_some_and(|x| x > 0.0 && x < 1.0),
+        "the title bar shows it: {share:?}"
+    );
+    s.stop_syncs();
+    assert!(
+        s.servers.live[0].2.load(Ordering::Relaxed),
+        "Stop reaches it"
+    );
     let down = Fault::Unreachable("x".into());
     send(&mut s, Msg::Synced(id, Err(Stopped::Server(down.clone()))));
     assert_eq!(s.servers.doing(&id), Doing::Failed(down));
     // (a step that was still on its way does not bring the sync back)
-    send(&mut s, Msg::Step(id, 1300));
+    send(
+        &mut s,
+        Msg::Step(
+            id,
+            Step {
+                done: 1300,
+                of: 4800,
+            },
+        ),
+    );
     assert_eq!(s.servers.syncing(), None);
     send(&mut s, Msg::Synced(id, Ok(Synced::default())));
     assert_eq!(s.servers.doing(&id), Doing::Nothing);

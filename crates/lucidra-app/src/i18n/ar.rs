@@ -148,7 +148,6 @@ pub static AR: Strings = Strings {
     th_graphite: "الجرافيت",
     th_daylight: "ضوء النهار",
     th_sandstone: "الحجر الرملي",
-    sec_servers: "الخوادم",
     not_connected: "غير متصل",
     connect: "اتصال…",
     sources_note: "تظهر الوسائط المتصلة في الخط الزمني والموسيقى والفيديو مع شارة مصدرها. متوقف افتراضيًا.",

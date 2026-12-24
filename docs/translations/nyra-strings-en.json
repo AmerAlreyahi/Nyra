@@ -142,7 +142,6 @@
   "th_graphite": "Graphite",
   "th_daylight": "Daylight",
   "th_sandstone": "Sandstone",
-  "sec_servers": "Servers",
   "not_connected": "Not connected",
   "connect": "Connect…",
   "sources_note": "Connected media appears in Timeline, Music and Videos with a source badge. Off by default.",
