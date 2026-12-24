@@ -22,8 +22,8 @@ impl Volume {
     pub fn of(state: &crate::app::State) -> Volume {
         let p = &state.settings.player;
         Volume {
-            silent: p.muted || p.volume() == 0,
-            percent: p.volume(),
+            silent: p.muted || p.film_volume() == 0,
+            percent: p.film_volume(),
             said: state.video.said.clone(),
         }
     }

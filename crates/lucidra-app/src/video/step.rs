@@ -44,6 +44,7 @@ impl Video {
             }
             self.sub_sent = subs;
         }
+        self.sync_tune();
         let Some(e) = &self.engine else {
             return;
         };
@@ -101,6 +102,7 @@ impl Video {
                     }
                 }
             }
+            Msg::Engine(VideoEvent::PictureSaved(r)) => return self.picture_saved(r),
             Msg::Engine(e) => self.engine_event(e, settings, fx),
             Msg::Key(k) => return self.key(k, settings, fx),
             Msg::PlayPause => self.play_pause(),
@@ -121,7 +123,7 @@ impl Video {
             }
             Msg::SeekThumb(made) => return self.seek_made(made),
             Msg::Volume(v) => {
-                let v = v.min(100);
+                let v = v.min(Player::FILM_VOLUME);
                 settings.player.volume = v;
                 if let Some(e) = &self.engine {
                     e.set_volume(v);
@@ -144,6 +146,12 @@ impl Video {
                     true => None,
                     false => Some(m),
                 };
+                if self.menu == Some(Menu::Audio)
+                    && let Some(e) = &self.engine
+                {
+                    // (listing them wakes the system's sound: only when they are about to be seen)
+                    e.watch_devices();
+                }
                 self.show_chrome();
                 self.last_move = Instant::now();
             }
@@ -191,6 +199,9 @@ impl Video {
             }
             Msg::Subtitle(id) => {
                 self.menu = None;
+                if id.is_some() && id == self.second {
+                    self.set_second(None);
+                }
                 if let Some(e) = &self.engine {
                     e.set_subtitle(id);
                 }
@@ -213,9 +224,7 @@ impl Video {
                 } else {
                     -SUB_DELAY_STEP
                 };
-                // (kept on the 0.1 s grid: no drift from adding)
-                self.sub_delay = (((self.sub_delay + by) * 10.0).round() / 10.0)
-                    .clamp(-SUB_DELAY_MAX, SUB_DELAY_MAX);
+                self.sub_delay = tune::stepped(self.sub_delay, by, SUB_DELAY_MAX);
             }
             Msg::SubSize(size) => {
                 settings.video.sub_size = size;
@@ -303,10 +312,8 @@ impl Video {
             Msg::StagePress => return self.stage_press(),
             Msg::StageRelease => return self.stage_release(),
             Msg::Frame(now) => self.zoom.tick(now),
-            Msg::Size(size) => {
-                self.set_size(size);
-                self.menu = None;
-            }
+            Msg::Size(size) => self.set_size(size),
+            Msg::Tune(t) => return self.tuned(t, settings, fx),
             Msg::Viewport(size) => {
                 self.viewport = size;
                 self.reclamp();
@@ -350,8 +357,8 @@ impl Video {
                     self.seek_by(f64::from(notches) * step);
                 } else if notches != 0.0 {
                     // the wheel is the volume (AC-UXF-5): a notch is one volume step
-                    let now = i32::from(settings.player.volume());
-                    let to = (now + notches as i32 * i32::from(VOLUME_STEP)).clamp(0, 100) as u8;
+                    let by = notches as i32 * i32::from(VOLUME_STEP);
+                    let to = tune::louder(settings.player.film_volume(), by);
                     self.volume_note = Some(Instant::now()); // (replaces the zoom pill)
                     self.said = None;
                     return self.step(Msg::Volume(to), settings, fx);

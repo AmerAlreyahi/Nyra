@@ -56,8 +56,21 @@ impl Video {
             modifiers: self.modifiers,
             resume: resume.map(|at| Resume { at, since: None }),
             list: std::mem::take(&mut self.list),
+            // (the picture's settings stay until Nyra closes, as the size; the sound's delay is a film's)
+            tune: Tuned {
+                delay: 0.0,
+                ..self.tune.clone()
+            },
+            tune_sent: self.tune_sent.clone(),
+            outputs: std::mem::take(&mut self.outputs),
+            second: self.second,
             ..Video::default()
         };
+        self.tune.follow(settings);
+        self.set_second(None);
+        if let Some(p) = &self.path {
+            self.list.follow(p);
+        }
         // (with the card: the first frame, paused; else from the start (or `at`), playing)
         let paused = self.resume.is_some();
         let task = self.load(at.unwrap_or(0.0).max(0.0), paused, settings);
@@ -96,6 +109,7 @@ impl Video {
         let (to, from) = mpsc::unbounded();
         EVENTS.install(generation, from);
         let options = options(settings);
+        self.tune_sent = Tuned::made(&options);
         // (the unit tests put a fake in place: no real engine starts behind them)
         #[cfg(not(test))]
         use crate::jobs::at_once as job;
@@ -168,6 +182,10 @@ impl Video {
         let (Some(path), true) = (&self.path, self.shown) else {
             return;
         };
+        // (a link is not kept: it can carry a name and a password, and a live one has no place)
+        if self.online() {
+            return;
+        }
         if !self.loaded && self.resume.is_none() {
             return; // never played (an error, or closed before it loaded): keep what was there
         }
@@ -211,6 +229,10 @@ impl Video {
             dialog,
             modifiers,
             size,
+            tune: Tuned {
+                delay: 0.0,
+                ..self.tune.clone()
+            },
             hidden: self.hidden,
             generation,
             ..Video::default()
@@ -280,6 +302,7 @@ impl Video {
         let mut fx = Effects::default();
         self.keep_awake = settings.video.keep_awake;
         self.sub_scale = settings.video.sub_size.scale();
+        self.tune.follow(settings);
         let had = (self.menu.is_some(), self.resume.is_some());
         // a click, key, scrub or menu action restarts the idle clock (AC-UXF-1)
         if !matches!(

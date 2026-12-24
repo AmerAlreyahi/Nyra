@@ -19,7 +19,7 @@ impl Video {
     }
 
     /// A short line over the film (one place, one at a time: it takes the volume's).
-    pub(super) fn say(&mut self, words: String) {
+    pub(crate) fn say(&mut self, words: String) {
         if self.covers() {
             self.said = Some(words);
             self.volume_note = Some(Instant::now());
@@ -143,8 +143,14 @@ impl Video {
             Key::Slower => Msg::Speed(round_speed(self.speed - SPEED_STEP)),
             Key::Faster => Msg::Speed(round_speed(self.speed + SPEED_STEP)),
             Key::NormalSpeed => Msg::Speed(1.0),
-            Key::VolumeUp => Msg::Volume(settings.player.volume().saturating_add(VOLUME_STEP)),
-            Key::VolumeDown => Msg::Volume(settings.player.volume().saturating_sub(VOLUME_STEP)),
+            Key::VolumeUp => Msg::Volume(tune::louder(
+                settings.player.film_volume(),
+                i32::from(VOLUME_STEP),
+            )),
+            Key::VolumeDown => Msg::Volume(tune::louder(
+                settings.player.film_volume(),
+                -i32::from(VOLUME_STEP),
+            )),
             Key::Mute => Msg::Mute,
             Key::Captions => Msg::Subtitle(match self.subtitles_on() {
                 true => None,
@@ -170,6 +176,7 @@ impl Video {
             Key::Hide => Msg::Hide,
             Key::AbLoop => Msg::AbLoop(abloop::Action::CycleAb),
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
+            Key::SavePicture => Msg::Tune(Tune::SavePicture),
             Key::Step { forward } => Msg::Step(forward),
             Key::Zoom(z) => {
                 self.zoom_key(z);
@@ -263,6 +270,7 @@ impl Video {
             self.chrome = false;
             self.hover = None;
         }
+        self.saved_beat(now);
         // the Up next card is gone when the film is played on again (the step opens the next
         // film when its 5 s are up)
         if self.next_card.is_some() && !self.ended {

@@ -48,6 +48,7 @@ impl State {
             viewer,
             warm: crate::warm::Warm::default(),
             video: Video::default(),
+            link: Default::default(),
             current: Current::default(),
             os_media: os_media::Controller::default(),
             focused: true,

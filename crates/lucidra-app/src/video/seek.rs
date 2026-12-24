@@ -168,6 +168,10 @@ impl Video {
         let (Some(duration), Some(_)) = (self.duration.filter(|d| *d > 0.0), &self.path) else {
             return Task::none();
         };
+        // (previews would open the link again, many times)
+        if self.online() {
+            return Task::none();
+        }
         let s = &mut self.seek;
         let Some(at) = at else {
             s.hovering = false;

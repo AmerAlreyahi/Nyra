@@ -4,6 +4,7 @@
 pub mod cover_bytes;
 #[cfg(test)]
 mod cover_bytes_tests;
+pub mod film;
 pub mod folder_art;
 #[cfg(test)]
 mod folder_art_tests;

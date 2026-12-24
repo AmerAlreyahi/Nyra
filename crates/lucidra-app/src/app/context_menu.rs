@@ -246,6 +246,7 @@ impl State {
             }
             (Place::VideoStage, Action::FullScreen) => self.video_msg(video::Msg::Fullscreen),
             (Place::VideoStage, Action::OpenFile) => pick_media(),
+            (Place::VideoStage, Action::OpenLink) => self.link_msg(links::LinkMsg::Ask),
             // the Viewer
             (Place::ViewerImage, Action::ActualSize) => {
                 self.viewer_msg(viewer::Msg::Zoom(viewer::zoom::Mode::Scale(1.0)))

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
+use lucidra_core::film::{Gains, Look, SubStyle};
+
 /// Video file extensions (lower case) the Player opens (AC-VIDEO-1). The installers and the
 /// `.desktop` file declare the same list (a test keeps them equal).
 pub const EXTENSIONS: &[&str] = &[
@@ -59,12 +61,15 @@ pub struct VideoOptions {
     /// 0–100 (%).
     pub volume: u8,
     pub muted: bool,
+    /// Where the sound plays (mpv's name; empty: the system's choice).
+    pub audio_device: String,
+    /// Interlaced video is cleaned up.
+    pub smooth: bool,
     /// Keep the frames on the graphics card where this PC can (ADR 0029); else, and by default, the
     /// software renderer's bytes.
     pub card: bool,
     /// Where mpv keeps the drawing programs it compiled for the card, so that the next film starts
     /// without that (`None`: compiled for every film).
-    // ponytail: never emptied; ~15 KB each, a few per kind of film. Bound it if a cache grows past a few MB.
     pub shaders: Option<std::path::PathBuf>,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-video` use `"null"`.
     pub audio_out: Option<String>,
@@ -76,6 +81,8 @@ impl Default for VideoOptions {
             hwdec: true,
             volume: 80,
             muted: false,
+            audio_device: String::new(),
+            smooth: true,
             card: false,
             shaders: None,
             audio_out: None,
@@ -136,6 +143,11 @@ pub enum VideoEvent {
     Tracks(Vec<Track>),
     /// The film's chapters, in order: where each starts (s) and its title, if it has one.
     Chapters(Vec<(f64, Option<String>)>),
+    /// The sound outputs there are: mpv's name and the one to show.
+    Devices(Vec<(String, String)>),
+    /// A picture was saved: where, and the quarter turns clockwise it is shown with (the file has it as
+    /// the film stores it); or why not.
+    PictureSaved(Result<(PathBuf, u8), String>),
     /// The film waits for its data: a seek is under way, or a slow source has not kept up.
     Waiting(bool),
     /// The file played to its end (the last frame stays, paused).
@@ -181,6 +193,22 @@ pub trait VideoEngine: Send + Sync {
     fn set_subtitle_delay(&self, secs: f64);
     /// The subtitles' size, 1.0 as the film or mpv has it (mpv `sub-scale`).
     fn set_subtitle_scale(&self, scale: f64);
+    /// A second subtitle at the picture's other end (`None`: off).
+    fn set_second_subtitle(&self, id: Option<i64>);
+    fn set_subtitle_style(&self, style: &SubStyle);
+    /// The picture's settings and shape; `smooth`: interlaced video is cleaned up.
+    fn set_look(&self, look: &Look, smooth: bool);
+    /// The equaliser's curve (`None`: off).
+    fn set_equaliser(&self, gains: Option<Gains>);
+    /// The sound's delay (s): positive plays it later.
+    fn set_audio_delay(&self, secs: f64);
+    /// Where the sound plays, as [`VideoEvent::Devices`] names it (empty: the system's choice).
+    fn set_audio_device(&self, name: &str);
+    /// Asks for [`VideoEvent::Devices`], now and on every change.
+    fn watch_devices(&self);
+    /// The film's frame on screen, whole, as the PNG file `to` ([`VideoEvent::PictureSaved`] says how it
+    /// went). `to` is written over: give a name nothing has.
+    fn save_picture(&self, to: &Path);
     /// The film's size preset, zoom and pan (docs/specs/video-zoom.md). Anything but Fit at 100 %
     /// makes the engine render at the stage's size, so the stage is filled by mpv itself.
     fn set_view(&self, view: crate::video_view::View);

@@ -487,6 +487,7 @@ impl State {
                 | Modal::Welcome
                 | Modal::WhatsNew
                 | Modal::ConfirmXmp(_)
+                | Modal::OpenLink
                 | Modal::EmptyTrash => {}
             },
             Message::CloseModal => return self.close_modal(),
@@ -505,6 +506,10 @@ impl State {
             // Esc during a drag of the floating player: it goes back to its corner (review)
             Message::Escape | Message::EscapeCaptured if self.modal == Modal::Search => {
                 return self.search_escape();
+            }
+            // (its field has the keyboard, so the captured Esc counts)
+            Message::Escape | Message::EscapeCaptured if self.modal == Modal::OpenLink => {
+                return self.close_modal();
             }
             // People: Esc closes the merge card, or ends naming (the field has the keyboard, so the
             // captured Esc counts too)
@@ -909,6 +914,7 @@ impl State {
                 }
             }
             Message::Open => return pick_media(),
+            Message::Link(m) => return self.link_msg(m),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
             Message::DropOver(on) => {
                 match (on, self.drop_over.on()) {

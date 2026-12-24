@@ -355,6 +355,68 @@ fn ac_video_7_audio_menu() {
     });
 }
 
+/// AC-PF-11: the pages behind the menus' rows (`design/canvas/player-v04`).
+#[test]
+fn ac_pf_11_the_pages_of_the_picture_and_the_sound() {
+    use lucidra_app::video::{Knob, Msg, Tune};
+    let tune = |s: &mut State, t: Tune| {
+        let _ = s.update(Message::Video(Msg::Tune(t)));
+    };
+    check("page-picture", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Picture);
+        tune(s, Tune::Knob(Knob::Brightness, 30));
+        tune(s, Tune::Knob(Knob::Contrast, -40));
+        tune(s, Tune::Knob(Knob::Colour, 80));
+    });
+    check("page-equaliser", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Equaliser);
+        tune(s, Tune::Preset(lucidra_core::film::Preset::Night));
+    });
+    check("page-output", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Output);
+        s.video.outputs = ["Speakers (Realtek Audio)", "Headphones (USB)"]
+            .map(|w| (w.to_string(), w.to_string()))
+            .to_vec();
+    });
+}
+
+#[test]
+fn ac_pf_11_the_pages_of_the_subtitles() {
+    check("page-second", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Second);
+    });
+    check("page-sub-style", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::SubStyle);
+        s.settings.video.sub_style.colour = lucidra_core::film::SubColour::Yellow;
+        s.settings.video.sub_style.boxed = true;
+    });
+}
+
+/// AC-PF-7, AC-PF-8, AC-PF-9: louder than the film, a picture saved, a link asked for.
+#[test]
+fn ac_pf_11_the_notes_and_the_link() {
+    check("volume-boost", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.settings.player.volume = 130;
+        s.video.volume_note = Some(Instant::now());
+    });
+    check("picture-saved", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        let still = s.video.still.clone().unwrap();
+        s.video.test_saved(still);
+    });
+    check("open-link", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.modal = lucidra_app::app::Modal::OpenLink;
+        s.link.text = "https://example.com/live/coast.m3u8".into();
+    });
+}
+
 #[test]
 fn design_a_the_settings_menu() {
     check("settings-menu", REVIEW, |s, _| speed_menu(s));
@@ -468,12 +530,13 @@ fn ac_ctx_1_video_stage_rows() {
             VideoSize,
             FullScreen,
             HideControls,
-            OpenFile
+            OpenFile,
+            OpenLink
         ]
     );
     assert_eq!(
         s.ctx.as_ref().unwrap().breaks(),
-        [false, true, false, false, false, false, false, true]
+        [false, true, false, false, false, false, false, true, false]
     );
     s.video.paused = true;
     s.video.tracks.retain(|t| t.kind != TrackKind::Audio);
@@ -495,7 +558,8 @@ fn ac_ctx_1_video_stage_rows() {
             VideoSize,
             FullScreen,
             HideControls,
-            OpenFile
+            OpenFile,
+            OpenLink
         ]
     );
 }

@@ -58,10 +58,16 @@ pub enum SubSize {
     #[default]
     Medium,
     Large,
+    XLarge,
 }
 
 impl SubSize {
-    pub const ALL: [SubSize; 3] = [SubSize::Small, SubSize::Medium, SubSize::Large];
+    pub const ALL: [SubSize; 4] = [
+        SubSize::Small,
+        SubSize::Medium,
+        SubSize::Large,
+        SubSize::XLarge,
+    ];
 
     /// Against the film's own (or mpv's) size.
     pub fn scale(self) -> f64 {
@@ -69,6 +75,7 @@ impl SubSize {
             SubSize::Small => 0.75,
             SubSize::Medium => 1.0,
             SubSize::Large => 1.35,
+            SubSize::XLarge => 1.75,
         }
     }
 }
@@ -176,6 +183,10 @@ impl Settings {
             audio_lang,
             speed: _,
             sub_size,
+            sub_style,
+            equaliser,
+            audio_device,
+            smooth,
         } = video;
         let d = Video::default();
         *resume_mode = d.resume_mode;
@@ -183,6 +194,10 @@ impl Settings {
         *sub_lang = d.sub_lang;
         *audio_lang = d.audio_lang;
         *sub_size = d.sub_size;
+        *sub_style = d.sub_style;
+        *equaliser = d.equaliser;
+        *audio_device = d.audio_device;
+        *smooth = d.smooth;
         *library = Library::default();
         let General {
             start_last,

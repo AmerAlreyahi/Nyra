@@ -472,10 +472,10 @@ fn ac_vz_6_each_size_reaches_the_engine_and_stays() {
             "{name}"
         );
     }
-    // a menu choice closes its menu
+    // the menu stays: the picture shows each choice behind it (docs/specs/player-features.md)
     v.menu = Some(Menu::VideoSize);
     send(&mut v, Msg::Size(VideoSize::Stretch), &mut s);
-    assert!(v.menu.is_none() && v.size == VideoSize::Stretch);
+    assert!(v.menu == Some(Menu::VideoSize) && v.size == VideoSize::Stretch);
 }
 
 /// The picture of each preset in the stage (AC-VZ-6) and the zoom's clamp over it (AC-VZ-1).

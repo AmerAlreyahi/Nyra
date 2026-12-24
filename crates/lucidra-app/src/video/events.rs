@@ -49,6 +49,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ('l', false) => Key::Jump { forward: true },
                         ('l', true) => Key::LoopFile,
                         ('b', false) => Key::AbLoop,
+                        ('s', true) => Key::SavePicture,
                         (',', false) => Key::Frame { forward: false },
                         ('.', false) => Key::Frame { forward: true },
                         // `<` and `>` (Shift with them on most keyboards), as YouTube

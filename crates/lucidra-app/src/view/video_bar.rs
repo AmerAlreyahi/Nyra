@@ -7,8 +7,9 @@
 //! - **Full width** (idea B): no card, the seek bar as wide as the window over the film's foot.
 //!
 //! The transport never mirrors (spec §6.2: the timeline is left to right in every language).
-use iced::widget::{Space, column, container, mouse_area};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Center, Element, Fill, Padding, mouse};
+use lucidra_core::settings::Player;
 use lucidra_core::settings_v02::BarStyle;
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::icon::Icon;
@@ -35,7 +36,7 @@ const WIDE_PAD: f32 = 28.0;
 /// Between the buttons of a cluster, and round play.
 const GAP: f32 = 4.0;
 /// The volume slider beside its button.
-const VOLUME_W: f32 = 84.0;
+const VOLUME_W: f32 = 112.0;
 
 fn vm(m: Msg) -> Message {
     Message::Video(m)
@@ -203,27 +204,42 @@ fn clock<'a>(v: &Video) -> Element<'a, Message> {
         .into()
 }
 
-/// The mute button, and the slider beside it when `slide`.
+/// The mute button, and the slider beside it when `slide`: 100 % in its middle, marked, and as loud
+/// again beyond it (AC-PF-7).
 pub(super) fn volume<'a>(state: &State, s: &'static Strings, slide: bool) -> Element<'a, Message> {
     let pl = &state.settings.player;
-    let glyph = match (pl.muted, pl.volume()) {
+    let glyph = match (pl.muted, pl.film_volume()) {
         (true, _) | (_, 0) => Icon::VolumeX,
         _ => Icon::Volume2,
     };
     let mut items = vec![ft::large(act(glyph, s.w_mute, "M", Some(Msg::Mute)))];
     if slide {
-        let now = if pl.muted { 0 } else { pl.volume() };
-        items.push(slider::bright(0..=100, now, VOLUME_W, |x| {
-            vm(Msg::Volume(x))
-        }));
+        let now = if pl.muted { 0 } else { pl.film_volume() };
+        let mark = container(Space::new().width(2).height(12))
+            .style(|_| container::Style::default().background(c().text_sub));
+        let line = slider::bright(0..=Player::FILM_VOLUME, now, VOLUME_W, |x| {
+            vm(Msg::Volume(near_full(x)))
+        });
+        items.push(
+            stack![line, container(mark).center_x(VOLUME_W).center_y(Fill)]
+                .width(VOLUME_W)
+                .into(),
+        );
     }
     cluster(items)
+}
+
+/// A drag that comes near 100 % means 100 %.
+fn near_full(x: u8) -> u8 {
+    match x.abs_diff(100) <= 4 {
+        true => 100,
+        false => x,
+    }
 }
 
 /// The end cluster of both looks: subtitles, playback settings, Up next (narrow: in the
 /// settings menu), full screen.
 fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let open = |menu| v.menu == Some(menu);
     let subs = v.subtitles_on();
     let cc = match subs {
         true => Icon::Captions,
@@ -233,7 +249,8 @@ fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Mess
         true => (Icon::ExitFullscreen, s.p_exit_fullscreen),
         false => (Icon::Fullscreen, s.p_fullscreen),
     };
-    let settings = matches!(v.menu, Some(Menu::More | Menu::Audio | Menu::VideoSize));
+    // (a page behind a menu's row is still that menu)
+    let open = |menu| v.menu.map(Menu::root) == Some(menu);
     let mut items = vec![
         ft::large(
             act(cc, s.p_subtitles, "", Some(Msg::Menu(Menu::Subtitles)))
@@ -247,7 +264,7 @@ fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Mess
                 "",
                 Some(Msg::Menu(Menu::More)),
             )
-            .chosen(settings),
+            .chosen(open(Menu::More)),
         ),
     ];
     if !v.narrow() {

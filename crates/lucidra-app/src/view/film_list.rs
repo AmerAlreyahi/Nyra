@@ -14,6 +14,7 @@ use lucidra_kit::tokens::Role;
 use lucidra_kit::{button, chrome, dir, text};
 use lucidra_library::ident::Id;
 
+use crate::app::links::LinkMsg;
 use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
 use crate::library::Thumb;
@@ -177,7 +178,7 @@ fn row<'a>(
 
 /// The Up next tab for a film: its folder's films, the playing one highlighted. A film the
 /// library does not hold is the one row.
-pub fn up_next<'a>(state: &'a State) -> Element<'a, Message> {
+pub fn up_next<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let rows: Vec<Element<'a, Message>> = match v.list.is_empty() {
         true => {
@@ -200,14 +201,23 @@ pub fn up_next<'a>(state: &'a State) -> Element<'a, Message> {
             })
             .collect(),
     };
-    lucidra_kit::scroll::scroll(
+    let list = lucidra_kit::scroll::scroll(
         column(rows)
             .spacing(2)
             .padding(Padding::from(8.0))
             .width(Fill),
     )
-    .height(Fill)
-    .into()
+    .height(Fill);
+    // (playlist files: AC-PF-10)
+    let file = |words, m| {
+        lucidra_kit::option_list::floating_item(words, false, None, false, false, Message::Link(m))
+    };
+    let files = column![
+        lucidra_kit::option_list::floating_separator(),
+        file(s.p_open_list, LinkMsg::PickList),
+        file(s.p_save_list, LinkMsg::SaveList),
+    ];
+    column![list, container(files).padding(8)].into()
 }
 
 /// The card at the end of a film, bottom end above the bar (AC-NV-2): the next film's frame and

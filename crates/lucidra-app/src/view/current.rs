@@ -503,7 +503,7 @@ fn body_of<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (Tab::UpNext, Some(Item::Song)) => {
             super::player::queue_in_panel(&state.player, state.window_size.height, state.now, s)
         }
-        (Tab::UpNext, _) => super::film_list::up_next(state),
+        (Tab::UpNext, _) => super::film_list::up_next(state, s),
         (Tab::Info, _) => lucidra_kit::scroll::scroll(
             iced::widget::column(info_rows(state, s))
                 .spacing(lucidra_kit::scale::len(12.0))
@@ -566,7 +566,9 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
         Some(Item::Video) => {
             let v = &state.video;
             let mut format: Vec<String> = Vec::new();
-            if let Some(ext) = v.path.as_deref().and_then(|p| p.extension()) {
+            if let Some(ext) =
+                (v.path.as_deref().filter(|_| !v.online())).and_then(|p| p.extension())
+            {
                 format.push(ext.to_string_lossy().to_uppercase());
             }
             if let Some(c) = v
@@ -579,7 +581,12 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
             if let Some((w, h)) = v.frames.as_ref().map(|f| f.video()).filter(|d| d.0 > 0) {
                 format.push(format!("{w} × {h}"));
             }
-            (v.path.clone(), v.duration, format.join(" · "))
+            // (a link's own words can hold a password: its name alone)
+            let path = match v.online() {
+                true => Some(std::path::PathBuf::from(v.title())),
+                false => v.path.clone(),
+            };
+            (path, v.duration, format.join(" · "))
         }
         _ => {
             let pl = &state.player;
@@ -607,7 +614,7 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
                 info::value(n.to_string_lossy(), false),
             ));
         }
-        if let Some(d) = p.parent() {
+        if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
             rows.push(info::row(
                 s.fp_folder,
                 info::value(d.to_string_lossy(), true),

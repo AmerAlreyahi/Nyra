@@ -23,6 +23,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use lucidra_core::film::{self, Gains, Look, SubStyle};
+use lucidra_core::settings::Player;
+
 use super::{Asked, Client, Error, c_path, cstring, ffi, library, path_c, to_next_second};
 use crate::video::{
     Frame, Frames, SUBTITLE_EXTENSIONS, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
@@ -65,6 +68,16 @@ struct Shared {
     starting: Option<i64>,
     /// The film playing (or loading) was opened without its table of pieces.
     quick: Option<Quick>,
+    eq: Curve,
+    /// Where the picture being saved goes.
+    saving: Option<PathBuf>,
+}
+
+/// The equaliser's curve: as it is heard, and as mpv's `af` says it.
+#[derive(Default)]
+struct Curve {
+    now: Option<lucidra_core::film::Gains>,
+    set: Option<lucidra_core::film::Gains>,
 }
 
 struct Core {
@@ -83,6 +96,11 @@ impl std::ops::Deref for Core {
 }
 
 impl Core {
+    /// What is loading is a link the app was asked for (or what that link leads to).
+    fn asked_for_link(&self) -> bool {
+        (self.shared().load.as_ref()).is_some_and(|l| film::is_link(&l.file))
+    }
+
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -186,6 +204,8 @@ impl VideoMpv {
                 current: None,
                 starting: None,
                 quick: None,
+                eq: Curve::default(),
+                saving: None,
             }),
             frames: frames.clone(),
             card: AtomicBool::new(false),
@@ -216,8 +236,13 @@ impl VideoMpv {
             (c"osd-bar", c"no".into()),
             (c"stop-screensaver", c"no".into()),
             (c"audio-client-name", c"Nyra".into()),
-            (c"volume-max", c"100".into()),
-            (c"volume", cstring(&options.volume.min(100).to_string())),
+            (c"volume-max", cstring(&Player::FILM_VOLUME.to_string())),
+            (c"volume", cstring(&options.volume.to_string())),
+            (c"audio-device", cstring(device(&options.audio_device))),
+            (
+                c"deinterlace",
+                (if options.smooth { c"auto" } else { c"no" }).into(),
+            ),
             (c"mute", yes_no(options.muted)),
             // subtitles named like the film beside it or in Subs/ are found by `on_load`
             // (AC-VIDEO-7, a bounded list); nothing else looked up or loaded: no audio or cover
@@ -468,6 +493,7 @@ impl VideoEngine for VideoMpv {
             });
             s.replies
         };
+        self.core.equalise_again();
         self.core.frames.begin_load();
         self.core.set_flag(c"pause", paused);
         self.core
@@ -523,7 +549,8 @@ impl VideoEngine for VideoMpv {
     }
 
     fn set_volume(&self, percent: u8) {
-        self.core.set_double(c"volume", f64::from(percent.min(100)));
+        self.core
+            .set_double(c"volume", f64::from(percent.min(Player::FILM_VOLUME)));
     }
 
     fn set_muted(&self, muted: bool) {
@@ -535,6 +562,7 @@ impl VideoEngine for VideoMpv {
         if let Some(q) = &mut self.core.shared().quick {
             q.audio = Some(id.clone());
         }
+        self.core.equalise_again();
         self.core.set_string(c"aid", &id);
     }
 
@@ -575,6 +603,38 @@ impl VideoEngine for VideoMpv {
         self.core.set_double(c"sub-scale", scale);
     }
 
+    fn set_second_subtitle(&self, id: Option<i64>) {
+        self.core.set_string(c"secondary-sid", &track_value(id));
+    }
+
+    fn set_subtitle_style(&self, style: &SubStyle) {
+        self.core.subtitle_style(style);
+    }
+
+    fn set_look(&self, look: &Look, smooth: bool) {
+        self.core.look(look, smooth);
+    }
+
+    fn set_equaliser(&self, gains: Option<Gains>) {
+        self.core.equalise(gains);
+    }
+
+    fn set_audio_delay(&self, secs: f64) {
+        self.core.set_double(c"audio-delay", secs);
+    }
+
+    fn set_audio_device(&self, name: &str) {
+        (self.core).set_string(c"audio-device", &cstring(device(name)));
+    }
+
+    fn watch_devices(&self) {
+        self.core.watch_devices();
+    }
+
+    fn save_picture(&self, to: &Path) {
+        self.core.save_picture(to);
+    }
+
     fn set_view(&self, view: crate::video_view::View) {
         let (panscan, keepaspect, unscaled) = view.mpv_size();
         self.core.set_double(c"panscan", panscan);
@@ -611,6 +671,14 @@ impl VideoEngine for VideoMpv {
 
     fn frames(&self) -> Arc<Frames> {
         self.core.frames.clone()
+    }
+}
+
+/// mpv's `audio-device` for the setting (empty: the system's choice).
+fn device(name: &str) -> &str {
+    match name {
+        "" => "auto",
+        name => name,
     }
 }
 
@@ -846,6 +914,7 @@ mod card;
 mod events;
 mod files;
 mod quick;
+mod tune;
 
 use self::events::*;
 pub use self::files::*;

@@ -81,6 +81,30 @@ impl VideoEngine for Fake {
             view.size, view.zoom, view.pan.0, view.pan.1
         ));
     }
+    fn set_second_subtitle(&self, id: Option<i64>) {
+        self.log(format!("sid2 {id:?}"));
+    }
+    fn set_subtitle_style(&self, style: &lucidra_core::film::SubStyle) {
+        self.log(format!("sub-style {style:?}"));
+    }
+    fn set_look(&self, look: &lucidra_core::film::Look, smooth: bool) {
+        self.log(format!("look {look:?} {smooth}"));
+    }
+    fn set_equaliser(&self, gains: Option<lucidra_core::film::Gains>) {
+        self.log(format!("eq {gains:?}"));
+    }
+    fn set_audio_delay(&self, secs: f64) {
+        self.log(format!("audio-delay {secs}"));
+    }
+    fn set_audio_device(&self, name: &str) {
+        self.log(format!("audio-device {name}"));
+    }
+    fn watch_devices(&self) {
+        self.log("devices".into());
+    }
+    fn save_picture(&self, to: &Path) {
+        self.log(format!("save {}", to.display()));
+    }
     fn want_position(&self, wanted: bool) {
         self.wanted
             .store(wanted, std::sync::atomic::Ordering::Relaxed);
@@ -530,7 +554,10 @@ fn ac_video_7_tracks_menus_and_v_cycles_with_off() {
     send(&mut v, Msg::Audio(Some(2)), &mut s);
     assert_eq!(v.menu, None);
     v.add_subtitle(Path::new("/films/a.en.srt"));
-    assert_eq!(calls(&f), ["sid None", "aid Some(2)", "sub-add a.en.srt"]);
+    assert_eq!(
+        calls(&f),
+        ["sid None", "devices", "aid Some(2)", "sub-add a.en.srt"]
+    );
 }
 
 #[test]

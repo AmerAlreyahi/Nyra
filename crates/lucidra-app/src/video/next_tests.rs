@@ -82,10 +82,11 @@ fn ac_nv_1_n_and_p_step_through_the_folder() {
     send(&mut v, Msg::Key(Key::Step { forward: true }), &mut s);
     assert_eq!(loads(&f), ["load c.mkv 0 false"]);
     assert_eq!(v.title(), "c");
+    // (2026-12-24: nothing moved it, so a second N opened the same film again)
     assert_eq!(
         v.list.at,
-        Some(1),
-        "the list is kept (its place is the library's to move)"
+        Some(2),
+        "the list is kept, and its place moves on"
     );
 }
 

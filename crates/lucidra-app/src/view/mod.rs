@@ -20,6 +20,7 @@ mod category;
 mod favorites;
 mod found;
 pub mod library;
+mod link;
 mod music;
 pub mod onboarding;
 pub mod people;
@@ -38,6 +39,7 @@ pub mod storage;
 pub(crate) mod surface;
 pub mod video;
 mod video_bar;
+mod video_menus;
 pub mod video_zoom;
 mod videos;
 pub mod viewer;
@@ -262,6 +264,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
                 shift,
                 ghost,
             ),
+            caption_layer(state, s)
+        ]
+        .into(),
+        // (over a film in the player's dark, as its shortcuts)
+        Modal::OpenLink => stack![
+            link::over(clear(), state, s, (alpha, shift), ghost),
             caption_layer(state, s)
         ]
         .into(),

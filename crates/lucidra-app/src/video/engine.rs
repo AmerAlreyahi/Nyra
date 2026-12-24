@@ -76,6 +76,9 @@ impl Video {
                 }
             }
             VideoEvent::Speed(s) => self.speed = s,
+            VideoEvent::Devices(list) => self.outputs = list,
+            // (`step` takes it: it starts a job)
+            VideoEvent::PictureSaved(_) => {}
             VideoEvent::Tracks(t) => {
                 self.tracks = t;
                 self.relabel();
@@ -91,8 +94,10 @@ impl Video {
                 self.position = self.duration.unwrap_or(self.position);
                 self.show_chrome();
                 // the next film of the folder follows after the card's 5 s (AC-NV-2)
-                self.next_card = (settings.player.autoplay_next && self.list.next().is_some())
-                    .then(Instant::now);
+                // (never from a file to a link by itself: that is the user's to open, AC-PF-9)
+                let next = (self.list.next())
+                    .is_some_and(|n| self.online() || !lucidra_core::film::is_link(&n.path));
+                self.next_card = (settings.player.autoplay_next && next).then(Instant::now);
                 if self.cpu_stale {
                     self.cpu_frame(true);
                 }
@@ -120,7 +125,9 @@ impl Video {
     /// A file with no video track (audio only) shows the error card, never a black stage
     /// (breaker 10): its tracks are known once it loaded.
     pub(super) fn no_picture(&mut self) {
+        // (a radio is a link with sound alone)
         let audio_only = self.loaded
+            && !self.online()
             && self.failure.is_none()
             && !self.tracks.is_empty()
             && !self.tracks.iter().any(|t| t.kind == TrackKind::Video);

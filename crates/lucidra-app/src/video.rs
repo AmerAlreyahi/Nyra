@@ -14,7 +14,7 @@ use iced::futures::Stream;
 use iced::futures::channel::mpsc;
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, window};
-use lucidra_core::settings::Settings;
+use lucidra_core::settings::{Player, Settings};
 
 use crate::hover::Hover;
 use lucidra_platform::awake::Awake;
@@ -94,8 +94,31 @@ pub enum Menu {
     Audio,
     /// The narrow window's `⋯` (the end cluster's items).
     More,
-    /// Video size: Fit, Fill, Stretch, 100 % (docs/specs/video-zoom.md AC-VZ-6).
+    /// Video size: Fit, Fill, Stretch, 100 % (docs/specs/video-zoom.md AC-VZ-6), and its shape.
     VideoSize,
+    /// Pages behind the others' rows (docs/specs/player-features.md).
+    Picture,
+    Equaliser,
+    Output,
+    Second,
+    SubStyle,
+}
+
+impl Menu {
+    /// The page this one was opened from (`None`: a button of the bar).
+    pub fn parent(self) -> Option<Menu> {
+        match self {
+            Menu::Subtitles | Menu::More => None,
+            Menu::Audio | Menu::VideoSize | Menu::Picture => Some(Menu::More),
+            Menu::Equaliser | Menu::Output => Some(Menu::Audio),
+            Menu::Second | Menu::SubStyle => Some(Menu::Subtitles),
+        }
+    }
+
+    /// The bar's button it belongs to.
+    pub fn root(self) -> Menu {
+        self.parent().map_or(self, Menu::root)
+    }
 }
 
 /// Why the error card shows.
@@ -180,6 +203,8 @@ pub enum Key {
     AbLoop,
     /// Shift+L: toggle loop this video (AC-AB-3).
     LoopFile,
+    /// Shift+S: the picture on screen as a file.
+    SavePicture,
     /// Enter: the resume card's Resume.
     Enter,
     /// N / Shift+N: the next / previous video in the folder (AC-NV-1).
@@ -281,6 +306,8 @@ pub enum Msg {
     Frame(Instant),
     /// A Video size row (menus).
     Size(VideoSize),
+    /// The menus' other settings.
+    Tune(Tune),
 }
 
 /// What an update asks of the app beyond its task.
@@ -369,6 +396,15 @@ pub struct Video {
     pub sub_delay: f64,
     sub_scale: f64,
     sub_sent: (f64, f64),
+    /// The second subtitle's track.
+    pub second: Option<i64>,
+    /// The menus' other settings, and what the engine has of them.
+    tune: Tuned,
+    tune_sent: Tuned,
+    /// The sound outputs there are (mpv's name, the one to show), once a menu asked.
+    pub outputs: Vec<(String, String)>,
+    /// The note of a picture just saved.
+    pub saved: Option<Saved>,
     /// This film's remembered tracks and speed are applied (once, when its tracks arrive).
     prefs_done: bool,
     /// The sleep hold while playing (AC-VIDEO-11).
@@ -456,6 +492,11 @@ impl Default for Video {
             sub_delay: 0.0,
             sub_scale: 1.0,
             sub_sent: (0.0, 1.0),
+            second: None,
+            tune: Tuned::default(),
+            tune_sent: Tuned::default(),
+            outputs: Vec::new(),
+            saved: None,
             prefs_done: false,
             awake: None,
             keep_awake: true,
@@ -485,8 +526,10 @@ static EVENTS: crate::jobs::Slot<VideoEvent> = crate::jobs::Slot::new();
 pub fn options(s: &Settings) -> VideoOptions {
     VideoOptions {
         hwdec: s.player.hwdec,
-        volume: s.player.volume(),
+        volume: s.player.film_volume(),
         muted: s.player.muted,
+        audio_device: s.video.audio_device.clone(),
+        smooth: s.video.smooth,
         card: crate::view::surface::may_stay_on_card(),
         shaders: lucidra_core::paths::cache_dir()
             .map(|d| lucidra_library::thumbs::film_shaders(&d)),
@@ -517,11 +560,13 @@ mod engine;
 mod events;
 mod info;
 mod keys;
+pub mod m3u;
 mod open;
 pub mod playlist;
 mod seek;
 mod step;
 mod tracks;
+pub mod tune;
 pub mod zoom;
 mod zoom_step;
 
@@ -530,6 +575,8 @@ use self::events::*;
 pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
 pub use self::tracks::label;
 use self::tracks::*;
+use self::tune::Tuned;
+pub use self::tune::{Knob, Saved, Tune};
 
 #[cfg(test)]
 #[path = "video/next_tests.rs"]

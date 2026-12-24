@@ -21,6 +21,9 @@ impl State {
         if let Some(film) = paths.iter().find(|p| lucidra_player::video::is_video(p)) {
             return self.open_video(film.clone());
         }
+        if let Some(list) = paths.iter().find(|p| video::m3u::is_playlist(p)) {
+            return self.read_list(list.clone());
+        }
         let first_image = paths.iter().position(|p| is_image(p));
         let music: Vec<_> = paths
             .iter()
@@ -118,11 +121,21 @@ impl State {
     /// Opens a film, expanded (videos open the player by themselves, AC-FP-7): the music
     /// stops (one media at a time, AC-FP-1), the Viewer closes under it.
     pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        let list = self.film_list(&path);
+        self.open_video_in(path, list)
+    }
+
+    /// [`open_video`](Self::open_video) with `list` as its Up next.
+    pub(super) fn open_video_in(
+        &mut self,
+        path: std::path::PathBuf,
+        list: video::playlist::Playlist,
+    ) -> Task<Message> {
         let mut tasks = vec![self.stop_music()];
         self.current.toast = None;
         tasks.push(self.close_viewer());
         self.video.viewport = self.window_size;
-        self.video.list = self.film_list(&path);
+        self.video.list = list;
         let (task, fx) = self.video.open(path, &mut self.settings);
         if fx.save {
             self.remember();

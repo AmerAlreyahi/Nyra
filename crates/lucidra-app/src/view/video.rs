@@ -8,7 +8,7 @@
 //! §9.4). Pure: a function of `State`.
 use iced::widget::{Space, column, container, mouse_area, shader, stack};
 use iced::{Center, Element, Fill, Length, Padding, mouse};
-use lucidra_core::settings_v02::{BarStyle, SubSize};
+use lucidra_core::settings_v02::BarStyle;
 use lucidra_kit::error_card::{ErrorCard, Words, error_card};
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::header::{Caption, Event as Chrome};
@@ -17,24 +17,23 @@ use lucidra_kit::media::{self, Stage};
 use lucidra_kit::scrubber::timecode;
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, media as m};
-use lucidra_kit::{button, chrome, dir, glass, keycap, modal, option_list, segmented, text};
-use lucidra_player::{TrackKind, VideoSize};
+use lucidra_kit::{button, chrome, dir, glass, keycap, modal, text};
 
 use super::surface::Surface;
 use super::video_bar;
-use super::video_zoom::{size_label, zoom_pill};
+use super::video_menus::menu_layer;
+use super::video_zoom::zoom_pill;
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
-use crate::video::abloop::Action as AbAction;
-use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
+use crate::video::{Failure, Msg, Tune, Video, region};
 use lucidra_kit::anim::Edge;
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
 const CARD_SIDE: f32 = 24.0;
 /// From the window's bottom edge: the chrome's one inset (`viewer::EDGE`, 2026-12-07).
-const EDGE: f32 = lucidra_kit::tokens::viewer::EDGE;
+pub(super) const EDGE: f32 = lucidra_kit::tokens::viewer::EDGE;
 /// Card padding [top, side, bottom] and its rows (32 scrubber, 56 transport): 96 tall.
 pub(super) const PAD: [f32; 3] = [8.0, 16.0, 0.0];
 pub(super) const TRANSPORT_H: f32 = 56.0;
@@ -42,7 +41,7 @@ pub(super) const CARD_H: f32 = 96.0;
 /// Room a menu leaves over itself: the top bar and a gap (design `player`).
 pub(super) const TOP_ROOM: f32 = lucidra_kit::tokens::viewer::TOP_BAR + MENU_GAP;
 /// Between the card and a menu that opens above it.
-const MENU_GAP: f32 = 8.0;
+pub(super) const MENU_GAP: f32 = 8.0;
 /// The resume card's and the error card's widths (design `player/resume`, `player/error`).
 const RESUME_W: f32 = 400.0;
 const ERROR_W: f32 = 420.0;
@@ -117,7 +116,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     if alpha <= 0.0 {
         // (a menu shows the chrome; the stage alone has no glass to draw it on)
-        if menu.is_none() && sign.is_none() && !note_on_screen(state) {
+        if menu.is_none() && sign.is_none() && !note_on_screen(state) && v.saved.is_none() {
             return stage;
         }
         let none = || Space::new().into();
@@ -126,6 +125,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 stage,
                 sign.unwrap_or_else(none),
                 volume_note(state, s),
+                saved_note(v, s),
                 menu.unwrap_or_else(none)
             ]
             .width(Fill)
@@ -203,6 +203,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         layers = layers.push(menu);
     }
     layers = layers.push(volume_note(state, s));
+    layers = layers.push(saved_note(v, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
@@ -246,6 +247,11 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
                 (None, true) => s.v_muted.to_string(),
                 (None, false) => i18n::fmt(s.v_volume_n, &[&v.percent]),
             };
+            let louder = v.said.is_none() && !v.silent && v.percent > 100;
+            let words = match louder {
+                true => format!("{words} · {}", s.p_louder),
+                false => words,
+            };
             container(chrome::text_bar(
                 text::own(Role::ROW_TITLE, words).color(c().text),
             ))
@@ -258,6 +264,54 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
         },
     )
 }
+
+/// "Picture saved", what it shows, where it is, and Show (AC-PF-8), for a moment.
+// ponytail: comes and goes without a fade; give it an `Appear` in `notes` when it should.
+fn saved_note<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
+    let Some(saved) = &v.saved else {
+        return Space::new().into();
+    };
+    let small: Element<'a, Message> = match &saved.picture {
+        Some(p) => lucidra_kit::fade::picture(p.clone())
+            .width(78)
+            .height(44)
+            .content_fit(iced::ContentFit::Cover)
+            .border_radius(SAVED_CORNER)
+            .into(),
+        None => Space::new().width(4).into(),
+    };
+    let note = media::chrome_dark(move || {
+        let words = column![
+            text::text(Role::ROW_TITLE, s.p_picture_saved).color(c().text),
+            text::own(Role::META, format!("{} › Nyra", s.f_pictures)).color(c().text_sub),
+        ]
+        .spacing(2)
+        .align_x(dir::start());
+        let show = button::button(
+            button::label(s.act_show),
+            button::Kind::Quiet,
+            Some(vm(Msg::Tune(Tune::ShowPicture))),
+        );
+        chrome::surface(
+            container(
+                dir::row(vec![small, words.into(), show])
+                    .spacing(12)
+                    .align_y(Center),
+            )
+            .padding(8),
+        )
+    });
+    container(note)
+        .width(Fill)
+        .height(Fill)
+        .center_x(Fill)
+        .align_top(Fill)
+        .padding(Padding::ZERO.top(TOP_ROOM))
+        .into()
+}
+
+/// The saved picture's corners, inside its note's.
+const SAVED_CORNER: f32 = 10.0;
 
 /// The film's name is cut past this, and before it reaches the window buttons.
 const TITLE_MAX: f32 = 520.0;
@@ -358,245 +412,6 @@ pub(super) fn bottom_of<'a>(state: &State, card: Element<'a, Message>) -> Elemen
 
 /// The full-width bar's own shade, from the window's foot.
 const WIDE_SHADE: f32 = 200.0;
-
-/// The menus' width; their distance from the window's edge where they step aside for the
-/// subtitle; half a long subtitle line; the audio track's name in its row.
-const MENU_W: f32 = 320.0;
-const MENU_EDGE: f32 = 24.0;
-const SUBTITLE_HALF: f32 = 260.0;
-const AUDIO_ROOM: f32 = 130.0;
-
-/// A menu row that is a control of its own: its name, then `control` at the end.
-fn control_row<'a>(name: &'a str, control: Element<'a, Message>) -> Element<'a, Message> {
-    dir::row(vec![
-        container(text::text(Role::MENU, name))
-            .width(Fill)
-            .align_x(dir::start())
-            .into(),
-        control,
-    ])
-    .align_y(Center)
-    .height(44)
-    .padding([0.0, 10.0])
-    .into()
-}
-
-/// Subtitle timing: earlier, the delay, later (0.1 s a press).
-fn delay_row<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
-    let _ltr = dir::scope(false);
-    let step = |icon, later| ft::bare(Action::new(icon, "", "", Some(vm(Msg::SubDelay(later)))));
-    let sign = match v.sub_delay {
-        d if d > 0.0 => "+",
-        d if d < 0.0 => "\u{2212}",
-        _ => "",
-    };
-    let words = format!("{sign}{:.1} s", v.sub_delay.abs());
-    let control = dir::row(vec![
-        step(Icon::Minus, false),
-        container(text::own(Role::FIGURE, words))
-            .center_x(56)
-            .into(),
-        step(Icon::Plus, true),
-    ])
-    .align_y(Center);
-    drop(_ltr);
-    control_row(s.p_delay, control.into())
-}
-
-/// Subtitle size: S, M, L (letters everyone reads, not translated).
-fn size_row<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
-    let now = state.settings.video.sub_size;
-    let options = [
-        (SubSize::Small, "S"),
-        (SubSize::Medium, "M"),
-        (SubSize::Large, "L"),
-    ];
-    let pick = segmented::inline(&options, now, now, 1.0, |x| vm(Msg::SubSize(x)));
-    control_row(s.p_size, pick)
-}
-
-/// The speeds side by side.
-fn speed_row<'a>(v: &Video) -> Element<'a, Message> {
-    let options: Vec<(i32, &str)> = SPEEDS
-        .iter()
-        .map(|x| (x * 100.0).round() as i32)
-        .zip(["0.5", "0.75", "1", "1.25", "1.5", "2"])
-        .collect();
-    let now = (v.speed * 100.0).round() as i32;
-    let _ltr = dir::scope(false);
-    let pick = segmented::spread(MENU_W - 40.0, &options, now, now, 1.0, |x| {
-        vm(Msg::Speed(f64::from(x) / 100.0))
-    });
-    container(pick).padding([4.0, 10.0]).into()
-}
-
-/// A menu's caption row (`SECTION`, in `text_sub`).
-fn caption<'a>(words: &'a str) -> Element<'a, Message> {
-    container(text::text(Role::SECTION, words).color(c().text_sub))
-        .padding([6.0, 10.0])
-        .height(28)
-        .width(Fill)
-        .align_x(dir::start())
-        .into()
-}
-
-/// The open menu, upward from its button, its end edge on the button's end edge.
-fn menu_layer<'a>(
-    menu: Menu,
-    v: &'a Video,
-    state: &'a State,
-    s: &'static Strings,
-) -> Element<'a, Message> {
-    let window = state.window_size;
-    let rows = move || -> Vec<Element<'a, Message>> {
-        let item = |label: &'a str, current: bool, hint: Option<String>, msg: Msg| {
-            option_list::floating_item(label, false, hint, false, current, vm(msg))
-        };
-        let push_loop_rows = |rows: &mut Vec<Element<'a, Message>>| {
-            rows.push(option_list::floating_separator());
-            rows.push(item(
-                s.p_ab_loop,
-                v.abloop.has_ab(),
-                Some("B".into()),
-                Msg::AbLoop(AbAction::CycleAb),
-            ));
-            rows.push(item(
-                s.p_loop_video,
-                v.abloop.loop_file,
-                Some("Shift+L".into()),
-                Msg::AbLoop(AbAction::ToggleLoop),
-            ));
-        };
-        match menu {
-            Menu::Subtitles => {
-                let mut rows = vec![caption(s.p_subtitles)];
-                rows.push(item(
-                    s.off,
-                    !v.subtitles_on(),
-                    Some("C".into()),
-                    Msg::Subtitle(None),
-                ));
-                for (t, label) in v.tracks.iter().zip(&v.labels) {
-                    if t.kind == TrackKind::Subtitle {
-                        rows.push(item(label, t.selected, None, Msg::Subtitle(Some(t.id))));
-                    }
-                }
-                rows.push(item(s.p_load_file, false, None, Msg::LoadSubtitle));
-                rows.push(option_list::floating_separator());
-                rows.push(delay_row(v, s));
-                rows.push(size_row(state, s));
-                rows
-            }
-            Menu::Audio => {
-                let mut rows = vec![caption(s.p_audio_track)];
-                for (t, label) in v.tracks.iter().zip(&v.labels) {
-                    if t.kind == TrackKind::Audio {
-                        rows.push(item(label, t.selected, None, Msg::Audio(Some(t.id))));
-                    }
-                }
-                rows
-            }
-            Menu::VideoSize => {
-                let mut rows = vec![caption(s.p_video_size)];
-                for size in [
-                    VideoSize::Fit,
-                    VideoSize::Fill,
-                    VideoSize::Stretch,
-                    VideoSize::Actual,
-                ] {
-                    rows.push(item(
-                        size_label(size, s),
-                        v.size == size,
-                        None,
-                        Msg::Size(size),
-                    ));
-                }
-                rows
-            }
-            Menu::More => {
-                let mut rows = vec![caption(s.p_speed), speed_row(v)];
-                if v.narrow() {
-                    // (what the narrow bar has no room for, AC-NV-5)
-                    rows.push(option_list::floating_separator());
-                    rows.push(
-                        container(video_bar::volume(state, s, true))
-                            .padding([2.0, 2.0])
-                            .into(),
-                    );
-                    rows.push(option_list::floating_item(
-                        s.up_next,
-                        false,
-                        None,
-                        false,
-                        false,
-                        Message::Current(crate::current::Msg::Panel),
-                    ));
-                }
-                rows.push(option_list::floating_separator());
-                let audio = (v.tracks.iter().zip(&v.labels))
-                    .find(|(t, _)| t.kind == TrackKind::Audio && t.selected)
-                    .map(|(_, l)| {
-                        let role = Role::MENU;
-                        text::cut(l, text::size(role), text::font(role), AUDIO_ROOM)
-                    });
-                rows.push(item(
-                    s.p_audio_track,
-                    false,
-                    audio.or(Some("A".into())),
-                    Msg::Menu(Menu::Audio),
-                ));
-                rows.push(item(
-                    s.p_video_size,
-                    false,
-                    Some(size_label(v.size, s).to_string()),
-                    Msg::Menu(Menu::VideoSize),
-                ));
-                push_loop_rows(&mut rows);
-                rows.push(option_list::floating_separator());
-                rows.push(option_list::floating_item(
-                    s.shortcuts_title,
-                    false,
-                    Some("?".into()),
-                    false,
-                    false,
-                    Message::ToggleShortcuts,
-                ));
-                rows
-            }
-        }
-    };
-    // a long list scrolls under the top bar (breaker 6: 18+ subtitle tracks ran off the window)
-    let room = window.height - (EDGE + CARD_H + MENU_GAP) - TOP_ROOM;
-    let list = media::chrome_dark(|| chrome::menu_scrolling(MENU_W, room.max(120.0), rows()));
-    let list: Element<'a, Message> = mouse_area(list)
-        .on_enter(vm(Msg::Over(region::MENU, true)))
-        .on_exit(vm(Msg::Over(region::MENU, false)))
-        .into();
-    // at the controls' end, or (where it would lie over the subtitle in the middle) nearer the
-    // window's edge: a subtitle can be read while its timing and size are set
-    let gap = geometry(state).1;
-    let clear = window.width / 2.0 - gap - MENU_W >= SUBTITLE_HALF;
-    let side = match clear {
-        true => gap.max(MENU_EDGE),
-        false => gap.clamp(EDGE, MENU_EDGE),
-    };
-    let pad = dir::pad(Padding {
-        right: side,
-        bottom: EDGE + CARD_H + MENU_GAP,
-        ..Padding::ZERO
-    });
-    // a press outside the menu closes it (the layer under it takes no other press)
-    mouse_area(
-        container(list)
-            .width(Fill)
-            .height(Fill)
-            .align_x(dir::end())
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(pad),
-    )
-    .on_press(vm(Msg::CloseMenu))
-    .into()
-}
 
 /// The resume card over the first frame (design `player/resume`): Resume (Enter) / Start over
 /// and the 8 s countdown line (reduced motion: the words instead).
@@ -781,6 +596,8 @@ pub fn shortcuts<'a>(
                     shortcut(s.p_fullscreen, &["F"]),
                     shortcut(s.m_hide_controls, &["H"]),
                     shortcut(s.k_p_mini, &["I"]),
+                    shortcut(s.p_save_picture, &["Shift", "S"]),
+                    shortcut(s.p_link, &["Ctrl", "N"]),
                     shortcut(s.k_p_zoom, &["Ctrl", "Wheel"]),
                     shortcut(s.k_p_zoom_step, &["Alt", "=", "-"]),
                     shortcut(s.k_p_zoom_reset, &["Alt", "0"]),

@@ -112,6 +112,7 @@ pub enum Action {
     ShowInFolder,
     OpenWith,
     OpenFile,
+    OpenLink,
     AddFolder,
     GoToNowPlaying,
     Rescan,
@@ -208,6 +209,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::ShowInFolder => v(s.m_show_folder, None, Icon::FolderOpen, Locate),
         Action::OpenWith => v(s.m_open_with, None, Icon::AppWindow, Locate),
         Action::OpenFile => v(s.m_open_file, cmd("Ctrl+O", "Cmd+O"), Icon::File, Locate),
+        Action::OpenLink => v(s.m_open_link, cmd("Ctrl+N", "Cmd+N"), Icon::Globe, Locate),
         // (a library entry's first row: what the place is for)
         Action::AddFolder => v(s.m_add_folder, None, Icon::FolderPlus, Primary),
         Action::GoToNowPlaying => v(s.m_now_playing, None, Icon::Disc, Locate),
@@ -295,6 +297,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::check(FullScreen, v.fullscreen));
             rows.push(Row::check(HideControls, v.away));
             rows.push(Row::on(OpenFile));
+            rows.push(Row::on(OpenLink));
             rows
         }
         Place::ViewerImage => {

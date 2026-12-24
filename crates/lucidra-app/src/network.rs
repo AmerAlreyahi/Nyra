@@ -29,10 +29,10 @@ pub struct Feature {
 /// that names its size (AC-TAG-7a). It never runs on its own, so it is never "on" and has no
 /// switch.
 ///
-/// ponytail: map tiles, online video links and self-hosted sources (board
+/// ponytail: map tiles and self-hosted sources (board
 /// `SettingsModal-Privacy`) join with their features, each as one entry here (its `set` message
 /// included: the page draws the switch from it).
-pub const FEATURES: [Feature; 3] = [
+pub const FEATURES: [Feature; 4] = [
     Feature {
         name: |s| s.net_update_name,
         what: |s| s.net_update_what,
@@ -45,6 +45,15 @@ pub const FEATURES: [Feature; 3] = [
         name: |s| s.net_model_name,
         what: |s| s.net_model_what,
         whither: |s| s.net_model_whither,
+        on: |_| false,
+        set: None,
+        default_on: false,
+    },
+    // "Open a link" (docs/specs/player-features.md AC-PF-9): Open, or the link's row, is the consent
+    Feature {
+        name: |s| s.net_link_name,
+        what: |s| s.net_link_what,
+        whither: |s| s.net_link_whither,
         on: |_| false,
         set: None,
         default_on: false,

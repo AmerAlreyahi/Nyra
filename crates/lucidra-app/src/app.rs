@@ -114,6 +114,8 @@ pub enum Modal {
     ConfirmXmp(Option<SettingsPage>),
     /// "Empty Trash…" asks first (Nyra's Trash page).
     EmptyTrash,
+    /// "Open a link" (its field in `State::link`).
+    OpenLink,
 }
 
 #[derive(Debug, Clone)]
@@ -262,6 +264,8 @@ pub enum Message {
     OsMedia(os_media::Msg),
     /// Windows `HWND` for SMTC registration once the main window opens.
     OsMediaHwnd(isize),
+    /// A link and playlist files (`app/links.rs`).
+    Link(links::LinkMsg),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
     Open,
     /// What the dialog picked (images to the Viewer, music to the player).
@@ -436,6 +440,8 @@ pub struct State {
     /// The video Player (over the window while a film is expanded; in the floating player's
     /// card while it is collapsed).
     pub video: Video,
+    /// The "Open a link" dialog's field.
+    pub link: links::Form,
     /// The current media's own state: the song stage, the panel's tab, the drag, the toast.
     pub current: Current,
     /// OS media keys and now-playing panel controller (`docs/specs/media-keys.md`).
@@ -561,6 +567,7 @@ mod events;
 mod guide;
 mod helpers;
 mod library_state;
+pub mod links;
 mod look;
 mod open;
 mod recent;

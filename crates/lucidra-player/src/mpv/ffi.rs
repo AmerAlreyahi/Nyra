@@ -65,6 +65,7 @@ pub const EVENT_HOOK: c_int = 25;
 
 pub const END_EOF: c_int = 0;
 pub const END_ERROR: c_int = 4;
+pub const END_REDIRECT: c_int = 5;
 
 #[repr(C)]
 pub struct mpv_event {
@@ -88,6 +89,8 @@ pub struct mpv_event_end_file {
     pub reason: c_int,
     pub error: c_int,
     pub playlist_entry_id: i64,
+    /// `END_REDIRECT`: the first entry of the list the file turned out to be.
+    pub playlist_insert_id: i64,
 }
 
 /// `mpv_event_hook`: a hook the client registered is running; mpv waits for

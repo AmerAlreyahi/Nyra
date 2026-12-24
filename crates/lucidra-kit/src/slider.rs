@@ -156,3 +156,121 @@ fn line_with<'a, Message: Clone + 'a>(
         })
         .into()
 }
+
+/// How far `value` is along −`max`..=`max` (0..=1).
+fn along(value: i8, max: i8) -> f32 {
+    let max = f32::from(max.max(1));
+    ((f32::from(value) + max) / (2.0 * max)).clamp(0.0, 1.0)
+}
+
+/// A rail whose accent runs from its middle to the handle: the parts before and after the handle (at `at`
+/// along the rail, which runs towards `angle`).
+fn from_middle(at: f32, angle: f32) -> (iced::Background, iced::Background) {
+    let rest = super::button::faded(c().text, super::tokens::player::BRIGHT_ALPHA);
+    let accent = c().accent;
+    // (`first` up to `turn` of the part, `then` from there on)
+    let part = |turn: f32, first: Color, then: Color| {
+        let turn = turn.clamp(0.0, 1.0);
+        iced::gradient::Linear::new(iced::Radians(angle))
+            .add_stop(0.0, first)
+            .add_stop(turn, first)
+            .add_stop((turn + 0.001).min(1.0), then)
+            .add_stop(1.0, then)
+            .into()
+    };
+    match at {
+        a if a > 0.501 => (part(0.5 / a, rest, accent), rest.into()),
+        a if a < 0.499 => (rest.into(), part((0.5 - a) / (1.0 - a), accent, rest)),
+        _ => (rest.into(), rest.into()),
+    }
+}
+
+fn knob(status: rail::Status) -> Handle {
+    Handle {
+        shape: HandleShape::Circle { radius: HANDLE },
+        background: match status {
+            rail::Status::Active => c().text,
+            _ => c().accent,
+        }
+        .into(),
+        border_width: 0.0,
+        border_color: Color::TRANSPARENT,
+    }
+}
+
+/// The arrows on a −`max`..=`max` slider: one more, one less.
+fn stepped(value: i8, max: i8, s: super::focus::Step) -> Option<i8> {
+    let to = match s {
+        super::focus::Step::On => value.checked_add(1)?,
+        super::focus::Step::Back => value.checked_sub(1)?,
+    };
+    (-max..=max).contains(&to).then_some(to)
+}
+
+/// −`max`..=`max` over a film, 0 in the middle, filled from there (a film's brightness).
+pub fn centred<'a, Message: Clone + 'a>(
+    max: i8,
+    value: i8,
+    width: f32,
+    on_change: impl Fn(i8) -> Message + 'a,
+) -> Element<'a, Message> {
+    // (right to left the rail runs mirrored, as `line_with`'s)
+    let turn = if super::dir::rtl() { -1.0 } else { 1.0 };
+    let shown = f32::from(value) * turn;
+    let backgrounds = from_middle(along(shown as i8, max), std::f32::consts::FRAC_PI_2);
+    let on_change = std::rc::Rc::new(on_change);
+    let step = on_change.clone();
+    let line = rail::Slider::new(-f32::from(max)..=f32::from(max), shown, move |v| {
+        on_change((v * turn).round() as i8)
+    })
+    .step(1.0_f32)
+    .style(move |_, status| rail::Style {
+        rail: Rail {
+            backgrounds,
+            width: RAIL,
+            border: Border::default().rounded(radius::FULL),
+        },
+        handle: knob(status),
+    });
+    let line = super::focus::stop(line, radius::FULL, None)
+        .up_is_on()
+        .steps(move |s| Some(step(stepped(value, max, s)?)));
+    container(line).width(width).into()
+}
+
+/// [`centred`], upright (a band of the equaliser): up is more.
+pub fn band<'a, Message: Clone + 'a>(
+    max: i8,
+    value: i8,
+    height: f32,
+    on_change: impl Fn(i8) -> Message + 'a,
+) -> Element<'a, Message> {
+    let on_change = std::rc::Rc::new(on_change);
+    let step = on_change.clone();
+    // (iced draws the part above the handle second, the one below first; the rail runs upward)
+    let (below, above) = from_middle(along(value, max), 0.0);
+    let line = iced::widget::vertical_slider(
+        -f32::from(max)..=f32::from(max),
+        f32::from(value),
+        move |v| on_change(v.round() as i8),
+    )
+    .step(1.0)
+    .height(height)
+    .width(2.0 * HANDLE)
+    .style(move |_, status| rail::Style {
+        rail: Rail {
+            backgrounds: (below, above),
+            width: RAIL,
+            border: Border::default().rounded(radius::FULL),
+        },
+        handle: knob(status),
+    });
+    super::focus::stop(line, radius::FULL, None)
+        .up_is_on()
+        .steps(move |s| Some(step(stepped(value, max, s)?)))
+        .into()
+}
+
+#[cfg(test)]
+#[path = "slider_tests.rs"]
+mod tests;

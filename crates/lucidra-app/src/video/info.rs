@@ -33,6 +33,13 @@ impl Video {
         self.playable() && !self.paused && !self.ended
     }
 
+    /// What plays is a link, not a file.
+    pub fn online(&self) -> bool {
+        self.path
+            .as_deref()
+            .is_some_and(lucidra_core::film::is_link)
+    }
+
     /// The narrow layout (`⋯`).
     pub fn narrow(&self) -> bool {
         self.viewport.width < NARROW
@@ -145,7 +152,7 @@ impl Video {
         self.may_hide()
             || self.wait().is_some()
             || self.next_card.is_some()
-            || (self.covers() && self.volume_note.is_some())
+            || (self.covers() && (self.volume_note.is_some() || self.saved.is_some()))
             || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
     }
 

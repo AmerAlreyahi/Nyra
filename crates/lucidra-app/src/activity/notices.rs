@@ -54,6 +54,8 @@ pub enum What {
     SaverOn,
     Copied,
     PathCopied,
+    /// A playlist file with nothing Nyra can play.
+    PlaylistEmpty,
     /// "Nyra 0.2.0 is ready · Restart now · Later": once per version (R2); stays until answered.
     UpdateReady {
         version: String,

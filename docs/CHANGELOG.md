@@ -7,6 +7,15 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 ## [Unreleased]
 
 ### Added
+- **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
+  gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
+  with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once
+  and their size, colour, box and place.
+- **Louder than the film:** a film's volume goes to 200 %.
+- **Shift+S saves the picture** on screen, whole, in Pictures › Nyra.
+- **Open a link (Ctrl+N)** and play a video, a radio station or a live stream. Nyra goes online only for a
+  link you open, never for one inside a file or a playlist.
+- **Playlists:** open `.m3u` and `.m3u8` files, and save Up next as one.
 - **Turning a photo turns its file**, so every app shows it turned: JPEG, HEIC and PNG, without
   quality loss. The new file is written and checked beside the old one, then takes its place. Other
   kinds of file turn in Nyra only, and say so.
@@ -131,6 +140,8 @@ OLED; 10 languages including Arabic (right to left). Builds are not code-signed 
   controls everyone knows (back, previous / next, zoom ±, the info panel's ×).
 
 ### Fixed
+- Next and Previous moved one film only: a second press opened the same film again.
+- The cache limit and Clear take the film player's compiled shaders too.
 - Audio (review): a stopped player no longer spins a core; a broken or deleted next track no
   longer stalls gapless playback; failures name the right file; quick next/previous no longer
   shows the wrong track; the remembered place survives odd file names; drops queue in name

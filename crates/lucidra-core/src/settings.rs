@@ -449,7 +449,7 @@ pub struct Player {
     pub gapless: bool,
     #[serde(deserialize_with = "lenient")]
     pub replaygain: ReplayGain,
-    /// The volume (0–100 %): where playback starts, and what the player's slider last set.
+    /// The volume (0–100 %, a film's up to 200): where playback starts, and what the player's slider last set.
     /// (Junk gives the default 80, not a silent 0.)
     #[serde(deserialize_with = "lenient_volume")]
     pub volume: u8,
@@ -566,9 +566,17 @@ impl Player {
         }
     }
 
-    /// The volume, at most 100.
+    /// The volume, at most 100 (music; a film's may be louder: [`Player::film_volume`]).
     pub fn volume(&self) -> u8 {
         self.volume.min(100)
+    }
+
+    /// A film can be played louder than it is, up to twice (AC-PF-7).
+    pub const FILM_VOLUME: u8 = 200;
+
+    /// A film's volume.
+    pub fn film_volume(&self) -> u8 {
+        self.volume.min(Self::FILM_VOLUME)
     }
 
     /// The remembered place in the queue: its index when it points into the queue, and a
@@ -649,6 +657,16 @@ pub struct Video {
     /// The subtitles' size (the Player's subtitle menu), for every film.
     #[serde(deserialize_with = "lenient")]
     pub sub_size: crate::settings_v02::SubSize,
+    /// The Player's menus (docs/specs/player-features.md): the subtitles' style, the equaliser, where the
+    /// sound plays (mpv's name of it; empty: the system's choice), clean-up of interlaced video.
+    #[serde(deserialize_with = "lenient")]
+    pub sub_style: crate::film::SubStyle,
+    #[serde(deserialize_with = "lenient")]
+    pub equaliser: crate::film::Equaliser,
+    #[serde(deserialize_with = "lenient")]
+    pub audio_device: String,
+    #[serde(deserialize_with = "lenient_true")]
+    pub smooth: bool,
 }
 
 impl Default for Video {
@@ -662,6 +680,10 @@ impl Default for Video {
             keep_awake: true,
             speed: 1.0,
             sub_size: Default::default(),
+            sub_style: Default::default(),
+            equaliser: Default::default(),
+            audio_device: String::new(),
+            smooth: true,
         }
     }
 }
