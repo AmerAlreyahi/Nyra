@@ -9,7 +9,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::path::Path;
 
-use lucidra_core::remote::Source;
+use lucidra_core::remote::{ItemId, Song, Source};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -43,29 +43,6 @@ pub struct Server {
     pub name: String,
     /// The server and its user, as Nyra numbers them.
     pub source: Source,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Song {
-    /// The server's own word for it.
-    pub id: String,
-    pub title: String,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub genre: Option<String>,
-    pub track: Option<u32>,
-    pub disc: Option<u32>,
-    pub year: Option<u32>,
-    /// Seconds.
-    pub seconds: Option<u32>,
-    pub size: u64,
-    /// The file's ending: `mp3`.
-    pub ending: String,
-    /// What [`Subsonic::cover`] is asked for.
-    pub cover: Option<String>,
-    /// When the server got it (ms).
-    pub added: Option<i64>,
-    pub favorite: bool,
 }
 
 /// How the server's library was at its last scan: the same again, nothing in it changed.
@@ -305,6 +282,13 @@ fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result
     }
 }
 
+/// The number of the song the server calls `id` (its words are of any length and kind).
+fn item(id: &str) -> ItemId {
+    let mut out = [0; 16];
+    out.copy_from_slice(&blake3::hash(id.as_bytes()).as_bytes()[..16]);
+    out
+}
+
 /// The answers, as they come.
 mod raw {
     use super::*;
@@ -341,6 +325,7 @@ mod raw {
             let real = |n: Option<u32>| n.filter(|n| *n > 0);
             (self.song.into_iter().filter(|o| !o.id.is_empty()))
                 .map(|o| Song {
+                    item: item(&o.id),
                     id: o.id,
                     title: o.title,
                     artist: said(o.artist),

@@ -7,12 +7,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{self, SyncSender};
 
-use lucidra_core::remote::{self, Asset, ItemId, Page, Remote, Source, civil};
+use lucidra_core::remote::{self, Asset, ItemId, Page, Remote, Song, Source, civil};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{self, Writer};
 use crate::kind::Kind;
 use crate::{ident, pathbytes, search, thumbs};
+
+pub mod songs;
 
 /// A server as a sync needs it. Each call blocks.
 pub trait Server {
@@ -55,11 +57,16 @@ pub(crate) enum Write {
     /// writes below name that number: a root's is never given again, so what a sync still brings after the
     /// server was disconnected (or connected anew) finds no root and is refused.
     Open(Source),
+    /// The same for a music server.
+    OpenMusic(Source),
     Put(i64, Source, Vec<Asset>),
+    Songs(i64, Source, Vec<Song>),
+    /// These have a heart, and no other of its songs.
+    Hearts(i64, Source, HashSet<ItemId>),
     /// Items the server does not have (any more).
     Gone(i64, Source, Vec<ItemId>),
-    /// A whole sync ended; the newest change it saw (ms).
-    Synced(i64, Source, i64),
+    /// A whole sync ended; how the server was then (what the next one starts from).
+    Synced(i64, Source, String),
     /// Its items show in the views, or not (they stay in the catalog).
     Show(Source, bool),
     /// Everything of the server leaves the catalog.
@@ -103,15 +110,26 @@ impl Shelf {
 pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> rusqlite::Result<()> {
     let nothing = |()| Done::default();
     let done = match w {
-        Write::Open(s) => writer.open_server(&s).map(|root| Done {
-            root,
-            ..Done::default()
-        }),
+        Write::Open(_) | Write::OpenMusic(_) => {
+            let (path, kind, s) = match &w {
+                Write::OpenMusic(s) => (remote::music_root(s), "subsonic", s),
+                Write::Open(s) => (remote::root(s), "immich", s),
+                _ => unreachable!("matched above"),
+            };
+            writer.open_server(&path, kind, s).map(|root| Done {
+                root,
+                ..Done::default()
+            })
+        }
+        Write::Songs(r, s, songs) => writer
+            .put_songs(r, &s, &songs)
+            .map(|changed| Done { root: r, changed }),
+        Write::Hearts(r, s, on) => writer.set_hearts(r, &s, &on).map(nothing),
         Write::Put(r, s, items) => writer
             .put_items(r, &s, &items)
             .map(|changed| Done { root: r, changed }),
         Write::Gone(r, s, items) => writer.drop_items(r, &s, &items).map(nothing),
-        Write::Synced(r, s, at) => writer.synced(r, &s, at).map(nothing),
+        Write::Synced(r, s, at) => writer.synced(r, &s, &at).map(nothing),
         Write::Show(s, on) => writer.show_server(&s, on).map(nothing),
         Write::Close(s) => writer.close_server(&s).map(nothing),
     };
@@ -138,19 +156,22 @@ fn since_key(s: &Source) -> String {
 
 fn root_id(conn: &Connection, s: &Source) -> rusqlite::Result<Option<i64>> {
     conn.query_row(
-        "SELECT id FROM roots WHERE path = ?1",
-        params![pathbytes::to_bytes(&remote::root(s))],
+        "SELECT id FROM roots WHERE path IN (?1, ?2)",
+        params![
+            pathbytes::to_bytes(&remote::root(s)),
+            pathbytes::to_bytes(&remote::music_root(s))
+        ],
         |r| r.get(0),
     )
     .optional()
 }
 
 impl Writer {
-    fn open_server(&mut self, s: &Source) -> rusqlite::Result<i64> {
+    fn open_server(&mut self, path: &Path, kind: &str, s: &Source) -> rusqlite::Result<i64> {
         // (`smart = 0`: no tagging, faces or sidecars for what is not on this computer)
         self.conn().execute(
-            "INSERT OR IGNORE INTO roots(path, kind, added_at, updated_at, smart) VALUES(?1, 'immich', ?2, ?2, 0)",
-            params![pathbytes::to_bytes(&remote::root(s)), db::now_ms()],
+            "INSERT OR IGNORE INTO roots(path, kind, added_at, updated_at, smart) VALUES(?1, ?3, ?2, ?2, 0)",
+            params![pathbytes::to_bytes(path), db::now_ms(), kind],
         )?;
         root_id(self.conn(), s)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
@@ -257,24 +278,24 @@ impl Writer {
         tx.commit()
     }
 
-    fn synced(&mut self, root: i64, s: &Source, at: i64) -> rusqlite::Result<()> {
+    fn synced(&mut self, root: i64, s: &Source, at: &str) -> rusqlite::Result<()> {
         self.still(root, s)?;
         let now = db::now_ms();
         self.conn().execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)",
-            params![since_key(s), at.to_string()],
+            params![since_key(s), at],
         )?;
         self.conn().execute(
-            "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE path = ?1",
-            params![pathbytes::to_bytes(&remote::root(s)), now],
+            "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",
+            params![root, now],
         )?;
         Ok(())
     }
 
     fn show_server(&mut self, s: &Source, on: bool) -> rusqlite::Result<()> {
         self.conn().execute(
-            "UPDATE roots SET enabled = ?2, updated_at = ?3 WHERE path = ?1",
-            params![pathbytes::to_bytes(&remote::root(s)), on, db::now_ms()],
+            "UPDATE roots SET enabled = ?2, updated_at = ?3 WHERE id = ?1",
+            params![root_id(self.conn(), s)?, on, db::now_ms()],
         )?;
         Ok(())
     }
@@ -309,16 +330,14 @@ fn forget(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The newest change the last whole sync saw (ms); `None`: there was none.
-fn last_sync(conn: &Connection, s: &Source) -> rusqlite::Result<Option<i64>> {
-    let at: Option<String> = conn
-        .query_row(
-            "SELECT value FROM meta WHERE key = ?1",
-            [since_key(s)],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(at.and_then(|t| t.parse().ok()))
+/// How the server was at the last whole sync ([`Write::Synced`]); `None`: there was none.
+fn last_sync(conn: &Connection, s: &Source) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT value FROM meta WHERE key = ?1",
+        [since_key(s)],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /// The server's items in the catalog, by month (`2026-12`).
@@ -392,7 +411,9 @@ impl<S: Server> Sync<'_, S> {
     /// `step` hears how far it is and answers whether to go on.
     pub fn run(&self, step: &mut dyn FnMut(Step) -> bool) -> Result<Synced, Stopped<S::Fault>> {
         let root = self.write(Write::Open(self.source))?.root;
-        let since = last_sync(&self.read()?, &self.source).map_err(|_| Stopped::Catalog)?;
+        let since = last_sync(&self.read()?, &self.source)
+            .map_err(|_| Stopped::Catalog)?
+            .and_then(|t| t.parse().ok());
         let mut out = Synced::default();
         if since.is_none() {
             out.of = self
@@ -411,7 +432,7 @@ impl<S: Server> Sync<'_, S> {
             newest = self.pull(root, None, &mut out, step)?.max(newest);
             self.settle(root, &mut out, step)?;
         }
-        self.write(Write::Synced(root, self.source, newest))?;
+        self.write(Write::Synced(root, self.source, newest.to_string()))?;
         Ok(out)
     }
 

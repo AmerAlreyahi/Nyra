@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Items that live on a server (ADR 0031). Such an item has a path like every other, but no file at it:
-//! `immich:/<source>/<year>/<month>/<item>/<file name>`, the two in 32 hex digits. [`parse`] is the one
+//! `immich:/<source>/<year>/<month>/<item>/<file name>`, the two in 32 hex digits; a music server's song
+//! `subsonic:/<source>/<artist>/<album>/<item>/<file name>`. [`parse`] is the one
 //! test for it; whatever opens a file asks it first (`lucidra_sources::local`).
 use std::path::{Path, PathBuf};
 
-const SCHEME: &str = "immich:";
+const PHOTOS: &str = "immich:";
+const MUSIC: &str = "subsonic:";
 
 /// A connected server (and user) as 16 bytes; an item's number on it.
 pub type Source = [u8; 16];
@@ -45,6 +47,32 @@ pub struct Asset {
     pub lens: Option<String>,
     /// Its bytes' checksum: a new one is a new picture.
     pub checksum: String,
+}
+
+/// A song on a music server.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Song {
+    /// Its number in Nyra: made of `id`.
+    pub item: ItemId,
+    /// The server's own word for it.
+    pub id: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub track: Option<u32>,
+    pub disc: Option<u32>,
+    pub year: Option<u32>,
+    /// Seconds.
+    pub seconds: Option<u32>,
+    pub size: u64,
+    /// The file's ending: `mp3`.
+    pub ending: String,
+    /// The server's word for its picture.
+    pub cover: Option<String>,
+    /// When the server got it (ms).
+    pub added: Option<i64>,
+    pub favorite: bool,
 }
 
 /// One answer to "what is there?".
@@ -92,14 +120,47 @@ pub fn unhex(s: &str) -> Option<[u8; 16]> {
     Some(out)
 }
 
-/// The folder a server's items are in.
+/// The folder a photo server's items are in.
 pub fn root(source: &Source) -> PathBuf {
-    [SCHEME, &hex(source)].iter().collect()
+    [PHOTOS, &hex(source)].iter().collect()
+}
+
+/// The folder a music server's songs are in.
+pub fn music_root(source: &Source) -> PathBuf {
+    [MUSIC, &hex(source)].iter().collect()
+}
+
+fn is_scheme(part: &std::ffi::OsStr) -> bool {
+    part == PHOTOS || part == MUSIC
 }
 
 /// The item's path under its [`root`]. `name` is the server's word: whatever could lead elsewhere is taken
 /// out of it.
 pub fn rel(year: i64, month: u32, item: &ItemId, name: &str) -> PathBuf {
+    [
+        &format!("{year:04}"),
+        &format!("{month:02}"),
+        &hex(item),
+        &plain(name, "item"),
+    ]
+    .iter()
+    .collect()
+}
+
+/// A song's path under its [`music_root`].
+pub fn song_rel(artist: &str, album: &str, item: &ItemId, name: &str) -> PathBuf {
+    [
+        &plain(artist, "-"),
+        &plain(album, "-"),
+        &hex(item),
+        &plain(name, "item"),
+    ]
+    .iter()
+    .collect()
+}
+
+/// A server's word as the name of one file or folder (`none`: there is nothing in it).
+fn plain(name: &str, none: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| match c {
@@ -107,32 +168,23 @@ pub fn rel(year: i64, month: u32, item: &ItemId, name: &str) -> PathBuf {
             c => c,
         })
         .collect();
-    let name = match name.trim().trim_matches('.') {
-        "" => "item",
-        _ => name.trim(),
-    };
-    [
-        &format!("{year:04}"),
-        &format!("{month:02}"),
-        &hex(item),
-        name,
-    ]
-    .iter()
-    .collect()
+    match name.trim().trim_matches('.') {
+        "" => none.into(),
+        _ => name.trim().into(),
+    }
 }
 
 /// The server whose folder `path` is, or is in.
 pub fn source_of(path: &Path) -> Option<Source> {
     let mut parts = path.iter();
-    (parts.next()? == SCHEME).then_some(())?;
+    is_scheme(parts.next()?).then_some(())?;
     unhex(parts.next()?.to_str()?)
 }
 
 /// Whether `path` is (in) a server's folder. No file is looked at.
 pub fn is_remote(path: &Path) -> bool {
-    path.as_os_str()
-        .as_encoded_bytes()
-        .starts_with(SCHEME.as_bytes())
+    let path = path.as_os_str().as_encoded_bytes();
+    path.starts_with(PHOTOS.as_bytes()) || path.starts_with(MUSIC.as_bytes())
 }
 
 /// The server item at `path`.
@@ -141,7 +193,7 @@ pub fn parse(path: &Path) -> Option<Remote> {
         return None;
     }
     let mut parts = path.iter();
-    (parts.next()? == SCHEME).then_some(())?;
+    is_scheme(parts.next()?).then_some(())?;
     let source = unhex(parts.next()?.to_str()?)?;
     let item = unhex(parts.nth(2)?.to_str()?)?;
     parts.next()?;
@@ -191,6 +243,16 @@ mod tests {
             assert_eq!(rel.iter().count(), 4, "{bad}: {rel:?}");
             assert!(rel.iter().all(|p| p != "..") && !rel.has_root(), "{rel:?}");
             assert!(parse(&root(&[1; 16]).join(&rel)).is_some(), "{rel:?}");
+        }
+    }
+
+    #[test]
+    fn ac_sub_a_songs_path_is_a_servers_too() {
+        let (source, item) = ([0xab; 16], [7; 16]);
+        for artist in ["AC/DC", "..", "", "C:\\x"] {
+            let path = music_root(&source).join(song_rel(artist, "a/../b", &item, "01 x.mp3"));
+            assert_eq!(parse(&path), Some(Remote { source, item }), "{path:?}");
+            assert_eq!((path.iter().count(), source_of(&path)), (6, Some(source)));
         }
     }
 

@@ -61,11 +61,14 @@ fn files_with<'a>(all: &'a [(PathBuf, String)], needle: &str) -> Vec<&'a Path> {
 }
 
 fn only(found: Vec<&Path>, file: &str) {
-    // (a server's items are the server's: no identity to keep, no missing state, ADR 0031. `remote.rs` writes
+    // (a server's items are the server's: no identity to keep, no missing state, ADR 0031. `remote` writes
     // and drops those, by their own root alone.)
-    let theirs = Path::new("lucidra-library").join("src").join("remote.rs");
-    let ok = (found.iter().filter(|p| !p.ends_with(&theirs)))
-        .all(|p| p.ends_with(Path::new("identity").join(file)));
+    let src = Path::new("lucidra-library").join("src");
+    let theirs = [src.join("remote.rs"), src.join("remote").join("songs.rs")];
+    let ok = (found
+        .iter()
+        .filter(|p| !theirs.iter().any(|t| p.ends_with(t))))
+    .all(|p| p.ends_with(Path::new("identity").join(file)));
     assert!(ok, "only identity/{file} may do this, found: {found:?}");
 }
 

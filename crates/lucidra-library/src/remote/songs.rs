@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A music server's songs in the catalog (docs/specs/music-servers.md). The server names a song (and its
+//! picture) by a word of its own, which [`words`] gives back: it is kept where a photo's checksum is.
+use std::collections::HashSet;
+use std::path::Path;
+
+use lucidra_core::remote::{self, ItemId, Remote, Song, Source};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use super::{Shelf, Step, Stopped, Synced, Write, known, last_sync};
+use crate::db::{self, Writer};
+use crate::kind::Kind;
+use crate::{ident, pathbytes, search, thumbs};
+
+/// A music server as a sync needs it. Each call blocks.
+pub trait Server {
+    type Fault;
+    /// How its library is: the same words again, no song changed. And how many songs. `None`: it cannot say
+    /// just now.
+    fn state(&self) -> Result<Option<(String, u64)>, Self::Fault>;
+    /// Songs from number `from` on, a page of them; none: there are no more.
+    fn songs(&self, from: u32) -> Result<Vec<Song>, Self::Fault>;
+    /// The songs with a heart.
+    fn hearts(&self) -> Result<Vec<ItemId>, Self::Fault>;
+}
+
+/// One music server's sync.
+pub struct Sync<'a, S: Server> {
+    pub server: &'a S,
+    pub source: Source,
+    /// The catalog's folder, and the thumbnails'.
+    pub data: &'a Path,
+    pub cache: &'a Path,
+    pub shelf: &'a Shelf,
+}
+
+impl<S: Server> Sync<'_, S> {
+    /// Brings the catalog up to date with the server (AC-SUB-2). Blocking, on a thread of its own. `step`
+    /// hears how far it is and answers whether to go on.
+    pub fn run(&self, step: &mut dyn FnMut(Step) -> bool) -> Result<Synced, Stopped<S::Fault>> {
+        let root = self.write(Write::OpenMusic(self.source))?.root;
+        let conn = db::open_reader(self.data).map_err(|_| Stopped::Catalog)?;
+        let last = last_sync(&conn, &self.source).map_err(|_| Stopped::Catalog)?;
+        let state = self.server.state().map_err(Stopped::Server)?;
+        let mut out = Synced::default();
+        let same = last.is_some() && state.as_ref().map(|s| &s.0) == last.as_ref();
+        if !same {
+            if last.is_none() {
+                out.of = state.as_ref().map_or(0, |s| s.1);
+            }
+            let there = self.pull(root, &mut out, step)?;
+            // a song leaves only when the server was the same all along and each of its songs was seen: one
+            // that is being scanned shows less than it has
+            let after = self.server.state().map_err(Stopped::Server)?;
+            let whole = after == state && state.as_ref().is_some_and(|s| s.1 == there.len() as u64);
+            if whole {
+                let here = known(&conn, &self.source).map_err(|_| Stopped::Catalog)?;
+                let gone: Vec<ItemId> = (here.into_values().flatten())
+                    .filter(|i| !there.contains(i))
+                    .collect();
+                out.gone = gone.len() as u64;
+                if !gone.is_empty() {
+                    self.write(Write::Gone(root, self.source, gone.clone()))?;
+                    self.drop_pictures(&gone);
+                }
+            }
+            if let Some((state, _)) = state.filter(|_| whole) {
+                self.write(Write::Synced(root, self.source, state))?;
+            }
+        }
+        let hearts = self.server.hearts().map_err(Stopped::Server)?;
+        self.write(Write::Hearts(
+            root,
+            self.source,
+            hearts.into_iter().collect(),
+        ))?;
+        Ok(out)
+    }
+
+    /// Fetches every song; which there are.
+    fn pull(
+        &self,
+        root: i64,
+        out: &mut Synced,
+        step: &mut dyn FnMut(Step) -> bool,
+    ) -> Result<HashSet<ItemId>, Stopped<S::Fault>> {
+        let (mut there, mut from) = (HashSet::new(), 0);
+        loop {
+            if !step(out.step()) {
+                return Err(Stopped::Asked);
+            }
+            let songs = self.server.songs(from).map_err(Stopped::Server)?;
+            from += songs.len() as u32;
+            let before = there.len();
+            there.extend(songs.iter().map(|s| s.item));
+            // (a server that gives the same songs for ever is not followed for ever)
+            if there.len() == before {
+                return Ok(there);
+            }
+            out.put = there.len() as u64;
+            let done = self.write(Write::Songs(root, self.source, songs))?;
+            self.drop_pictures(&done.changed);
+        }
+    }
+
+    fn write(&self, w: Write) -> Result<super::Done, Stopped<S::Fault>> {
+        self.shelf.ask(w).ok_or(Stopped::Catalog)
+    }
+
+    fn drop_pictures(&self, items: &[ItemId]) {
+        let source = self.source;
+        let ids: Vec<_> = (items.iter())
+            .map(|&item| Remote { source, item }.id())
+            .collect();
+        thumbs::forget(self.cache, &ids);
+    }
+}
+
+/// The server's own words for the song at `at`, and for its picture.
+pub fn words(data: &Path, at: &Remote) -> Option<(String, Option<String>)> {
+    let conn = db::open_reader(data).ok()?;
+    let both: Option<String> = conn
+        .query_row(
+            "SELECT full_hash FROM assets WHERE id = ?1 AND kind = 'audio'",
+            [ident::hex(&at.id())],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()??;
+    let both = both?;
+    let (song, cover) = both.split_once('\n')?;
+    Some((song.into(), (!cover.is_empty()).then(|| cover.into())))
+}
+
+fn id_of(s: &Source, item: ItemId) -> String {
+    ident::hex(&Remote { source: *s, item }.id())
+}
+
+impl Writer {
+    /// The songs whose picture is another one now.
+    pub(super) fn put_songs(
+        &mut self,
+        root: i64,
+        s: &Source,
+        songs: &[Song],
+    ) -> rusqlite::Result<Vec<ItemId>> {
+        self.still(root, s)?;
+        let tx = self.conn().unchecked_transaction()?;
+        let now = db::now_ms();
+        let mut changed = Vec::new();
+        {
+            let mut was = tx.prepare_cached("SELECT full_hash FROM assets WHERE id = ?1")?;
+            let mut put = tx.prepare_cached(
+                "INSERT INTO assets(id, content_id, full_hash, kind, ext, size, duration_ms, title, artist, album, \
+                     genre, year, track_no, disc_no, favorite, updated_at) \
+                 VALUES(?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+                 ON CONFLICT(id) DO UPDATE SET full_hash = ?2, ext = ?4, size = ?5, duration_ms = ?6, title = ?7, \
+                     artist = ?8, album = ?9, genre = ?10, year = ?11, track_no = ?12, disc_no = ?13, \
+                     favorite = ?14, updated_at = ?15, missing_since = NULL",
+            )?;
+            let mut off =
+                tx.prepare_cached("DELETE FROM asset_paths WHERE asset_id = ?1 AND root_id = ?2")?;
+            let mut path = tx.prepare_cached(
+                "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) VALUES(?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for a in songs {
+                let id = id_of(s, a.item);
+                // (a line end parts the two words, so neither has one)
+                let line = |t: &str| t.replace('\n', " ");
+                let words = format!(
+                    "{}\n{}",
+                    line(&a.id),
+                    line(a.cover.as_deref().unwrap_or(""))
+                );
+                let before: Option<Option<String>> =
+                    was.query_row([&id], |r| r.get(0)).optional()?;
+                if before.is_some_and(|b| b.as_deref() != Some(&words)) {
+                    changed.push(a.item);
+                }
+                let ending: String = (a.ending.chars())
+                    .filter(char::is_ascii_alphanumeric)
+                    .take(8)
+                    .collect::<String>()
+                    .to_ascii_lowercase();
+                let name = match a.track {
+                    Some(n) => format!("{n:02} {}.{ending}", a.title),
+                    None => format!("{}.{ending}", a.title),
+                };
+                let part = |t: &Option<String>| t.clone().unwrap_or_default();
+                let rel = remote::song_rel(&part(&a.artist), &part(&a.album), &a.item, &name);
+                put.execute(params![
+                    id,
+                    words,
+                    Kind::Audio.as_str(),
+                    ending,
+                    a.size as i64,
+                    a.seconds.map(|s| i64::from(s) * 1000),
+                    (!a.title.trim().is_empty()).then_some(&a.title),
+                    a.artist,
+                    a.album,
+                    a.genre,
+                    a.year,
+                    a.track,
+                    a.disc,
+                    a.favorite,
+                    now
+                ])?;
+                off.execute(params![id, root])?;
+                path.execute(params![
+                    id,
+                    root,
+                    pathbytes::to_bytes(&rel),
+                    a.added.unwrap_or(0),
+                    a.size as i64
+                ])?;
+                search::fts::reindex(&tx, &id)?;
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    pub(super) fn set_hearts(
+        &mut self,
+        root: i64,
+        s: &Source,
+        on: &HashSet<ItemId>,
+    ) -> rusqlite::Result<()> {
+        self.still(root, s)?;
+        let on: HashSet<String> = on.iter().map(|&i| id_of(s, i)).collect();
+        let had: HashSet<String> = favorites(self.conn(), root)?;
+        let tx = self.conn().unchecked_transaction()?;
+        for (ids, heart) in [(on.difference(&had), true), (had.difference(&on), false)] {
+            for id in ids {
+                tx.prepare_cached(
+                    "UPDATE assets SET favorite = ?2, updated_at = ?3 WHERE id = ?1",
+                )?
+                .execute(params![id, heart, db::now_ms()])?;
+            }
+        }
+        tx.commit()
+    }
+}
+
+fn favorites(conn: &Connection, root: i64) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare(
+        "SELECT a.id FROM asset_paths p JOIN assets a ON a.id = p.asset_id \
+         WHERE p.root_id = ?1 AND a.favorite = 1",
+    )?
+    .query_map([root], |r| r.get(0))?
+    .collect()
+}
+
+#[cfg(test)]
+#[path = "songs_tests.rs"]
+mod tests;

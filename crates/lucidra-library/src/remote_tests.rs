@@ -126,14 +126,14 @@ fn asset(i: &There) -> Asset {
     }
 }
 
-struct Lib {
-    lib: Library,
+pub(super) struct Lib {
+    pub lib: Library,
     events: Receiver<Event>,
-    dir: std::path::PathBuf,
+    pub dir: std::path::PathBuf,
 }
 
 impl Lib {
-    fn new(name: &str) -> Lib {
+    pub fn new(name: &str) -> Lib {
         let dir = std::env::temp_dir().join(format!("nyra-remote-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (tx, events) = std::sync::mpsc::channel();
@@ -164,7 +164,7 @@ impl Lib {
     }
 
     /// The catalog once `want` holds.
-    fn catalog(&self, want: impl Fn(&Catalog) -> bool) -> Arc<Catalog> {
+    pub fn catalog(&self, want: impl Fn(&Catalog) -> bool) -> Arc<Catalog> {
         let until = Instant::now() + Duration::from_secs(20);
         loop {
             let left = until.saturating_duration_since(Instant::now());
@@ -377,7 +377,7 @@ fn ac_imm_3_disconnecting_leaves_nothing_behind() {
     assert!(other.exists(), "another's thumbnail went too");
     // what a sync still brings does not bring the server back, nor after it was connected anew
     assert_eq!(shelf.ask(Write::Put(root, S, vec![])), None);
-    assert_eq!(shelf.ask(Write::Synced(root, S, 5)), None);
+    assert_eq!(shelf.ask(Write::Synced(root, S, "5".into())), None);
     let anew = shelf.ask(Write::Open(S)).unwrap().root;
     assert_ne!(anew, root);
     assert_eq!(shelf.ask(Write::Put(root, S, vec![])), None);

@@ -100,6 +100,7 @@ fn ac_sub_2_songs_are_read_with_what_is_missing_missing() {
     assert_eq!(
         songs[1],
         Song {
+            item: item("b"),
             id: "b".into(),
             ..Song::default()
         }
