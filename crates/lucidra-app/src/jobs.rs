@@ -13,14 +13,25 @@ pub async fn blocking<T: Send + 'static>(
     name: &'static str,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
+    at_once(name, f).await
+}
+
+/// [`blocking`], the thread started now and not when it is awaited: at the app's start nothing is
+/// awaited before the window is up, ~250 ms in which this work can already run.
+pub fn at_once<T: Send + 'static>(
+    name: &'static str,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Option<T>> + Send + 'static {
     let (to, from) = oneshot::channel();
-    std::thread::Builder::new()
+    let started = std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
             let _ = to.send(f());
-        })
-        .ok()?;
-    from.await.ok()
+        });
+    async move {
+        started.ok()?;
+        from.await.ok()
+    }
 }
 
 /// Generation-keyed static slot bridging a background worker's `mpsc::UnboundedReceiver<T>` into
@@ -69,6 +80,16 @@ impl<T> Default for Slot<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Owner, 2026-12-24 (faster than VLC): the film's engine starts beside the window, not after it.
+    #[test]
+    fn work_at_once_runs_before_anyone_waits_for_it() {
+        let (to, from) = std::sync::mpsc::channel();
+        let job = at_once("test", move || to.send(7).is_ok());
+        let wait = std::time::Duration::from_secs(10);
+        assert_eq!(from.recv_timeout(wait), Ok(7), "never awaited yet");
+        assert_eq!(iced::futures::executor::block_on(job), Some(true));
+    }
 
     #[test]
     fn review_mk_12_slot_install_take_clear_respects_generation() {

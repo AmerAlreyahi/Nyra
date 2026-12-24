@@ -108,6 +108,12 @@ jobs:
         run: |
           pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
           "LUCIDRA_LIBMPV=$env:RUNNER_TEMP\libmpv\libmpv-2.dll" >> $env:GITHUB_ENV
+      - name: ANGLE (Windows, pinned, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
+          "LUCIDRA_ANGLE=$env:RUNNER_TEMP\angle" >> $env:GITHUB_ENV
       # (the hosted Ubuntu image keeps ~14 GB free; clippy + the workspace's test binaries need more:
       # ubuntu-latest died with "No space left on device" in the linker. Remove the SDKs we never use.)
       - name: free runner disk (Linux)
@@ -284,6 +290,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+      - name: ANGLE (Windows, pinned, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
       - name: A 1-second test tone (the audio smoke's input)
         shell: bash
         run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
@@ -344,6 +354,8 @@ jobs:
           if [ "${{ runner.os }}" = Windows ]; then
             # libmpv beside nyra.exe (zip, Setup.exe and MSIX all take it from here)
             cp "$MPV_DLL" "$d/"
+            # films stay on the graphics card through these two (ADR 0029)
+            cp "$ANGLE_DIR/libEGL.dll" "$ANGLE_DIR/libGLESv2.dll" "$d/"
             mkdir -p "$d/compat"
             cp target/release/lucidra_vulkan_stub.dll "$d/compat/vulkan-1.dll"
             python packaging/windows/check-dlls.py "$d"
@@ -437,6 +449,7 @@ jobs:
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
           if (-not (Test-Path "$dir\nyra-tag.exe")) { throw 'Setup did not install nyra-tag.exe' }
           if (-not (Test-Path "$dir\compat\vulkan-1.dll")) { throw 'Setup did not install compat\vulkan-1.dll' }
+          if (-not ((Test-Path "$dir\libEGL.dll") -and (Test-Path "$dir\libGLESv2.dll"))) { throw 'Setup did not install ANGLE' }
           # the upgrade: no /DIR, as the updater runs it
           $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "upgrade failed ($($p.ExitCode))" }
@@ -489,6 +502,7 @@ jobs:
           Copy-Item dist\nyra-windows-x64\libmpv-2.dll, dist\nyra-windows-x64\NOTICE-libmpv.txt $layout
           Copy-Item dist\nyra-windows-x64\LICENSES\* "$layout\LICENSES"
           Copy-Item dist\nyra-windows-x64\compat $layout -Recurse
+          Copy-Item dist\nyra-windows-x64\libEGL.dll, dist\nyra-windows-x64\libGLESv2.dll $layout
           Copy-Item -Recurse packaging\msix\Assets $layout
           # how Nyra was installed: the updater hands a new MSIX to Windows (ADR 0026)
           Set-Content -Path "$layout\channel" -Value 'msix' -Encoding ascii
@@ -520,6 +534,7 @@ jobs:
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra.exe'))) { throw 'no nyra.exe' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra-tag.exe'))) { throw 'no nyra-tag.exe in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'compat\vulkan-1.dll'))) { throw 'no compat\vulkan-1.dll in the MSIX' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'libGLESv2.dll'))) { throw 'no ANGLE in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
           Remove-AppxPackage $p.PackageFullName
       - name: Windows portable zip

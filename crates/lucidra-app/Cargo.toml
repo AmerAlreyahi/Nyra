@@ -70,6 +70,9 @@ rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"]
 # raw-window-handle iced and winit already build (0.6); no new crate. MIT OR Apache-2.0 OR Zlib.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+# The film's textures on the window's Direct3D 12 device (ADR 0029, `view/surface/card.rs`): wgpu-hal's own
+# version of the crate, already in the tree. MIT OR Apache-2.0.
+windows = { version = "0.58", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D12"] }
 
 # The exe's icon and version info (build.rs; Windows hosts only, so Linux/macOS never build it).
 # Writes an .rc and runs the SDK's rc.exe; no runtime code, nothing in the binary but the resource.

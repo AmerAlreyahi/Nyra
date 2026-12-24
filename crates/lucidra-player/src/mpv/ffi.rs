@@ -33,6 +33,12 @@ pub const FORMAT_NODE_MAP: c_int = 8;
 /// `mpv_render_param_type` values (render.h).
 pub const RENDER_PARAM_INVALID: c_int = 0;
 pub const RENDER_PARAM_API_TYPE: c_int = 1;
+#[cfg(windows)]
+pub const RENDER_PARAM_OPENGL_INIT: c_int = 2;
+#[cfg(windows)]
+pub const RENDER_PARAM_OPENGL_FBO: c_int = 3;
+#[cfg(windows)]
+pub const RENDER_PARAM_SKIP_RENDERING: c_int = 13;
 pub const RENDER_PARAM_SW_SIZE: c_int = 17;
 pub const RENDER_PARAM_SW_FORMAT: c_int = 18;
 pub const RENDER_PARAM_SW_STRIDE: c_int = 19;

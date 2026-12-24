@@ -141,6 +141,33 @@ fn ac_video_1_open_loads_the_film_playing_and_makes_the_engine_once() {
     assert_eq!(calls(&fake), ["load b.mkv 0 false"]);
 }
 
+/// Owner, 2026-12-24: the engine opens the film while the window is still being made. Then it is only
+/// let go, not asked again; another film, or the same from another place, is loaded as ever.
+#[test]
+fn an_engine_that_opens_the_film_already_is_not_asked_again() {
+    let mut s = Settings::default();
+    let asked = |name: &str, start: f64| {
+        Some(Asked {
+            path: PathBuf::from(format!("/films/{name}")),
+            start,
+            paused: false,
+        })
+    };
+    for (film, want) in [
+        (asked("a.mkv", 0.0), "pause false"),
+        (asked("b.mkv", 0.0), "load a.mkv 0 false"),
+        (asked("a.mkv", 9.0), "load a.mkv 0 false"),
+        (None, "load a.mkv 0 false"),
+    ] {
+        let mut v = Video::default();
+        let _ = v.open(PathBuf::from("/films/a.mkv"), &mut s);
+        let (fake, g) = (Arc::new(Fake::default()), v.generation);
+        let started = Msg::Started(g, Ok(Engine(fake.clone(), film.clone())));
+        send(&mut v, started, &mut s);
+        assert_eq!(calls(&fake), [want], "{film:?}");
+    }
+}
+
 #[test]
 fn ac_video_2_a_stale_engine_and_stale_events_are_dropped() {
     let mut s = Settings::default();
@@ -162,7 +189,7 @@ fn ac_video_2_a_stale_engine_and_stale_events_are_dropped() {
     );
     assert!(v.generation > g);
     let late = Arc::new(Fake::default());
-    send(&mut v, Msg::Started(g, Ok(Engine(late))), &mut s);
+    send(&mut v, Msg::Started(g, Ok(Engine(late, None))), &mut s);
     assert!(
         v.engine.is_none(),
         "an engine made for a closed Player is dropped"

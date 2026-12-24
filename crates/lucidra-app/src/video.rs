@@ -117,9 +117,18 @@ pub struct Resume {
     pub since: Option<Instant>,
 }
 
-/// The engine, as a message can carry it.
+/// The film an engine was made for, as it was asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub path: PathBuf,
+    pub start: f64,
+    pub paused: bool,
+}
+
+/// The engine, as a message can carry it, and the film it opens already (held paused: neither sound
+/// nor time runs before the window shows it).
 #[derive(Clone)]
-pub struct Engine(pub Arc<dyn VideoEngine>);
+pub struct Engine(pub Arc<dyn VideoEngine>, pub Option<Asked>);
 
 impl std::fmt::Debug for Engine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -478,6 +487,7 @@ pub fn options(s: &Settings) -> VideoOptions {
         hwdec: s.player.hwdec,
         volume: s.player.volume(),
         muted: s.player.muted,
+        card: crate::view::surface::may_stay_on_card(),
         audio_out: None,
     }
 }

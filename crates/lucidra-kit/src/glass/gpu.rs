@@ -48,6 +48,7 @@ use crate::motion::{self, Shown};
 struct VideoFrame {
     view: wgpu::TextureView,
     size: (u32, u32),
+    used: [f32; 2],
     seq: u64,
 }
 
@@ -56,12 +57,16 @@ static VIDEO_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// The video surface's texture after it uploaded a new frame of `size` (display-encoded RGBA).
 /// Called from the surface primitive's `prepare`, which iced runs before the chrome's.
-pub fn publish_video(view: &wgpu::TextureView, size: (u32, u32)) {
+///
+/// `used`: the share of the texture's width and height the frame fills, from its first row and column
+/// (1 and 1 but for the film player's own textures, which are a little larger than the frame).
+pub fn publish_video(view: &wgpu::TextureView, size: (u32, u32), used: [f32; 2]) {
     let seq = VIDEO_SEQ.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut v) = VIDEO.lock() {
         *v = Some(VideoFrame {
             view: view.clone(),
             size,
+            used,
             seq,
         });
     }

@@ -59,6 +59,9 @@ pub struct VideoOptions {
     /// 0–100 (%).
     pub volume: u8,
     pub muted: bool,
+    /// Keep the frames on the graphics card where this PC can (ADR 0029); else, and by default, the
+    /// software renderer's bytes.
+    pub card: bool,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-video` use `"null"`.
     pub audio_out: Option<String>,
 }
@@ -69,16 +72,19 @@ impl Default for VideoOptions {
             hwdec: true,
             volume: 80,
             muted: false,
+            card: false,
             audio_out: None,
         }
     }
 }
 
-/// mpv's `hwdec` for the setting on the software render path (ADR 0012 §4).
-pub fn hwdec_value(on: bool) -> &'static str {
-    match on {
-        true => "auto-copy-safe",
-        false => "no",
+/// mpv's `hwdec` for the setting: the software renderer needs every frame in memory (ADR 0012 §4),
+/// the card's keeps them there where it can.
+pub fn hwdec_value(on: bool, card: bool) -> &'static str {
+    match (on, card) {
+        (true, true) => "auto-safe",
+        (true, false) => "auto-copy-safe",
+        (false, _) => "no",
     }
 }
 
@@ -192,7 +198,88 @@ pub struct Frame {
     /// Quarter turns clockwise the picture is shown with (0..=3): the film's rotation flag.
     /// mpv's software renderer does not apply it, so `data` is as stored and the surface turns it.
     pub turns: u8,
+    /// The rows; empty when the picture is on the graphics card ([`Frame::card`]).
     pub data: Vec<u8>,
+    pub card: Option<CardFrame>,
+}
+
+/// A frame that stayed on the graphics card (ADR 0029).
+#[derive(Debug, Clone)]
+pub struct CardFrame {
+    pub ring: Arc<CardRing>,
+    /// Which of the ring's textures holds it.
+    pub slot: usize,
+    /// It is finished when the ring's fence reaches this.
+    pub value: u64,
+}
+
+/// Textures of one size the video engine fills in turn and the app opens on its own device.
+#[derive(Debug)]
+pub struct CardRing {
+    /// Process-unique: the app opens each ring once.
+    pub id: u64,
+    pub width: u32,
+    pub height: u32,
+    /// The system's handles of the textures and of the fence (Windows: NT handles, closed with it).
+    pub textures: [isize; CardRing::LEN],
+    pub fence: isize,
+    last: AtomicU8,
+    shown: AtomicU8,
+}
+
+impl CardRing {
+    /// One shown, one newest, one free to draw into.
+    pub const LEN: usize = 3;
+
+    pub fn new(
+        width: u32,
+        height: u32,
+        textures: [isize; CardRing::LEN],
+        fence: isize,
+    ) -> CardRing {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        CardRing {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            width,
+            height,
+            textures,
+            fence,
+            last: AtomicU8::new(0),
+            shown: AtomicU8::new(0),
+        }
+    }
+
+    /// The texture to draw the next frame into: neither the newest frame's nor the one shown.
+    pub fn next(&self) -> usize {
+        let taken = [
+            self.last.load(Ordering::Acquire),
+            self.shown.load(Ordering::Acquire),
+        ];
+        let free = (0..Self::LEN as u8)
+            .find(|s| !taken.contains(s))
+            .unwrap_or_default();
+        self.last.store(free, Ordering::Release);
+        usize::from(free)
+    }
+
+    /// The app draws from this texture from now on.
+    pub fn show(&self, slot: usize) {
+        self.shown.store(slot as u8, Ordering::Release);
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CardRing {
+    fn drop(&mut self) {
+        for h in self.textures.into_iter().chain([self.fence]) {
+            // SAFETY: handles this ring owns, closed once.
+            let _ = unsafe {
+                windows::Win32::Foundation::CloseHandle(windows::Win32::Foundation::HANDLE(
+                    h as *mut std::ffi::c_void,
+                ))
+            };
+        }
+    }
 }
 
 impl Frame {
@@ -200,6 +287,9 @@ impl Frame {
     /// renderer's copy: it has no shader to turn it); the size it makes. Pixels are copied as
     /// they are (the fourth byte is not touched).
     pub fn pack_turned(&self, mut put: impl FnMut(&[u8])) -> (u32, u32) {
+        if self.data.is_empty() {
+            return (0, 0);
+        }
         let (w, h) = (self.width as usize, self.height as usize);
         let px = |x: usize, y: usize| &self.data[y * self.stride + x * 4..][..4];
         match self.turns % 4 {
@@ -281,6 +371,8 @@ pub struct Frames {
     /// player's small card and a hidden window ask for fewer (each published frame costs the app
     /// an update, a view and a redraw).
     gap_us: AtomicU64,
+    /// The app cannot open the card's textures: frames come as bytes.
+    read_back: AtomicBool,
     wake: Mutex<Wake>,
     cv: Condvar,
 }
@@ -300,6 +392,7 @@ impl Default for Frames {
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
             gap_us: AtomicU64::default(),
+            read_back: AtomicBool::default(),
             wake: Mutex::default(),
             cv: Condvar::new(),
         }
@@ -331,6 +424,18 @@ impl Frames {
     /// The shortest time between two published frames (zero: no limit).
     pub fn gap(&self) -> std::time::Duration {
         std::time::Duration::from_micros(self.gap_us.load(Ordering::Relaxed))
+    }
+
+    /// A frame came on the graphics card and the app cannot use it there (its window is drawn by
+    /// another card, or by the processor): the current frame again, and every later one, as bytes.
+    pub fn refuse_card(&self) {
+        if !self.read_back.swap(true, Ordering::Relaxed) {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
+    pub fn reads_back(&self) -> bool {
+        self.read_back.load(Ordering::Relaxed)
     }
 
     /// The surface's size (physical px): the next render fits the video into it.

@@ -954,3 +954,91 @@ fn a_film_in_pieces_plays_through() {
     drop(engine);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// ADR 0029: on Windows the same film comes on the graphics card, with its fence, ring and size; an
+/// app that cannot open it there gets rows again, and they are the software renderer's picture.
+#[cfg(windows)]
+#[test]
+fn a_film_stays_on_the_card_and_comes_back_as_the_same_picture() {
+    let _one = serial();
+    if std::env::var_os("LUCIDRA_ANGLE").is_none() || mpv::library().is_err() {
+        eprintln!("SKIP (no ANGLE or no libmpv here)");
+        return;
+    }
+    let dir = support::temp_dir("video-card");
+    let file = dir.join("bars.y4m");
+    // (left half dark, right half light: turned over or swapped, it differs)
+    support::y4m_luma(&file, 320, 180, 25, 1.0, |_, x, y| {
+        match (x < 160, y < 90) {
+            (true, true) => 40,
+            (true, false) => 90,
+            (false, true) => 150,
+            (false, false) => 210,
+        }
+    });
+    let film = |card: bool| {
+        let (to, rx) = mpsc::channel();
+        let options = VideoOptions {
+            audio_out: Some("null".into()),
+            card,
+            ..VideoOptions::default()
+        };
+        let engine = VideoMpv::new(&options, move |e| {
+            let _ = to.send(e);
+        })
+        .expect("an engine");
+        engine.frames().set_target(320, 180);
+        engine.load(&file, 0.0, true);
+        (engine, rx)
+    };
+    let rows = |engine: &VideoMpv, rx: &mpsc::Receiver<VideoEvent>| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(Instant::now() < deadline, "no frame in memory");
+            let _ = rx.recv_timeout(Duration::from_millis(50));
+            if let Some(f) = engine.frames().take(0)
+                && !f.data.is_empty()
+                && (f.width, f.height) == (320, 180)
+            {
+                let mut px = Vec::new();
+                f.pack_turned(|row| px.extend_from_slice(row));
+                return px;
+            }
+        }
+    };
+    let (software, rx) = film(false);
+    let want = rows(&software, &rx);
+    drop(software);
+
+    let (engine, rx) = film(true);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "no frame on the card");
+        let _ = rx.recv_timeout(Duration::from_millis(50));
+        let frames = engine.frames();
+        let Some(f) = frames.take(0) else { continue };
+        assert!(f.data.is_empty() || f.card.is_none(), "one or the other");
+        if !f.data.is_empty() {
+            eprintln!("SKIP (this PC's graphics cannot: the software way was taken)");
+            return;
+        }
+        if let Some(c) = &f.card
+            && f.width == 320
+        {
+            assert!(c.value > 0 && c.slot < 3);
+            assert!(c.ring.width >= 320 && c.ring.height >= 180);
+            break;
+        }
+    }
+    engine.frames().refuse_card();
+    let got = rows(&engine, &rx);
+    drop(engine);
+    for (x, y) in [(80, 45), (80, 135), (240, 45), (240, 135)] {
+        let at = (y * 320 + x) * 4;
+        for c in 0..3 {
+            let (a, b) = (i32::from(want[at + c]), i32::from(got[at + c]));
+            assert!((a - b).abs() <= 3, "({x}, {y}) colour {c}: {a} and {b}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

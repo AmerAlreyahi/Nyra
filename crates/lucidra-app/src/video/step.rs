@@ -87,9 +87,9 @@ impl Video {
                 }
                 self.starting = false;
                 match made {
-                    Ok(Engine(e)) => {
+                    Ok(Engine(e, film)) => {
                         if self.shown {
-                            self.engine_ready(e, settings);
+                            self.engine_loading(e, film, settings);
                         }
                     }
                     Err(e) => {
@@ -382,6 +382,11 @@ impl Video {
             let Some(f) = frames.take_new(&mut self.cpu_seen) else {
                 return;
             };
+            // (this window is drawn by the processor: it needs the rows)
+            if f.card.is_some() {
+                crate::view::surface::refuse_card(frames);
+                return;
+            }
             // the last image's bytes back, when nothing else holds them (no allocation per frame)
             let reused = match self.cpu_frame.take() {
                 Some(Handle::Rgba { pixels, .. }) => pixels.try_into_mut().ok(),

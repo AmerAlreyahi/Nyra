@@ -2677,6 +2677,7 @@ dependencies = [
  "sha2",
  "ttf-parser",
  "ureq",
+ "windows 0.58.0",
  "winresource",
 ]
 
@@ -2781,6 +2782,7 @@ dependencies = [
  "lofty",
  "lucidra-build-id",
  "lucidra-core",
+ "windows 0.58.0",
 ]
 
 [[package]]

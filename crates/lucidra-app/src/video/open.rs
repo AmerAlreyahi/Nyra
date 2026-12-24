@@ -96,12 +96,28 @@ impl Video {
         let (to, from) = mpsc::unbounded();
         EVENTS.install(generation, from);
         let options = options(settings);
+        // (the unit tests put a fake in place: no real engine starts behind them)
+        #[cfg(not(test))]
+        use crate::jobs::at_once as job;
+        #[cfg(test)]
+        use crate::jobs::blocking as job;
+        // (it loads the film itself: at the app's start the answer waits until the window is up)
+        let film = (self.path.clone().zip(self.pending)).map(|(path, (start, paused))| Asked {
+            path,
+            start,
+            paused,
+        });
         Task::perform(
-            crate::jobs::blocking("lucidra-video-job", move || {
+            job("lucidra-video-job", move || {
                 VideoMpv::new(&options, move |e| {
                     let _ = to.unbounded_send(e);
                 })
-                .map(|m| Engine(Arc::new(m) as Arc<dyn VideoEngine>))
+                .map(|m| {
+                    if let Some(f) = &film {
+                        m.load(&f.path, f.start, true);
+                    }
+                    Engine(Arc::new(m) as Arc<dyn VideoEngine>, film)
+                })
             }),
             move |made| {
                 Msg::Started(
@@ -116,13 +132,32 @@ impl Video {
 
     /// Puts an engine in place (the app's own, or a fake in tests) and plays what waits.
     pub fn engine_ready(&mut self, engine: Arc<dyn VideoEngine>, settings: &Settings) {
+        self.engine_loading(engine, None, settings);
+    }
+
+    /// [`Video::engine_ready`] for an engine that opens `film` already: not asked for again, unless
+    /// something else is wanted by now.
+    pub(super) fn engine_loading(
+        &mut self,
+        engine: Arc<dyn VideoEngine>,
+        film: Option<Asked>,
+        settings: &Settings,
+    ) {
         self.frames = Some(engine.frames());
         self.engine = Some(engine);
         self.starting = false;
         if let (Some((start, paused)), Some(e), Some(p)) =
             (self.pending.take(), &self.engine, &self.path)
         {
-            e.load(p, start, paused);
+            let wanted = Asked {
+                path: p.clone(),
+                start,
+                paused,
+            };
+            match film == Some(wanted) {
+                true => e.set_paused(paused),
+                false => e.load(p, start, paused),
+            }
         }
         let _ = settings;
         self.sync();

@@ -219,13 +219,13 @@ impl Pipeline {
         backdrop: &Backdrop,
         s: f32,
     ) -> bool {
-        let (view, source_key, frame_size, encoded) = match &backdrop.source {
+        let (view, source_key, frame_size, encoded, used) = match &backdrop.source {
             Source::Image(handle) => {
                 let Some(key) = self.ensure_image(device, queue, handle) else {
                     return false;
                 };
                 let (_, t, v) = self.image.as_ref().expect("uploaded above");
-                (v.clone(), key, (t.width(), t.height()), false)
+                (v.clone(), key, (t.width(), t.height()), false, [1.0; 2])
             }
             Source::Video => {
                 let Ok(video) = VIDEO.lock() else {
@@ -234,7 +234,7 @@ impl Pipeline {
                 let Some(v) = video.as_ref() else {
                     return false;
                 };
-                (v.view.clone(), v.seq, v.size, true)
+                (v.view.clone(), v.seq, v.size, true, v.used)
             }
         };
         let at = match backdrop.source {
@@ -276,8 +276,8 @@ impl Pipeline {
                 [
                     f32::from(backdrop.turns % 4),
                     if encoded { 1.0 } else { 0.0 },
-                    0.0,
-                    0.0,
+                    used[0],
+                    used[1],
                 ],
             );
             queue.write_buffer(&self.compose_uniform, 0, &bytes);

@@ -72,6 +72,9 @@ Source: "{#Source}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion 
 ; libmpv for audio and video (ADR 0010), next to nyra.exe, and its notice
 Source: "{#Source}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
+; ANGLE: films stay on the graphics card (ADR 0029)
+Source: "{#Source}\libEGL.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\libGLESv2.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; for the PCs whose graphics driver brings no Vulkan: libmpv does not load without one
 Source: "{#Source}\compat\vulkan-1.dll"; DestDir: "{app}\compat"; Flags: ignoreversion
 

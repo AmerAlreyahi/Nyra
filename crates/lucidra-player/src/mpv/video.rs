@@ -18,6 +18,7 @@
 //! named like the film are found there (a bounded list, AC-VIDEO-7).
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -70,6 +71,8 @@ struct Core {
     client: Client,
     shared: Mutex<Shared>,
     frames: Arc<Frames>,
+    /// Frames stay on the graphics card ([`card`]).
+    card: AtomicBool,
 }
 
 impl std::ops::Deref for Core {
@@ -185,12 +188,13 @@ impl VideoMpv {
                 quick: None,
             }),
             frames: frames.clone(),
+            card: AtomicBool::new(false),
         });
         let yes_no = |on: bool| CString::from(if on { c"yes" } else { c"no" });
         let mut opts: Vec<(&CStr, CString)> = vec![
             // frames through the render API (ADR 0012 §4); no window of mpv's own
             (c"vo", c"libmpv".into()),
-            (c"hwdec", cstring(hwdec_value(options.hwdec))),
+            (c"hwdec", cstring(hwdec_value(options.hwdec, false))),
             (c"ytdl", c"no".into()),
             // a playlist or EDL file named like a film is not followed: it could point at a URL
             // and turn a local file into a network request (AGENTS.md rule 4); it fails instead
@@ -252,7 +256,16 @@ impl VideoMpv {
         // (without this one a film only holds more memory: `events::on_preloaded`)
         // SAFETY: as above; the reply id tells the two apart.
         unsafe { (api.hook_add)(handle, PRELOADED, c"on_preloaded".as_ptr(), 0) };
-        // the software render context (before any file loads)
+        let on_event: OnEvent = Arc::new(on_event);
+        let callback = Arc::into_raw(frames.clone());
+        // the render context (before any file loads): on the graphics card where this PC can
+        #[cfg(windows)]
+        let on_card = (options.card)
+            .then(|| on_card(&core, api, callback, &frames, &on_event))
+            .flatten();
+        #[cfg(not(windows))]
+        let on_card: Option<JoinHandle<()>> = None;
+        // else the software one
         let mut ctx: *mut ffi::mpv_render_context = std::ptr::null_mut();
         let mut params = [
             ffi::mpv_render_param {
@@ -264,14 +277,22 @@ impl VideoMpv {
                 data: std::ptr::null_mut(),
             },
         ];
-        // SAFETY: `params` is INVALID-terminated; `ctx` receives the new context.
-        let r = unsafe { (api.render_create)(&mut ctx, handle, params.as_mut_ptr()) };
-        if r < 0 || ctx.is_null() {
-            return fail(format!("render context: {}", core.error_text(r)));
+        if on_card.is_some() {
+            core.card.store(true, Ordering::Relaxed);
+            let hwdec = cstring(hwdec_value(options.hwdec, true));
+            core.set_string(c"hwdec", &hwdec);
+        } else {
+            // SAFETY: `params` is INVALID-terminated; `ctx` receives the new context.
+            let r = unsafe { (api.render_create)(&mut ctx, handle, params.as_mut_ptr()) };
+            if r < 0 || ctx.is_null() {
+                // SAFETY: from `Arc::into_raw` above; mpv never got it.
+                drop(unsafe { Arc::from_raw(callback) });
+                return fail(format!("render context: {}", core.error_text(r)));
+            }
+            let data = callback as *mut c_void;
+            // SAFETY: a live context; `callback` stays valid until the context is freed (drop).
+            unsafe { (api.render_set_update_callback)(ctx, Some(on_update), data) };
         }
-        let callback = Arc::into_raw(frames.clone());
-        // SAFETY: a live context; `callback` stays valid until the context is freed (drop).
-        unsafe { (api.render_set_update_callback)(ctx, Some(on_update), callback as *mut c_void) };
         // SAFETY: valid names; observation ids 1–7 and 9–11 (8 is the paused position's).
         unsafe {
             (lib.observe_property)(handle, 1, c"pause".as_ptr(), ffi::FORMAT_FLAG);
@@ -285,7 +306,6 @@ impl VideoMpv {
             (lib.observe_property)(handle, 10, c"seeking".as_ptr(), ffi::FORMAT_FLAG);
             (lib.observe_property)(handle, 11, c"paused-for-cache".as_ptr(), ffi::FORMAT_FLAG);
         }
-        let on_event: OnEvent = Arc::new(on_event);
         let mut engine = VideoMpv {
             core,
             api,
@@ -295,11 +315,18 @@ impl VideoMpv {
             render: None,
             live: Some(live),
         };
-        let render = {
-            let (frames, on_event, ctx) = (frames.clone(), on_event.clone(), engine.ctx);
-            std::thread::Builder::new()
-                .name("lucidra-video-render".into())
-                .spawn(move || render_loop(api, ctx, &frames, &*on_event))
+        let render = match on_card {
+            Some(running) => Ok(running),
+            None => {
+                let (frames, on_event, ctx) = (frames.clone(), on_event.clone(), engine.ctx);
+                std::thread::Builder::new()
+                    .name("lucidra-video-render".into())
+                    .spawn(move || {
+                        let ctx = ctx;
+                        let mut software = Software { api, ctx: ctx.0 };
+                        render_loop(api, ctx.0, &mut software, &frames, &*on_event);
+                    })
+            }
         };
         match render {
             Ok(t) => engine.render = Some(t),
@@ -521,7 +548,8 @@ impl VideoEngine for VideoMpv {
     }
 
     fn set_hwdec(&self, on: bool) {
-        self.core.set_string(c"hwdec", &cstring(hwdec_value(on)));
+        let card = self.core.card.load(Ordering::Relaxed);
+        (self.core).set_string(c"hwdec", &cstring(hwdec_value(on, card)));
     }
 
     fn set_subtitle_position(&self, percent: u32) {
@@ -586,16 +614,128 @@ fn track_value(id: Option<i64>) -> CString {
     }
 }
 
+/// How the render thread gets mpv's current frame.
+trait Painter {
+    /// Drawn at this size into `into` (`read_back`: as bytes, whatever the painter); `false` when mpv
+    /// refused.
+    fn paint(&mut self, size: (u32, u32), read_back: bool, into: &mut Frame) -> bool;
+    /// Taken from mpv, which waits for that, and drawn nowhere.
+    fn skip(&mut self);
+}
+
+/// mpv's software renderer: rows in memory.
+struct Software {
+    api: &'static ffi::VideoApi,
+    ctx: *mut ffi::mpv_render_context,
+}
+
+impl Painter for Software {
+    fn paint(&mut self, (w, h): (u32, u32), _: bool, into: &mut Frame) -> bool {
+        into.reserve(w, h);
+        render(self.api, self.ctx, into)
+    }
+
+    fn skip(&mut self) {
+        // (at 2 × 2 the colour conversion costs nothing)
+        let mut unseen = Frame::default();
+        unseen.reserve(2, 2);
+        render(self.api, self.ctx, &mut unseen);
+    }
+}
+
+/// mpv's OpenGL renderer on the graphics card ([`card`]).
+#[cfg(windows)]
+struct OnCard {
+    api: &'static ffi::VideoApi,
+    ctx: *mut ffi::mpv_render_context,
+    card: card::Card,
+}
+
+#[cfg(windows)]
+impl Painter for OnCard {
+    fn paint(&mut self, size: (u32, u32), read_back: bool, into: &mut Frame) -> bool {
+        self.card.render(self.api, self.ctx, size, read_back, into)
+    }
+
+    fn skip(&mut self) {
+        let mut yes: c_int = 1;
+        let mut params = [
+            ffi::mpv_render_param {
+                kind: ffi::RENDER_PARAM_SKIP_RENDERING,
+                data: (&raw mut yes).cast(),
+            },
+            ffi::mpv_render_param {
+                kind: ffi::RENDER_PARAM_INVALID,
+                data: std::ptr::null_mut(),
+            },
+        ];
+        // SAFETY: a live context on its own thread; the params outlive the call.
+        unsafe { (self.api.render)(self.ctx, params.as_mut_ptr()) };
+    }
+}
+
+/// The render thread on the graphics card, running; `None`: this PC cannot (the software way is taken).
+/// Everything of the card's is made, used and freed on that thread: an OpenGL context belongs to one.
+#[cfg(windows)]
+fn on_card(
+    core: &Arc<Core>,
+    api: &'static ffi::VideoApi,
+    callback: *const Frames,
+    frames: &Arc<Frames>,
+    on_event: &OnEvent,
+) -> Option<JoinHandle<()>> {
+    let (up, is_up) = std::sync::mpsc::channel();
+    let (core, frames, on_event) = (core.clone(), frames.clone(), on_event.clone());
+    let callback = callback as usize;
+    let thread = std::thread::Builder::new()
+        .name("lucidra-video-render".into())
+        .spawn(move || {
+            let made = card::Card::open().ok().and_then(|card| {
+                let ctx = card.render_context(api, core.handle).ok()?;
+                Some((card, ctx))
+            });
+            let Some((card, ctx)) = made else {
+                let _ = up.send(false);
+                return;
+            };
+            // SAFETY: a live context; `callback` stays valid until the engine has joined this thread.
+            unsafe {
+                (api.render_set_update_callback)(ctx, Some(on_update), callback as *mut c_void);
+            }
+            let _ = up.send(true);
+            let mut painter = OnCard { api, ctx, card };
+            render_loop(api, ctx, &mut painter, &frames, &*on_event);
+            // SAFETY: nothing renders any more; the callback is cleared before the free, and the
+            // OpenGL context, still current here, goes after it.
+            unsafe {
+                (api.render_set_update_callback)(ctx, None, std::ptr::null_mut());
+                (api.render_free)(ctx);
+            }
+        })
+        .ok()?;
+    match is_up.recv() {
+        Ok(true) => Some(thread),
+        _ => {
+            let _ = thread.join();
+            None
+        }
+    }
+}
+
 /// The render thread (ADR 0012 §4): sleeps until mpv has a frame or the target size changed,
 /// renders the video fitted into the target into the back buffer, swaps it in, wakes the app.
-fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn(VideoEvent)) {
+fn render_loop(
+    api: &ffi::VideoApi,
+    ctx: *mut ffi::mpv_render_context,
+    painter: &mut dyn Painter,
+    frames: &Frames,
+    on_event: &dyn Fn(VideoEvent),
+) {
     let mut back = Frame::default();
-    // (the frame rendered while the window does not draw: 2 × 2, never published)
-    let mut unseen = Frame::default();
     let mut woke: Option<Instant> = None;
     while let Some(resized) = frames.wait() {
         // SAFETY: a live context, used by this thread only.
-        let flags = unsafe { (api.render_update)(ctx.0) };
+        let flags = unsafe { (api.render_update)(ctx) };
         // a new frame; or the surface resized while a video shows (the frame again, at the new
         // size); never before the first frame (that would publish a black one)
         let has_video = frames.video().0 > 0;
@@ -603,19 +743,17 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
             continue;
         }
         // nobody took the last frame for a while (minimised): mpv still needs this one
-        // rendered, but at 2 × 2 the colour conversion costs nothing
+        // rendered, but nothing of it is needed
         if frames.waiting() && woke.is_some_and(|t| t.elapsed() >= UNSEEN_AFTER) {
-            unseen.reserve(2, 2);
-            render(api, ctx, &mut unseen);
+            painter.skip();
             // (the first take after this asks for the current frame again, full size)
             frames.mark_unseen();
             continue;
         }
         // the app asked for fewer frames (the floating player's card, a hidden window): this
-        // one is rendered (mpv needs it taken) at 2 × 2 and not published
+        // one is taken from mpv and not published
         if crate::video::throttled(woke, Instant::now(), frames.gap()) {
-            unseen.reserve(2, 2);
-            render(api, ctx, &mut unseen);
+            painter.skip();
             continue;
         }
         // (mpv's first frame can come before its size reaches the event thread: render it at
@@ -633,9 +771,8 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
                 t => t,
             },
         );
-        back.reserve(w, h);
         back.turns = turns;
-        if !render(api, ctx, &mut back) {
+        if !painter.paint((w, h), frames.reads_back(), &mut back) {
             continue;
         }
         if frames.publish(&mut back) {
@@ -647,7 +784,7 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
 
 /// mpv's software render of the current frame into `into` (its size and stride); `false` when
 /// mpv refused.
-fn render(api: &ffi::VideoApi, ctx: Ctx, back: &mut Frame) -> bool {
+fn render(api: &ffi::VideoApi, ctx: *mut ffi::mpv_render_context, back: &mut Frame) -> bool {
     {
         let (w, h) = (back.width, back.height);
         let mut size: [c_int; 2] = [w as c_int, h as c_int];
@@ -676,7 +813,7 @@ fn render(api: &ffi::VideoApi, ctx: Ctx, back: &mut Frame) -> bool {
         ];
         // SAFETY: the buffer holds `stride × h` bytes (Frame::reserve); the params outlive the
         // call; mpv writes only inside the buffer.
-        let r = unsafe { (api.render)(ctx.0, params.as_mut_ptr()) };
+        let r = unsafe { (api.render)(ctx, params.as_mut_ptr()) };
         r >= 0
     }
 }
@@ -696,6 +833,8 @@ impl Drop for Continue<'_> {
 }
 
 // One job per file (ADR 0019); the children see this file's items and imports.
+#[cfg(windows)]
+mod card;
 mod events;
 mod files;
 mod quick;

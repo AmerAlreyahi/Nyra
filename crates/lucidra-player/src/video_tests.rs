@@ -135,8 +135,10 @@ fn review_frame_buffers_shrink_when_the_size_drops() {
 
 #[test]
 fn ac_video_12_hwdec_maps_to_copy_back_or_off() {
-    assert_eq!(hwdec_value(true), "auto-copy-safe");
-    assert_eq!(hwdec_value(false), "no");
+    assert_eq!(hwdec_value(true, false), "auto-copy-safe");
+    assert_eq!(hwdec_value(true, true), "auto-safe");
+    assert_eq!(hwdec_value(false, false), "no");
+    assert_eq!(hwdec_value(false, true), "no");
 }
 
 #[test]
@@ -236,4 +238,34 @@ fn ac_rot_1_the_cpu_copy_turns_clockwise() {
     assert_eq!(rows(1), ((3, 2), vec![4, 2, 0, 5, 3, 1]));
     assert_eq!(rows(2), ((2, 3), vec![5, 4, 3, 2, 1, 0]));
     assert_eq!(rows(3), ((3, 2), vec![1, 3, 5, 0, 2, 4]));
+}
+
+/// ADR 0029: the texture drawn into is never the one on screen nor the newest one, however far behind
+/// the app is.
+#[test]
+fn the_card_never_draws_into_a_texture_in_use() {
+    let ring = CardRing::new(16, 9, [0; CardRing::LEN], 0);
+    let mut shown = ring.next();
+    ring.show(shown);
+    let mut newest = shown;
+    for i in 0..50 {
+        let into = ring.next();
+        assert!(into != shown && into != newest, "frame {i}");
+        newest = into;
+        // (the app draws every third frame only)
+        if i % 3 == 0 {
+            shown = newest;
+            ring.show(shown);
+        }
+    }
+}
+
+/// Bytes are asked for once, and the render thread is woken for it.
+#[test]
+fn a_refused_card_asks_for_the_frame_again_as_bytes() {
+    let frames = Frames::new();
+    assert!(!frames.reads_back());
+    frames.refuse_card();
+    assert!(frames.reads_back());
+    assert_eq!(frames.wait(), Some(true), "rendered again");
 }
