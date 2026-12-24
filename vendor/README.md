@@ -18,3 +18,9 @@ by side instead of one after another. Each waits for the driver to compile its s
 them. Guard: `crates/lucidra-app/tests/start_side_by_side.rs`.
 
 Remove this folder and the patch line when iced does the same.
+
+## iced_winit 0.14.1 (MIT, `LICENSES/MIT-iced.txt`)
+
+One change, marked `NYRA:` in `src/lib.rs`, with its reasons in `src/reveal.rs`: on Windows the window stays off the
+screen until a frame of it has been presented, and up to `reveal::hold` longer for the photo or film it was opened with.
+Guard: `crates/lucidra-app/tests/start_side_by_side.rs`.

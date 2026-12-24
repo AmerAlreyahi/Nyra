@@ -118,6 +118,9 @@ pub const IDLE: Duration = Duration::from_millis(2000);
 /// A film that waits for its data shows the loading sign after this long (a normal open or seek is
 /// over by then).
 pub const WAIT_SHOWN: Duration = Duration::from_millis(500);
+/// The window opened with a photo or a film waits, unseen, at most this long after its first frame
+/// for the picture: longer, and it shows its dark stage first.
+pub const OPEN_HOLD: Duration = Duration::from_millis(400);
 /// Two position reports of a playing film are about a second apart: the same place twice, at
 /// least this far apart, is a stall (not a report sent again by a seek).
 pub const STUCK_AFTER: Duration = Duration::from_millis(700);

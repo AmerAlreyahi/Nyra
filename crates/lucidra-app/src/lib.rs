@@ -63,6 +63,9 @@ pub fn run(options: Options) -> iced::Result {
     lucidra_kit::text::load();
     let start = app::load(&options);
     let window = State::window_settings(&start.settings, &lucidra_platform::monitors::work_areas());
+    if !options.open.is_empty() {
+        iced_winit::reveal::hold(lucidra_kit::motion::OPEN_HOLD);
+    }
     let boot_options = options.clone();
     let boot = move || State::start(start.clone(), &boot_options);
     iced::application(boot, State::update, view::view)

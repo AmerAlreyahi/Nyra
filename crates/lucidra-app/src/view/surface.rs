@@ -380,6 +380,7 @@ impl shader::Primitive for Primitive {
             pass.set_pipeline(&pipeline.pipeline);
             pass.set_bind_group(0, &cur.bind_group, &[]);
             pass.draw(0..4, 0..1);
+            iced_winit::reveal::ready();
         }
         true
     }

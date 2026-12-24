@@ -182,6 +182,7 @@ impl Widget<Message, T, R> for Photo {
         let Some(handle) = &self.handle else {
             return;
         };
+        iced_winit::reveal::ready();
         if self.live && crate::trace::on() {
             crate::trace::drawn(handle.id(), "the photo");
         }

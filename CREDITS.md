@@ -29,6 +29,7 @@ Every library the crates depend on directly.
 | `flate2` | MIT OR Apache-2.0 |
 | `iced` | MIT |
 | `iced_runtime` | MIT |
+| `iced_winit` | MIT |
 | `iced_tiny_skia` | MIT |
 | `image` | MIT OR Apache-2.0 |
 | `jxl-oxide` | MIT OR Apache-2.0 |

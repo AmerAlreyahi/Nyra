@@ -44,3 +44,4 @@ opt-level = "s"
 [patch.crates-io]
 iced_graphics = { path = "vendor/iced_graphics" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
+iced_winit = { path = "vendor/iced_winit" }

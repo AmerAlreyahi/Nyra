@@ -49,6 +49,9 @@ iced = { version = "0.14", default-features = false }
 # ADR 0011 §5): iced re-exports it only with its `image` feature, which would also build `image`'s
 # default codecs. The same iced_runtime iced already builds: no new crate. MIT.
 iced_runtime = "0.14"
+# `reveal`: the window waits off the screen for its first picture (vendor/README.md). The shell iced
+# already builds: no new crate. MIT.
+iced_winit = { version = "0.14", default-features = false }
 # The model download (ADR 0022 §9, once, after consent): the one HTTP client the tree gets (the
 # updater's, same features): blocking, rustls with the bundled web roots and the ring provider (no
 # C build). MIT OR Apache-2.0 (ureq), MIT OR Apache-2.0 OR ISC (rustls). Size: docs/perf.md.
