@@ -29,10 +29,10 @@ pub struct Feature {
 /// that names its size (AC-TAG-7a). It never runs on its own, so it is never "on" and has no
 /// switch.
 ///
-/// ponytail: map tiles and self-hosted sources (board
-/// `SettingsModal-Privacy`) join with their features, each as one entry here (its `set` message
+/// ponytail: map tiles (board
+/// `SettingsModal-Privacy`) join with their feature, each as one entry here (its `set` message
 /// included: the page draws the switch from it).
-pub const FEATURES: [Feature; 4] = [
+pub const FEATURES: [Feature; 5] = [
     Feature {
         name: |s| s.net_update_name,
         what: |s| s.net_update_what,
@@ -46,6 +46,15 @@ pub const FEATURES: [Feature; 4] = [
         what: |s| s.net_model_what,
         whither: |s| s.net_model_whither,
         on: |_| false,
+        set: None,
+        default_on: false,
+    },
+    // the user's own servers (docs/specs/immich.md): connected and disconnected in Settings › Sources
+    Feature {
+        name: |s| s.net_srv_name,
+        what: |s| s.net_srv_what,
+        whither: |s| s.net_srv_whither,
+        on: |s| !s.servers.is_empty(),
         set: None,
         default_on: false,
     },

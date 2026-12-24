@@ -46,10 +46,14 @@ pub(super) fn library<'a>(
     .spacing(4);
     let cat = lib.catalog.as_deref();
     let roots = cat.map_or(&[][..], |c| &c.roots[..]);
-    if roots.is_empty() {
+    if !roots
+        .iter()
+        .any(|r| !lucidra_core::remote::is_remote(&r.path))
+    {
         folders = folders.push(lines(sub(DESC, s.l_no_folders)));
     }
-    for (i, root) in roots.iter().enumerate() {
+    let on_disk = |r: &lucidra_library::db::Root| !lucidra_core::remote::is_remote(&r.path);
+    for (i, root) in roots.iter().enumerate().filter(|(_, r)| on_disk(r)) {
         let n = cat.map_or(0, |c| c.dirs[c.root_dirs[i] as usize].total as usize);
         let st = lib
             .states
@@ -244,37 +248,3 @@ pub(super) fn library<'a>(
 
 /// The cache sizes' labels (GB counts are figures: the same in both languages).
 pub(super) const GB_LABELS: [&str; 5] = ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB"];
-
-/// Sources (owner, 2026-12-06): server connections live here, not in the sidebar. Placeholders
-/// until Phase 5: each server "Not connected", its Connect disabled.
-pub(super) fn sources<'a>(
-    mark: Option<(Spot, f32)>,
-    s: &'static Strings,
-) -> Vec<Element<'a, Message>> {
-    let mut rows = column![
-        container(text::text(H2, s.sec_servers))
-            .width(Fill)
-            .align_x(dir::start())
-            .padding(MARK_PAD)
-    ];
-    for (i, name) in SERVERS.into_iter().enumerate() {
-        let row = dir::row([
-            column![text::own(CHOICE, name), sub(DESC, s.not_connected)]
-                .spacing(2)
-                .width(Fill)
-                .align_x(dir::start())
-                .into(),
-            // (the kit's action fills its room: a button's width here)
-            container(setting_row::action(s.connect, Kind::Elevated, None))
-                .width(120)
-                .into(),
-        ])
-        .spacing(16)
-        .align_y(Center);
-        rows = rows.push(markable(row, marked_by(mark, Spot::Server(i as u8))));
-    }
-    let note = container(lines(sub(DESC, s.sources_note)))
-        .width(Fill)
-        .padding(MARK_PAD);
-    vec![rows.push(note).into()]
-}

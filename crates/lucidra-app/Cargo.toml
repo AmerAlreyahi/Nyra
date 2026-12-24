@@ -33,6 +33,7 @@ lucidra-kit = { path = "../lucidra-kit" }
 lucidra-media = { path = "../lucidra-media", default-features = false }
 lucidra-player = { path = "../lucidra-player" }
 lucidra-library = { path = "../lucidra-library" }
+lucidra-sources = { path = "../lucidra-sources" }
 lucidra-platform = { path = "../lucidra-platform" }
 # The automatic updater (ADR 0026): feed, signature checks, download, per-installer apply.
 lucidra-update = { path = "../lucidra-update" }
@@ -93,3 +94,4 @@ lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
 # The file operations' tests (Del, Undo, F2 on real files): a scratch folder and the trash probe.
 lucidra-platform = { path = "../lucidra-platform", features = ["testing"] }
+lucidra-sources = { path = "../lucidra-sources", features = ["testing"] }

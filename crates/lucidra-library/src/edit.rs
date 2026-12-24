@@ -29,6 +29,11 @@ impl Catalog {
             })
             .collect();
         let file = names.pop()?;
+        // (a server's item has a folder of its own, which the tree leaves out: its id is in it)
+        let of_server = lucidra_core::remote::parse(path);
+        if of_server.is_some() {
+            names.pop();
+        }
         let mut dir = *self.root_dirs.get(root)?;
         for part in names {
             dir = *self.dirs[dir as usize]
@@ -40,7 +45,10 @@ impl Catalog {
             .items
             .iter()
             .copied()
-            .find(|&i| *self.items[i as usize].name == *file)
+            .find(|&i| match &of_server {
+                Some(at) => self.items[i as usize].id == at.id(),
+                None => *self.items[i as usize].name == *file,
+            })
     }
 
     /// The catalog without `item`: every index after it moves down by one (folders' lists, the

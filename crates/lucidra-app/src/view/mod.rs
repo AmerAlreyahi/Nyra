@@ -406,6 +406,24 @@ fn confirm_over<'a>(
             Message::Prefs(crate::prefs::Msg::ResetCancel),
         );
     }
+    if let (Some(_), Modal::Settings(_)) = (state.servers.leaving, state.modal) {
+        let on = |m| Message::Servers(m);
+        return lucidra_kit::confirm_card::over(
+            under,
+            s.srv_disconnect_q,
+            lucidra_kit::confirm_card::Action {
+                glyph: lucidra_kit::icon::Icon::Server,
+                danger: true,
+                name: s.srv_disconnect.into(),
+                line: s.srv_disconnect_d.into(),
+                on_press: on(crate::servers::Msg::Disconnect),
+            },
+            None,
+            s.m_cancel,
+            state.window_size.height,
+            on(crate::servers::Msg::KeepConnected),
+        );
+    }
     // People's opt-in and Delete all face data: the same card (AC-PEOPLE-1b, 10)
     if matches!(state.modal, Modal::Settings(_))
         && let Some(card) = settings::people_confirm(state, s)

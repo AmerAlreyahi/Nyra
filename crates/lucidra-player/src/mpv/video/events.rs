@@ -44,7 +44,8 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
     let asked = core.shared().load.clone();
     let why = match way(asked.as_ref().map(|l| (l.file.as_path(), &*l.path)), &name) {
         Way::Link => return link(core, api, &path),
-        Way::Server => match core.server.map(|find| find(&path)) {
+        // (by the path the app gave: mpv's own copy of it may be spelled otherwise)
+        Way::Server => match (core.server.zip(asked.as_ref())).map(|(find, l)| find(&l.file)) {
             Some(Ok(at)) => return server(core, api, &at),
             Some(Err(why)) => Some(why),
             None => Some("no server".into()),

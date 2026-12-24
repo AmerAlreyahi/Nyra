@@ -333,7 +333,7 @@ impl State {
                             Action::Copy => {
                                 let paths: Vec<_> = targets
                                     .iter()
-                                    .filter(|&&i| !self.library.offline(i))
+                                    .filter(|&&i| !self.library.offline(i) && !cat.is_remote(i))
                                     .filter_map(|&i| cat.path(i))
                                     .collect();
                                 match paths.is_empty() {

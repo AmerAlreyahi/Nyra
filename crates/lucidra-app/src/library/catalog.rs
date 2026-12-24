@@ -59,6 +59,23 @@ impl Library {
 
     /// Thumbnails into `cache` without a library thread (measurements and tests: the requests and
     /// the pool run as in the app; their results go to a channel nobody reads).
+    /// How many items of the server are in the catalog.
+    pub fn server_items(&self, source: &lucidra_core::remote::Source) -> u64 {
+        let root = lucidra_core::remote::root(source);
+        let Some(cat) = &self.catalog else { return 0 };
+        let at = cat.roots.iter().position(|r| r.path == root);
+        at.map_or(0, |i| u64::from(cat.dirs[cat.root_dirs[i] as usize].total))
+    }
+
+    /// Where a server's sync writes (`None`: there is no library yet).
+    pub fn shelf(&self) -> Option<lucidra_library::remote::Shelf> {
+        self.handle.as_ref().map(lucidra_library::Library::shelf)
+    }
+
+    pub fn cache_dir(&self) -> Option<PathBuf> {
+        self.cache.clone()
+    }
+
     pub fn attach_cache(&mut self, cache: PathBuf) {
         let (to, _from) = mpsc::unbounded();
         self.cache = Some(cache);

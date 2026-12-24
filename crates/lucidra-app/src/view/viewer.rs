@@ -698,11 +698,16 @@ fn heic_words(m: Missing, s: &'static Strings, vw: &Viewer) -> &'static str {
 
 /// The error card on the stage (design `viewer/error`).
 fn error<'a>(e: &Error, s: &'static Strings, vw: &Viewer) -> Element<'a, Message> {
+    let theirs = vw
+        .current()
+        .is_some_and(|p| lucidra_core::remote::is_remote(p));
     let (headline, hint) = match e {
         Error::Unsupported(ext) => (
             i18n::fmt(s.v_unsupported, &[&ext]),
             s.v_unsupported_d.to_string(),
         ),
+        Error::Io(_) if theirs => (s.v_cant_open.to_string(), s.srv_photo_offline.to_string()),
+        Error::Denied if theirs => (s.v_cant_open.to_string(), s.srv_wrong_key.to_string()),
         Error::Missing => (s.v_cant_open.to_string(), s.v_missing.to_string()),
         Error::Denied => (s.v_cant_open.to_string(), s.v_denied.to_string()),
         Error::TooLarge => (s.v_cant_open.to_string(), s.v_too_large.to_string()),
@@ -710,7 +715,7 @@ fn error<'a>(e: &Error, s: &'static Strings, vw: &Viewer) -> Element<'a, Message
         Error::NoDecoder(m) => (s.v_cant_open.to_string(), heic_words(*m, s, vw).to_string()),
         _ => (s.v_cant_open.to_string(), s.v_damaged.to_string()),
     };
-    let reveal = !matches!(e, Error::Missing | Error::NoDecoder(_));
+    let reveal = !theirs && !matches!(e, Error::Missing | Error::NoDecoder(_));
     // the link to the extension: the first HEIC card of the session, where there is a Store
     let get = match e {
         Error::NoDecoder(m) if vw.decoder_store && vw.hint_here(*m) => {
@@ -798,7 +803,12 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             ),
         ));
     }
-    if let Some(path) = vw.current() {
+    if let Some(server) = vw.current().and_then(|p| state.server_name(p)) {
+        file.push(info::row(
+            s.srv_server,
+            info::value(server.to_string(), true),
+        ));
+    } else if let Some(path) = vw.current() {
         file.push(info::row(
             s.v_path,
             info::path(

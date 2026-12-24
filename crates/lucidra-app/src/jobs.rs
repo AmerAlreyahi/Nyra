@@ -34,6 +34,28 @@ pub fn at_once<T: Send + 'static>(
     }
 }
 
+/// A static way from any thread into the app's messages: whoever has something to say sends it, the one
+/// subscription hears it. What is sent before the app listens is dropped.
+pub struct Bus<T>(Mutex<Option<mpsc::UnboundedSender<T>>>);
+
+impl<T> Bus<T> {
+    pub const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    pub fn send(&self, t: T) {
+        if let Some(to) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = to.unbounded_send(t);
+        }
+    }
+
+    pub fn stream(&self) -> mpsc::UnboundedReceiver<T> {
+        let (to, from) = mpsc::unbounded();
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(to);
+        from
+    }
+}
+
 /// Generation-keyed static slot bridging a background worker's `mpsc::UnboundedReceiver<T>` into
 /// an iced `Subscription::run_with(generation, ...)`. Keying by generation ensures an older
 /// subscription or teardown can never take or clear a newer session's receiver.

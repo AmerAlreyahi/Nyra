@@ -135,6 +135,11 @@ impl Library {
                 Task::none()
             }
             Msg::Favorite(id, on) => self.favorite(id, on),
+            Msg::Hearted(ids, on, true) => self.mark(&ids, on),
+            Msg::Hearted(..) => {
+                fx.heart_failed = true;
+                Task::none()
+            }
             Msg::Jump(y) => {
                 // the offset glides to the date; at once where nothing animates
                 use lucidra_kit::motion::Moving;

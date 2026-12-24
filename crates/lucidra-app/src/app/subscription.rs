@@ -26,6 +26,10 @@ impl State {
             subs.push(Subscription::run(snap::hover));
             subs.push(Subscription::run(drops::stream));
         }
+        // (a server's sync says how far it is; nothing without a server)
+        if !self.settings.servers.is_empty() {
+            subs.push(Subscription::run(crate::servers::steps));
+        }
         // (a marked setting fades in, holds, and fades back: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));

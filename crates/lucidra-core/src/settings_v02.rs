@@ -117,6 +117,8 @@ impl Settings {
             // (the welcome guide's record is state: a reset does not bring the guide back)
             onboarding: _,
             smart,
+            // (connected servers are data, as the library's folders)
+            servers: _,
         } = self;
         *smart = Default::default();
         // (the language and Auto's last percent are kept)

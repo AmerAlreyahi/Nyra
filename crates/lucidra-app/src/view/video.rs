@@ -492,6 +492,8 @@ fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message
         Failure::Start(why) => (s.p_start_hint, why.clone()),
         Failure::Unplayable(why) => (
             match v.online() {
+                _ if why.contains("WrongKey") && why.starts_with("server:") => s.srv_wrong_key,
+                _ if why.starts_with("server:") => s.srv_unreachable,
                 true => s.p_cant_link_hint,
                 false => s.p_cant_play_hint,
             },

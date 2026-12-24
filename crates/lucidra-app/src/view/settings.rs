@@ -137,6 +137,7 @@ mod player_page;
 mod search;
 mod shortcuts_page;
 mod smart_page;
+pub mod sources_page;
 mod widgets;
 
 use self::about_page::*;
@@ -152,6 +153,7 @@ use self::player_page::*;
 use self::search::*;
 use self::shortcuts_page::*;
 pub use self::smart_page::{people_confirm, smart_section};
+use self::sources_page::sources;
 use self::widgets::*;
 
 #[cfg(test)]

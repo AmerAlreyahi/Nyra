@@ -545,6 +545,7 @@ pub mod files;
 mod open;
 mod pictures;
 mod pose;
+mod remote;
 mod step;
 pub(crate) mod upload;
 

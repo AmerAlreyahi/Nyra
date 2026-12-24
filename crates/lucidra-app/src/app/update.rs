@@ -255,6 +255,15 @@ impl State {
             // (Esc: the guide's own order, before any other thing that is open)
             // (a list that was open over it all took this one)
             Message::EscapeCaptured if lucidra_kit::dropdown::took_escape() => {}
+            // (the question first, then the form it is over)
+            Message::Escape | Message::EscapeCaptured if self.servers.leaving.is_some() => {
+                self.servers.leaving = None;
+            }
+            Message::Escape | Message::EscapeCaptured
+                if self.servers.form.is_some() && matches!(self.modal, Modal::Settings(_)) =>
+            {
+                return self.servers_msg(crate::servers::Msg::Cancel);
+            }
             Message::Escape | Message::EscapeCaptured
                 if self.onboarding_open() || self.tour.is_some() =>
             {
@@ -664,6 +673,7 @@ impl State {
                 }
                 self.video.opened_window(id);
                 return Task::batch([
+                    self.open_servers(),
                     hidden.unwrap_or_else(Task::none),
                     crate::warm::later(crate::warm::AFTER, crate::warm::Step::Start)
                         .map(Message::Warm),
@@ -918,6 +928,7 @@ impl State {
             }
             Message::Open => return pick_media(),
             Message::Link(m) => return self.link_msg(m),
+            Message::Servers(m) => return self.servers_msg(m),
             Message::Sample(m) => return self.sample_msg(m),
             Message::OpenMenu => {
                 return crate::onboarding::anchor::find_one(links::OPEN_BUTTON)

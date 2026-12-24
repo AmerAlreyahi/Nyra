@@ -487,7 +487,7 @@ fn cstring(s: &str) -> CString {
 // make one) is converted lossily and fails to open with mpv's message; pass it as a
 // `\\?\` wide path once mpv's API takes one.
 fn path_c(path: &Path) -> CString {
-    if lucidra_core::film::is_link(path) {
+    if lucidra_core::film::is_link(path) || lucidra_core::remote::is_remote(path) {
         return cstring(&path.to_string_lossy());
     }
     // mpv opens the file later on its own thread; resolve a relative path against the caller's

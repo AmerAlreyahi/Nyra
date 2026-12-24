@@ -825,6 +825,9 @@ pub struct Settings {
     pub onboarding: Onboarding,
     /// Smart organising (`[smart]`, docs/specs/tagging.md): what the welcome guide's step 3 sets.
     pub smart: Smart,
+    /// The connected servers (docs/specs/immich.md).
+    #[serde(deserialize_with = "lenient")]
+    pub servers: Vec<crate::settings_servers::Server>,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,

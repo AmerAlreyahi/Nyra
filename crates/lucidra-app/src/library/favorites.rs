@@ -12,6 +12,38 @@ impl Library {
     // same catalog and dropped as stale (`Msg::Patched`); the load after the writes shows both.
     // Apply the marks to the newest catalog instead if a double press must show at once.
     pub fn favorite(&mut self, id: Id, on: bool) -> Task<Msg> {
+        match self.of_server(&id) {
+            true => self.ask_servers(vec![id], on),
+            false => self.favorite_here(id, on),
+        }
+    }
+
+    /// Whether `id` is a server's item: its first half is a connected server's number (ADR 0031 §2).
+    fn of_server(&self, id: &Id) -> bool {
+        let roots = self.catalog.iter().flat_map(|c| &c.roots);
+        let mut sources = roots.filter_map(|r| lucidra_core::remote::source_of(&r.path));
+        sources.any(|s| id.starts_with(&s))
+    }
+
+    /// A server's items: it is told first, and the heart shows once it agreed (AC-IMM-9).
+    fn ask_servers(&mut self, ids: Vec<Id>, on: bool) -> Task<Msg> {
+        let mut by: HashMap<[u8; 16], Vec<[u8; 16]>> = HashMap::new();
+        for id in &ids {
+            let (source, item) = id.split_at(16);
+            let part = |b: &[u8]| <[u8; 16]>::try_from(b).unwrap_or_default();
+            by.entry(part(source)).or_default().push(part(item));
+        }
+        let ask = move || {
+            by.iter().all(|(source, items)| {
+                lucidra_sources::open::server(source).is_some_and(|s| s.favorite(items, on).is_ok())
+            })
+        };
+        Task::perform(crate::jobs::blocking("nyra-heart", ask), move |ok| {
+            Msg::Hearted(ids.clone(), on, ok == Some(true))
+        })
+    }
+
+    fn favorite_here(&mut self, id: Id, on: bool) -> Task<Msg> {
         self.send(Cmd::Favorite(id, on));
         let (Some(cat), Some(item)) = (self.catalog.clone(), self.find_id(&id)) else {
             return Task::none();
@@ -28,6 +60,19 @@ impl Library {
     /// ♥ `on` for every asset in `ids` (a selection): one database write per asset on the
     /// database's thread, ONE copy of the catalog for the batch (AC-SEL-5).
     pub fn favorite_many(&mut self, ids: &[Id], on: bool) -> Task<Msg> {
+        let (theirs, here): (Vec<Id>, Vec<Id>) = ids.iter().partition(|id| self.of_server(id));
+        let servers = match theirs.is_empty() {
+            true => Task::none(),
+            false => self.ask_servers(theirs, on),
+        };
+        Task::batch([self.mark(&here, on), servers])
+    }
+
+    /// Marks them here (a server's: it agreed).
+    pub(super) fn mark(&mut self, ids: &[Id], on: bool) -> Task<Msg> {
+        if ids.is_empty() {
+            return Task::none();
+        }
         for id in ids {
             self.send(Cmd::Favorite(*id, on));
         }

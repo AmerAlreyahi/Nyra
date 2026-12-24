@@ -134,7 +134,14 @@ impl State {
 
     /// Move to Trash asked: the confirm card first (the one card, `prefs.trash`: its "Don't ask
     /// again" turns the setting off, Settings › General brings it back), or straight through.
-    pub fn ask_trash(&mut self, ask: Ask) -> Task<Message> {
+    pub fn ask_trash(&mut self, mut ask: Ask) -> Task<Message> {
+        // (a server's items are not Nyra's to delete, ADR 0031 §6: the rest of a mixed selection goes on)
+        let asked = ask.files.len();
+        ask.files
+            .retain(|f| !lucidra_core::remote::is_remote(&f.path));
+        if ask.files.len() < asked {
+            self.notify(crate::activity::New::info(crate::activity::What::ReadOnly));
+        }
         if ask.files.is_empty() {
             return Task::none();
         }

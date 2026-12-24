@@ -479,6 +479,8 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
         audio_out: Some("null".into()),
         server: Some(|path| match path.to_string_lossy().contains("gone") {
             true => Err("server: not there".into()),
+            // (the app finds the item by its path: it must come as it was given)
+            false if lucidra_core::remote::parse(path).is_none() => Err(format!("{path:?}")),
             false => Ok(lucidra_player::Address {
                 url: format!("{}/a.y4m", AT.lock().unwrap()),
                 header: "x-api-key: the-key".into(),

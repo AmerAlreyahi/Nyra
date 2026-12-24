@@ -454,9 +454,43 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             Row::on(SelectAll),
         ],
     };
+    // (a server's item has no file here, and nothing of it is changed but its heart: AC-IMM-11)
+    if of_server(place, state) {
+        let file = [
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            Rename,
+            SetWallpaper,
+            MoveToTrash,
+            Rescan,
+            RemoveFolder,
+            UseAsPhoto,
+            NotThisPerson,
+        ];
+        rows.retain(|r| !file.contains(&r.action));
+    }
     // the fixed group order (stable: the order within a group is the place's)
     rows.sort_by_key(|r| vocab(r.action, s).group);
     rows
+}
+
+/// The place is an item (or folder) of a server's.
+fn of_server(place: &Place, state: &State) -> bool {
+    use lucidra_core::remote::is_remote;
+    match place {
+        Place::ViewerImage | Place::ViewerError => {
+            state.viewer.current().is_some_and(|p| is_remote(p))
+        }
+        // (several: the menu is for the files among them; Move to Trash leaves the server's out)
+        Place::Tile { .. } if picked(place, state) > 1 => false,
+        Place::Tile { item, .. } => {
+            let cat = state.library.catalog.as_ref();
+            cat.is_some_and(|c| c.is_remote(*item))
+        }
+        Place::Folder { path, .. } => is_remote(path),
+        _ => false,
+    }
 }
 
 /// How many tiles a tile's menu acts on: the whole selection when the tile is part of it, else

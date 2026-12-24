@@ -77,6 +77,13 @@ pub fn rel(year: i64, month: u32, item: &ItemId, name: &str) -> PathBuf {
     .collect()
 }
 
+/// The server whose folder `path` is, or is in.
+pub fn source_of(path: &Path) -> Option<Source> {
+    let mut parts = path.iter();
+    (parts.next()? == SCHEME).then_some(())?;
+    unhex(parts.next()?.to_str()?)
+}
+
 /// Whether `path` is (in) a server's folder. No file is looked at.
 pub fn is_remote(path: &Path) -> bool {
     path.as_os_str()
@@ -107,6 +114,11 @@ mod tests {
         let path = root(&source).join(rel(2026, 3, &item, "a b.jpg"));
         assert_eq!(parse(&path), Some(Remote { source, item }));
         assert!(is_remote(&root(&source)) && parse(&root(&source)).is_none());
+        assert_eq!(
+            (source_of(&path), source_of(&root(&source))),
+            (Some(source), Some(source))
+        );
+        assert_eq!(source_of(Path::new("/home/a")), None);
         assert_eq!(path.file_name().unwrap(), "a b.jpg");
         for local in [
             "/home/a/immich:/x.jpg",

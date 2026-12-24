@@ -41,6 +41,9 @@ impl Probe {
 pub fn read(roots: &[PathBuf], data: &Path) -> Probe {
     let mut drives: Vec<DriveProbe> = Vec::new();
     for (i, root) in roots.iter().enumerate() {
+        if lucidra_core::remote::is_remote(root) {
+            continue;
+        }
         let v = disk::volume(root);
         match drives.iter_mut().find(|d| d.key == v.key) {
             Some(d) => d.roots.push(i),

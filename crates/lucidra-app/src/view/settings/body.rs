@@ -52,7 +52,7 @@ pub(super) fn page_content<'a>(
     let sections: Element<'a, Message> = match page {
         SettingsPage::Appearance => parted(appearance(state, mark, s)),
         SettingsPage::Library => parted(library(state, mark, s)),
-        SettingsPage::Sources => parted(sources(mark, s)),
+        SettingsPage::Sources => parted(sources(state, mark, s)),
         SettingsPage::Player => parted(player(state, mark, s)),
         SettingsPage::Viewer => parted(viewer(state, mark, s)),
         SettingsPage::General => parted(general(state, mark, s)),

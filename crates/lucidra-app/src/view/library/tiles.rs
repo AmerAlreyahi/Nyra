@@ -289,6 +289,20 @@ pub(super) fn tile<'a>(
         }
         _ => pic,
     };
+    // (a server's item wears a small server sign at the bottom start; the design's "source badge")
+    let pic: Element<'a, Message> = match pill && cat.is_remote(item) {
+        true => stack![
+            pic,
+            container(media::glass_pill(icon::icon(Icon::Server, 11.0)))
+                .width(w)
+                .height(pic_h)
+                .align_x(dir::start())
+                .align_y(Alignment::End)
+                .padding(6)
+        ]
+        .into(),
+        false => pic,
+    };
     // (a favourite wears a small heart at the top end, on glass like the video's pill; the
     // Tiny level has no badges; AC-FAV-1)
     let pic: Element<'a, Message> = match it.favorite && pill {

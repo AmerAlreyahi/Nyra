@@ -534,6 +534,7 @@ pub fn options(s: &Settings) -> VideoOptions {
         shaders: lucidra_core::paths::cache_dir()
             .map(|d| lucidra_library::thumbs::film_shaders(&d)),
         audio_out: None,
+        server: Some(crate::servers::film),
     }
 }
 

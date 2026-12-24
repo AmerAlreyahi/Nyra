@@ -211,6 +211,11 @@ fn ac_imm_5_the_items_stand_in_the_timeline_with_a_path_that_says_where_they_are
         })
     );
     assert!(cat.items[cat.timeline[1] as usize].favorite);
+    // every item is found by its path again (the Viewer's heart, a film's neighbours)
+    for i in 0..cat.items.len() as u32 {
+        assert_eq!(cat.find(&cat.path(i).unwrap()), Some(i));
+        assert!(cat.is_remote(i));
+    }
     // the folders: years and months, no folder per photo
     let dirs: Vec<String> = cat
         .dirs
@@ -221,6 +226,12 @@ fn ac_imm_5_the_items_stand_in_the_timeline_with_a_path_that_says_where_they_are
         assert!(dirs.iter().any(|x| x == d), "{dirs:?}");
     }
     assert!(dirs.iter().all(|d| d.len() <= 4), "{dirs:?}");
+    // not to be shown: gone from the views, there again when they are
+    assert!(lib.lib.shelf().show(S, false));
+    lib.catalog(|c| c.items.is_empty() && c.roots.is_empty());
+    assert!(lib.lib.shelf().show(S, true));
+    let cat = lib.catalog(|c| c.items.len() == 5);
+    let newest = cat.timeline[0];
     // a rescan of everything leaves them (there is no folder to walk)
     lib.lib.send(Cmd::Rescan(None));
     lib.lib.send(Cmd::Favorite(cat.item_id(newest), true));

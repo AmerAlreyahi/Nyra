@@ -270,6 +270,8 @@ pub enum Message {
     OpenMenuAt(Option<iced::Rectangle>),
     /// A link and playlist files (`app/links.rs`).
     Link(links::LinkMsg),
+    /// The user's own servers (docs/specs/immich.md).
+    Servers(crate::servers::Msg),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
     Open,
     /// What the dialog picked (images to the Viewer, music to the player).
@@ -446,6 +448,7 @@ pub struct State {
     pub video: Video,
     /// The "Open a link" dialog's field.
     pub link: links::Form,
+    pub servers: crate::servers::Servers,
     pub sample: crate::sample::Sample,
     /// The current media's own state: the song stage, the panel's tab, the drag, the toast.
     pub current: Current,

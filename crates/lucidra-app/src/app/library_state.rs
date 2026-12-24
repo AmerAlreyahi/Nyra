@@ -320,6 +320,11 @@ impl State {
         if fx.save {
             self.remember();
         }
+        if fx.heart_failed {
+            self.notify(crate::activity::New::info(
+                crate::activity::What::HeartFailed,
+            ));
+        }
         let task = task.map(Message::Library);
         let status = match event {
             Some(e) => self.feed_library(e),

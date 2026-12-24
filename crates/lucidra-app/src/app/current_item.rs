@@ -399,6 +399,12 @@ impl State {
     }
 
     pub(crate) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+        if crate::servers::changes_file(&msg)
+            && (self.viewer.current()).is_some_and(|p| lucidra_core::remote::is_remote(p))
+        {
+            self.notify(crate::activity::New::info(crate::activity::What::ReadOnly));
+            return Task::none();
+        }
         // Show in folder (the error card) and Copy path (the info panel) say how they went
         // (AC-UXF-7): the failure line, the Copied note
         match msg {

@@ -224,7 +224,26 @@ impl Viewer {
                 crate::trace::mark("decode job started");
                 let mut sent_level = false;
                 let mut failed = false;
-                media::open_with(&path, room, allow_raw_develop, ticket, |step| {
+                // (a server's photo: its preview, copied here; the original comes when zoomed past it)
+                let mut soon = |px| {
+                    let preview = level(&path, generation, Stage::Preview, px, turn, false);
+                    let _ = to.unbounded_send(preview);
+                };
+                let (at, facts) = match remote::of(&path, room, ticket, &mut soon) {
+                    Some(Ok((copy, facts))) => (copy, Some(facts)),
+                    Some(Err(e)) => {
+                        let failed = Done::Failed(path, generation, e, Stage::Screen);
+                        let _ = to.unbounded_send(failed);
+                        return;
+                    }
+                    None => (path.clone(), None),
+                };
+                media::open_with(&at, room, allow_raw_develop, ticket, |step| {
+                    let step = match (step, &facts) {
+                        (Ok(Step::Header(h)), Some(f)) => Ok(Step::Header(f.header(h))),
+                        (Ok(Step::Meta(m)), Some(f)) => Ok(Step::Meta(f.meta(m))),
+                        (step, _) => step,
+                    };
                     if crate::trace::on() {
                         let n = match &step {
                             Ok(Step::Header(_)) => "header read",
@@ -287,7 +306,15 @@ impl Viewer {
         pool.submit(
             3,
             move |ticket| {
-                media::full(&path, ticket, |step| {
+                let at = match remote::original(&path, ticket) {
+                    Some(Ok(copy)) => copy,
+                    Some(Err(e)) => {
+                        let _ = to.unbounded_send(Done::Failed(path, generation, e, Stage::Full));
+                        return;
+                    }
+                    None => path.clone(),
+                };
+                media::full(&at, ticket, |step| {
                     let done = match step {
                         Ok(Step::Full(px)) => {
                             level(&path, generation, Stage::Full, px, turn, false)

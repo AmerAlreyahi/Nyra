@@ -25,6 +25,8 @@ pub(crate) enum Write {
     Gone(i64, Source, Vec<ItemId>),
     /// A whole sync ended; the newest change it saw (ms).
     Synced(i64, Source, i64),
+    /// Its items show in the views, or not (they stay in the catalog).
+    Show(Source, bool),
     /// Everything of the server leaves the catalog.
     Close(Source),
 }
@@ -51,6 +53,10 @@ impl Shelf {
         answer.recv().ok()?
     }
 
+    pub fn show(&self, source: Source, on: bool) -> bool {
+        self.ask(Write::Show(source, on)).is_some()
+    }
+
     /// Removes the server from the catalog, and its thumbnails and copies from `cache`; `false`: not all of
     /// it went.
     pub fn close(&self, source: Source, cache: &Path) -> bool {
@@ -75,6 +81,7 @@ pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> ru
             .map(|changed| Done { root: r, changed }),
         Write::Gone(r, s, items) => writer.drop_items(r, &s, &items).map(nothing),
         Write::Synced(r, s, at) => writer.synced(r, &s, at).map(nothing),
+        Write::Show(s, on) => writer.show_server(&s, on).map(nothing),
         Write::Close(s) => writer.close_server(&s).map(nothing),
     };
     match done {
@@ -229,6 +236,14 @@ impl Writer {
         self.conn().execute(
             "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE path = ?1",
             params![pathbytes::to_bytes(&remote::root(s)), now],
+        )?;
+        Ok(())
+    }
+
+    fn show_server(&mut self, s: &Source, on: bool) -> rusqlite::Result<()> {
+        self.conn().execute(
+            "UPDATE roots SET enabled = ?2, updated_at = ?3 WHERE path = ?1",
+            params![pathbytes::to_bytes(&remote::root(s)), on, db::now_ms()],
         )?;
         Ok(())
     }

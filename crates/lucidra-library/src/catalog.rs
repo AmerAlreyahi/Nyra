@@ -143,6 +143,14 @@ impl Catalog {
             .unwrap_or_else(|| self.items[item as usize].id)
     }
 
+    /// `item` is on a server, not on this computer.
+    pub fn is_remote(&self, item: u32) -> bool {
+        let dir = self.items.get(item as usize).map(|i| i.dir as usize);
+        let root = dir.and_then(|d| self.dirs.get(d)).map(|d| d.root as usize);
+        let root = root.and_then(|r| self.roots.get(r));
+        root.is_some_and(|r| remote::is_remote(&r.path))
+    }
+
     /// The full path of `item` (its root's path, its folders, its name).
     pub fn path(&self, item: u32) -> Option<PathBuf> {
         let it = self.items.get(item as usize)?;
@@ -207,7 +215,13 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
 }
 
 fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
-    let roots = db::roots(conn)?;
+    // (a server whose items are not to show is left out, items and all)
+    let off: Vec<i64> = conn
+        .prepare("SELECT id FROM roots WHERE enabled = 0")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut roots = db::roots(conn)?;
+    roots.retain(|r| !off.contains(&r.id));
     let root_index: HashMap<i64, u32> = roots
         .iter()
         .enumerate()
@@ -444,7 +458,10 @@ fn push(
     let d = &mut cat.dirs[dir as usize];
     d.items.push(i);
     d.bytes += size;
-    cat.sizes.by_kind[Sizes::slot(kind)] += size;
+    // (the library's size is what it takes of this computer)
+    if !remote::is_remote(&cat.roots[d.root as usize].path) {
+        cat.sizes.by_kind[Sizes::slot(kind)] += size;
+    }
     cat.sizes.by_root[d.root as usize] += size;
     cat.items.push(item);
     Ok(())

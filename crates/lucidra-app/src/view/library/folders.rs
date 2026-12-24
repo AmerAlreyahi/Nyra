@@ -34,6 +34,17 @@ pub fn folders<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     page(title, end, body)
 }
 
+/// What a library folder is called: its name, or its server's.
+fn root_name(state: &State, root: &std::path::Path) -> String {
+    match state.server_name(root) {
+        Some(name) => name.to_string(),
+        None => root
+            .file_name()
+            .map_or_else(|| root.to_string_lossy(), |n| n.to_string_lossy())
+            .into_owned(),
+    }
+}
+
 /// The tree column: per root a heading (name, path, Offline / Online), its folders (open ones
 /// show their children), **+ Add folder** at the bottom.
 pub(super) fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
@@ -43,11 +54,13 @@ pub(super) fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
     for (ri, root) in cat.roots.iter().enumerate() {
         let st = lib.states.get(&root.id).copied();
         let offline = st == Some(RootState::Offline);
-        let name = root
-            .path
-            .file_name()
-            .map_or_else(|| root.path.to_string_lossy(), |n| n.to_string_lossy())
-            .into_owned();
+        let server = state.server_name(&root.path);
+        let name = root_name(state, &root.path);
+        // (a server's own path is Nyra's number for it: its kind says more)
+        let place = match server {
+            Some(_) => crate::settings_search::SERVERS[0].to_string(),
+            None => root.path.to_string_lossy().into_owned(),
+        };
         let badge: Element<'a, Message> = match offline {
             true => status_pill(s.l_offline, fixed::WARN, true),
             false => status_pill(s.l_online, fixed::SUCCESS, false),
@@ -59,8 +72,7 @@ pub(super) fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
                 } else {
                     c().text
                 }),
-                text::own(Role::META, root.path.to_string_lossy().into_owned())
-                    .color(c().text_muted),
+                text::own(Role::META, place).color(c().text_muted),
             ]
             .spacing(2)
             .width(Fill)
@@ -260,14 +272,7 @@ pub(super) fn folder_side<'a>(
         let x = &cat.dirs[t as usize];
         let name = match x.parent {
             Some(_) => x.name.to_string_lossy().into_owned(),
-            None => cat.roots[x.root as usize]
-                .path
-                .file_name()
-                .map_or_else(
-                    || cat.roots[x.root as usize].path.to_string_lossy(),
-                    |n| n.to_string_lossy(),
-                )
-                .into_owned(),
+            None => root_name(state, &cat.roots[x.root as usize].path),
         };
         if k > 0 {
             crumbs.push(

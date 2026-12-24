@@ -49,6 +49,7 @@ impl State {
             warm: crate::warm::Warm::default(),
             video: Video::default(),
             link: Default::default(),
+            servers: Default::default(),
             sample: Default::default(),
             current: Current::default(),
             os_media: os_media::Controller::default(),
@@ -224,6 +225,9 @@ impl State {
             // the page waits empty until then, no empty state flashes)
             state.library.expect();
             state.real = true;
+            if let Some(cache) = lucidra_core::paths::cache_dir() {
+                lucidra_sources::open::keep_in(&cache);
+            }
             state.library_paths = Some((data, lucidra_core::paths::cache_dir()));
         }
         // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)

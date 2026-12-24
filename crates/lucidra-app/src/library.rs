@@ -220,6 +220,8 @@ pub enum Msg {
     /// ♥ on or off for an item (by its asset id): shown at once, written on the db thread
     /// (AC-FAV-1, AC-FAV-4).
     Favorite(Id, bool),
+    /// A server's answer to a heart: these items, marked or not, and whether it did it.
+    Hearted(Vec<Id>, bool, bool),
     /// Settings › Library › Smart categories (the app routes it: it needs the settings).
     Smart(crate::smart::Msg),
 }
@@ -269,6 +271,8 @@ pub struct Effects {
     /// The grid's thumbnail of the photo `open` asks for, if it has one in memory: the Viewer
     /// shows it at once while the photo decodes (AC-FO-1).
     pub cover: Option<Cover>,
+    /// A server did not take a favourite.
+    pub heart_failed: bool,
 }
 
 /// A thumbnail on its way to the Viewer as the first picture of a photo being opened.

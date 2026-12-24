@@ -56,6 +56,12 @@ pub enum What {
     PathCopied,
     /// A playlist file with nothing Nyra can play.
     PlaylistEmpty,
+    /// A server was disconnected, but its key or some of its pictures could not be removed.
+    ServerLeft,
+    /// Something of a server's was to be changed as a file is.
+    ReadOnly,
+    /// The server did not take a favourite.
+    HeartFailed,
     /// "Nyra 0.2.0 is ready · Restart now · Later": once per version (R2); stays until answered.
     UpdateReady {
         version: String,
