@@ -234,3 +234,19 @@ fn ac_cm_1_old_unconverted_thumbnails_are_not_read_and_are_swept() {
     trim(&cache, u64::MAX);
     assert!(now.exists());
 }
+
+/// Whatever folder the app adds to the cache is under the cap and goes with Clear: the film
+/// engine's shaders were neither (2026-12-24).
+#[test]
+fn ac_lib_6_the_trim_and_clear_take_the_film_shaders_too() {
+    let cache = temp("shaders");
+    let dir = film_shaders(&cache);
+    fs::create_dir_all(&dir).unwrap();
+    for n in 0..10 {
+        fs::write(dir.join(format!("shader_{n}")), [0u8; 100]).unwrap();
+    }
+    assert_eq!(usage(&cache), 1000);
+    assert_eq!(trim(&cache, 500), 400);
+    assert_eq!(clear(&cache), 400);
+    assert!(!dir.exists());
+}
