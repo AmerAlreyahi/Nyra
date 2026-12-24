@@ -19,6 +19,9 @@ struct Open {
     server: Arc<Immich>,
     /// It did not answer then.
     down: RwLock<Option<Instant>>,
+    /// Still connected. Read-locked while something of the server's is put in its place on this computer,
+    /// written once by [`disconnect`]: what comes after it is not kept.
+    open: RwLock<bool>,
 }
 
 static OPEN: RwLock<Option<HashMap<Source, Arc<Open>>>> = RwLock::new(None);
@@ -35,15 +38,27 @@ pub fn connect(source: Source, server: Arc<Immich>) {
     let entry = Open {
         server,
         down: RwLock::new(None),
+        open: RwLock::new(true),
     };
     open.get_or_insert_default().insert(source, Arc::new(entry));
 }
 
+/// The server is let go: when this returns, nothing of it is written here any more.
 pub fn disconnect(source: &Source) {
-    let mut open = OPEN.write().unwrap_or_else(|e| e.into_inner());
-    if let Some(all) = open.as_mut() {
-        all.remove(source);
+    let gone = {
+        let mut open = OPEN.write().unwrap_or_else(|e| e.into_inner());
+        open.as_mut().and_then(|all| all.remove(source))
+    };
+    if let Some(o) = gone {
+        *o.open.write().unwrap_or_else(|e| e.into_inner()) = false;
     }
+}
+
+/// Runs `put` (a file moved to its place) while the server is connected; `None`: it is not any more.
+pub fn keep<T>(source: &Source, put: impl FnOnce() -> T) -> Option<T> {
+    let o = of(source)?;
+    let open = o.open.read().unwrap_or_else(|e| e.into_inner());
+    open.then(put)
 }
 
 fn of(source: &Source) -> Option<Arc<Open>> {
@@ -72,7 +87,19 @@ pub fn fetch(at: &Remote, size: Size, to: &Path, stop: &dyn Fn() -> bool) -> Res
     if down.is_some_and(|t| t.elapsed() < REST) {
         return Err(Fault::Unreachable("resting".into()));
     }
-    let got = o.server.fetch(&at.item, size, to, stop);
+    let part = to.with_extension(format!("got{:?}", std::thread::current().id()));
+    let mut got = o.server.fetch(&at.item, size, &part, stop);
+    if got.is_ok() {
+        let kept = keep(&at.source, || std::fs::rename(&part, to));
+        got = match kept {
+            Some(Ok(())) => Ok(()),
+            _ => Err(Fault::Unreachable("not connected".into())),
+        };
+        if got.is_err() {
+            let _ = std::fs::remove_file(&part);
+            return got;
+        }
+    }
     let silent = matches!(got, Err(Fault::Unreachable(_))) && !stop();
     if silent || down.is_some() {
         *o.down.write().unwrap_or_else(|e| e.into_inner()) = silent.then(Instant::now);
@@ -219,7 +246,26 @@ mod tests {
         wake(&at.source);
         let _ = local(&path, Size::Preview, &go);
         assert!(n() > first);
+        // disconnected while a picture is on its way: it is not kept
+        let slow = Fake::new(|_| {
+            std::thread::sleep(Duration::from_millis(300));
+            (200, b"late".to_vec())
+        });
+        connect(at.source, Arc::new(Immich::new(&slow.base, "k")));
+        let on_its_way = {
+            let path = path.clone();
+            std::thread::spawn(move || local(&path, Size::Preview, &|| false).is_ok())
+        };
+        std::thread::sleep(Duration::from_millis(100));
         disconnect(&at.source);
+        clear(&at.source).unwrap();
+        assert!(!on_its_way.join().unwrap());
+        let left = std::fs::read_dir(dir.join("remote").join(remote::hex(&at.source)));
+        assert!(
+            left.is_err() || left.unwrap().count() == 0,
+            "it stayed behind"
+        );
+        assert_eq!(keep(&at.source, || ()), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

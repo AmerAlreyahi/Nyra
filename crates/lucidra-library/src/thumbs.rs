@@ -243,23 +243,32 @@ pub fn forget(cache: &Path, ids: &[Id]) {
 pub fn forget_server(cache: &Path, source: &lucidra_core::remote::Source) -> std::io::Result<()> {
     let starts = lucidra_core::remote::hex(source);
     let mut left = Ok(());
+    let mut told = |e: std::io::Error| {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            left = Err(e);
+        }
+    };
     for side in thumb::TIERS {
         // (they share one folder, named by an id's beginning)
         let mut id = [0; 32];
         id[..16].copy_from_slice(source);
         let at = file_at(cache, &id, side);
-        for f in at
-            .parent()
-            .and_then(|d| fs::read_dir(d).ok())
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if f.file_name().to_string_lossy().starts_with(&starts)
-                && let Err(e) = fs::remove_file(f.path())
-                && e.kind() != std::io::ErrorKind::NotFound
-            {
-                left = Err(e);
+        let files = match fs::read_dir(at.parent().unwrap_or(cache)) {
+            Ok(files) => files,
+            Err(e) => {
+                told(e);
+                continue;
+            }
+        };
+        for f in files {
+            let gone = f.and_then(
+                |f| match f.file_name().to_string_lossy().starts_with(&starts) {
+                    true => fs::remove_file(f.path()),
+                    false => Ok(()),
+                },
+            );
+            if let Err(e) = gone {
+                told(e);
             }
         }
     }
@@ -296,7 +305,9 @@ fn from_server(
     let _ = fs::remove_file(&part);
     let Some(rgba) = made else { return Made::None };
     if let Some(bytes) = thumb::encode(&rgba) {
-        let _ = write_atomic(&file_at(cache, id, side), &bytes);
+        lucidra_sources::open::keep(&item.source, || {
+            write_atomic(&file_at(cache, id, side), &bytes)
+        });
     }
     Made::Picture(rgba)
 }

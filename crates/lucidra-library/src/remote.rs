@@ -54,6 +54,8 @@ impl Shelf {
     /// Removes the server from the catalog, and its thumbnails and copies from `cache`; `false`: not all of
     /// it went.
     pub fn close(&self, source: Source, cache: &Path) -> bool {
+        // (first: from here on nothing of it is written)
+        lucidra_sources::open::disconnect(&source);
         self.ask(Write::Close(source)).is_some()
             && thumbs::forget_server(cache, &source).is_ok()
             && lucidra_sources::open::clear(&source).is_ok()
