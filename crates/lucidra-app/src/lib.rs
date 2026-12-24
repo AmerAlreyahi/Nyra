@@ -7,6 +7,8 @@ pub mod app;
 pub mod context;
 pub mod covers;
 pub mod current;
+#[cfg(windows)]
+pub mod direct3d;
 pub mod fades;
 pub mod files;
 pub mod film_frames;

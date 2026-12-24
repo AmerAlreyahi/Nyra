@@ -24,3 +24,13 @@ Remove this folder and the patch line when iced does the same.
 One change, marked `NYRA:` in `src/lib.rs`, with its reasons in `src/reveal.rs`: on Windows the window stays off the
 screen until a frame of it has been presented, and up to `reveal::hold` longer for the photo or film it was opened with.
 Guard: `crates/lucidra-app/tests/start_side_by_side.rs`.
+
+## wgpu-hal 27.0.4 (MIT or Apache-2.0, texts in its folder)
+
+Direct3D 11 on Windows, in the place of OpenGL there (`Backends::GL`): the folder `src/dx11`, ours, and the lines marked
+`NYRA:` in `src/lib.rs`; `Cargo.toml` turns on the parts of the `windows` crate it calls. Everything above it (wgpu,
+iced, the glass) is unchanged. Why, and what it leaves out: ADR 0030 and the head of `src/dx11/mod.rs`. Guards: the
+tests in `crates/lucidra-app/src/direct3d.rs` and `tests/shaders_ahead.rs`, and every GPU test of the Windows CI job, which runs on it.
+
+After a change to a shader, or to wgpu, naga or iced, the shaders compiled ahead are made again on Windows:
+`LUCIDRA_UPDATE_SHADERS=1 cargo test -p lucidra-app --test shaders_ahead`.

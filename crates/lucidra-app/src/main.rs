@@ -188,6 +188,8 @@ fn main() -> ExitCode {
     }
     // (after the single-instance check: a launch that only hands its file over wakes nothing)
     if std::env::var("ICED_BACKEND").as_deref() != Ok("tiny-skia") {
+        #[cfg(windows)]
+        lucidra_app::direct3d::start();
         lucidra_platform::gpu::wake();
     }
     let code = match lucidra_app::run(options) {

@@ -5,14 +5,14 @@
 //! (docs/perf.md, "First real-hardware numbers, Windows 11": 600 ms / 176 MB against 360 ms /
 //! 152 MB for Vulkan alone). Opening one saves both.
 
-/// The backend to ask for when the user has not (`user`: their `WGPU_BACKEND`): DX12 on Windows
-/// (always there on Windows 10/11, ~33 MB less RAM than Vulkan; owner, 2026-12-12); elsewhere
-/// wgpu's own choice (`None`).
+/// The backend to ask for when the user has not (`user`: their `WGPU_BACKEND`): Direct3D 11 on Windows,
+/// which Nyra adds to wgpu in the place of OpenGL (ADR 0030: 70 MB less than Direct3D 12 and a third less
+/// time to the window; `dx12` still works); elsewhere wgpu's own choice (`None`).
 pub fn backend(user: Option<&std::ffi::OsStr>, windows: bool) -> Option<&'static str> {
     if user.is_some() || !windows {
         return None;
     }
-    Some("dx12")
+    Some("gl")
 }
 
 /// Sets `WGPU_BACKEND` as [`backend`] says. Call before any other thread exists.

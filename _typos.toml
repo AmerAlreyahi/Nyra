@@ -9,6 +9,7 @@ extend-exclude = [
     "vendor/iced_graphics/",
     "vendor/iced_wgpu/",
     "vendor/iced_winit/",
+    "vendor/wgpu-hal/",
     # Arabic UI strings and Arabic test text: not English.
     "crates/lucidra-app/src/i18n/ar.rs",
     # The other UI languages (owner's translations): not English. English stays checked.

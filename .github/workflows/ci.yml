@@ -114,6 +114,12 @@ jobs:
         run: |
           pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
           "LUCIDRA_ANGLE=$env:RUNNER_TEMP\angle" >> $env:GITHUB_ENV
+      # What draws in these tests is what draws the app there (ADR 0030); its software adapter on a runner.
+      - name: Direct3D 11 draws the GPU tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "WGPU_BACKEND=gl" >> $env:GITHUB_ENV
       # (the hosted Ubuntu image keeps ~14 GB free; clippy + the workspace's test binaries need more:
       # ubuntu-latest died with "No space left on device" in the linker. Remove the SDKs we never use.)
       - name: free runner disk (Linux)

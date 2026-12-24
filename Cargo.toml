@@ -45,3 +45,4 @@ opt-level = "s"
 iced_graphics = { path = "vendor/iced_graphics" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
 iced_winit = { path = "vendor/iced_winit" }
+wgpu-hal = { path = "vendor/wgpu-hal" }

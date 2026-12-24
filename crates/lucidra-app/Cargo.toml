@@ -72,7 +72,7 @@ rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"]
 raw-window-handle = "0.6"
 # The film's textures on the window's Direct3D 12 device (ADR 0029, `view/surface/card.rs`): wgpu-hal's own
 # version of the crate, already in the tree. MIT OR Apache-2.0.
-windows = { version = "0.58", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D12"] }
+windows = { version = "0.58", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12"] }
 
 # The exe's icon and version info (build.rs; Windows hosts only, so Linux/macOS never build it).
 # Writes an .rc and runs the SDK's rc.exe; no runtime code, nothing in the binary but the resource.
@@ -81,6 +81,9 @@ windows = { version = "0.58", default-features = false, features = ["Win32_Found
 winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
+# The window's own pipelines, made without a window (`direct3d::shaders_ahead`); the one iced itself uses.
+iced_wgpu = { version = "=0.14.0", default-features = false }
+cryoglyph = "0.1"
 serde_json = "1"
 # Font coverage of the string tables (already in the tree via cosmic-text; tests only).
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }

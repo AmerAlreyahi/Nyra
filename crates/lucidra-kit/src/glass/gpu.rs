@@ -547,6 +547,12 @@ pub fn make_in_place(on: bool) {
     IN_PLACE.store(on, Ordering::Relaxed);
 }
 
+/// The pipelines alone (`direct3d::shaders_ahead` collects their shaders). Whether they work.
+#[cfg(feature = "testing")]
+pub fn make(device: &wgpu::Device, format: wgpu::TextureFormat) -> bool {
+    Pipeline::new(device, format).supported
+}
+
 /// Taken by the thread that makes the pipeline.
 static MAKING: Mutex<()> = Mutex::new(());
 

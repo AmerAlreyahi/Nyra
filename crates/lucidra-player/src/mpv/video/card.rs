@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Films that never leave the graphics card (ADR 0029, Windows): mpv draws with its OpenGL renderer
 //! through ANGLE (OpenGL ES on Direct3D 11, shipped beside nyra.exe) into one of three textures the
-//! app's Direct3D 12 device can open, and a fence says when each is finished. The film is decoded by
+//! app's device can open, Direct3D 11 or 12, and a fence says when each is finished. The film is decoded by
 //! Windows' own decoder on the same device, so no frame passes through memory.
 //!
 //! The software renderer's way (mpv converts every frame on the processor, the app uploads it) cost
@@ -21,12 +21,11 @@ use std::sync::{Arc, OnceLock};
 use windows::Win32::Foundation::{E_FAIL, HMODULE};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Direct3D12::{D3D12CreateDevice, ID3D12Device};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
-    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter1, IDXGIFactory6,
-    IDXGIResource1,
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+    DXGI_GPU_PREFERENCE_MINIMUM_POWER, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
+    IDXGIAdapter1, IDXGIFactory6, IDXGIResource1,
 };
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -297,8 +296,12 @@ impl Card {
     pub fn open() -> Result<Card> {
         let angle = angle().ok_or_else(|| failed("no ANGLE beside the program"))?;
         let adapter = adapter()?;
+        // (no graphics card: the processor would play the card's part, dearer than mpv's own software way)
+        // SAFETY: a plain DXGI call.
+        if unsafe { adapter.GetDesc1()? }.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+            return Err(failed("no graphics card"));
+        }
         let (mut device, mut queue) = (None, None);
-        let mut level = D3D_FEATURE_LEVEL::default();
         let levels = [
             D3D_FEATURE_LEVEL_12_1,
             D3D_FEATURE_LEVEL_12_0,
@@ -315,16 +318,9 @@ impl Card {
                 Some(&levels),
                 D3D11_SDK_VERSION,
                 Some(&mut device),
-                Some(&mut level),
+                None,
                 Some(&mut queue),
             )?;
-            // No Direct3D 12 here, as in a virtual machine: the processor draws the window, and would
-            // read every frame back, 113 MB more than the software way for nothing. A card of level 12
-            // has it; an older one is asked, with no device wanted (80 ms, so not everyone is).
-            if level.0 < D3D_FEATURE_LEVEL_12_0.0 {
-                let none: *mut Option<ID3D12Device> = std::ptr::null_mut();
-                D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, none)?;
-            }
             let device = device.ok_or_else(|| failed("no Direct3D 11 device"))?;
             let queue = queue
                 .ok_or_else(|| failed("no Direct3D 11 context"))?
