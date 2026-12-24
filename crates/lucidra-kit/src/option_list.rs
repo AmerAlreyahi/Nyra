@@ -304,7 +304,7 @@ fn current_bar<'a, Message: 'a>() -> Element<'a, Message> {
 
 /// A menu (the design's tray menu): `widget_e::MENU_W` wide, its `items` and
 /// `separator`s on the widget surface with `radius::MENU` corners, 4 px in
-/// (`p-1`, inside the 1 px edge). As tall as `menu_height` says.
+/// (`p-1`, inside the 1 px edge).
 pub fn menu<'a, Message: 'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     surface(Material::Widget, radius::MENU, column(items))
         .padding(MENU_PAD)
@@ -383,18 +383,12 @@ pub fn floating_item<'a, Message: Clone + 'a>(
 pub const ITEM_H: f32 = 32.0;
 const MENU_PAD: f32 = 5.0;
 const SEPARATOR_PAD: [f32; 2] = [4.0, 8.0];
-const SEPARATOR_H: f32 = 9.0;
 /// The room before the check mark (`ml-1`), before the hint (`pl-2`) and in a
 /// row (`px-2`); the check's size (`w-3`).
 const CHECK_GAP: f32 = 4.0;
 const HINT_GAP: f32 = 8.0;
 const ITEM_PAD: f32 = 8.0;
 const CHECK: f32 = 12.0;
-
-/// A menu of `items` rows and `separators` lines: its height.
-pub fn menu_height(items: usize, separators: usize) -> f32 {
-    2.0 * MENU_PAD + items as f32 * ITEM_H + separators as f32 * SEPARATOR_H
-}
 
 /// Where a menu of `menu` size opens for a pointer at `at`: there, kept `edge` px inside `room`.
 pub fn place(at: iced::Point, menu: iced::Size, room: iced::Size, edge: f32) -> iced::Point {
@@ -622,28 +616,15 @@ pub fn action<'a, Message: Clone + 'a>(r: ActionRow<'a, Message>) -> Element<'a,
         parts.reverse();
     }
     let content = row(parts).spacing(len(ACTION_SPACE)).align_y(Center);
-    pick_row(
-        content.into(),
-        len(ACTION_H),
-        r.focused.then_some(Mark::Fill),
-        r.press,
-    )
-}
-
-/// How a menu row shows the keyboard's row: a soft accent fill (More, the area menu) or an accent
-/// ring (the Pin drop-down).
-#[derive(Clone, Copy)]
-enum Mark {
-    Fill,
-    Ring,
+    pick_row(content.into(), len(ACTION_H), r.focused, r.press)
 }
 
 /// The one row of every action-style menu: `content` in a full-width `height` button, hover fill,
-/// the keyboard's row marked as `focused` says, dimmed rows (no `press`) not reacting.
+/// the keyboard's row (`focused`) in a soft accent, dimmed rows (no `press`) not reacting.
 fn pick_row<'a, Message: Clone + 'a>(
     content: Element<'a, Message>,
     height: f32,
-    focused: Option<Mark>,
+    focused: bool,
     press: Option<Message>,
 ) -> Element<'a, Message> {
     use button::Status;
@@ -656,18 +637,14 @@ fn pick_row<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hovered = live && matches!(status, Status::Hovered | Status::Pressed);
                 let fill = match (focused, hovered) {
-                    (Some(Mark::Fill), _) => Some(c().accent_soft),
+                    (true, _) => Some(c().accent_soft),
                     (_, true) => Some(c().hover),
                     _ => None,
                 };
-                let edge = Border::default().rounded(half(radius::MENU_ITEM));
                 button::Style {
                     background: fill.map(Into::into),
                     text_color: c().text,
-                    border: match focused {
-                        Some(Mark::Ring) => edge.width(len(2.0)).color(c().accent),
-                        _ => edge,
-                    },
+                    border: Border::default().rounded(half(radius::MENU_ITEM)),
                     ..button::Style::default()
                 }
             }),
@@ -675,57 +652,6 @@ fn pick_row<'a, Message: Clone + 'a>(
         press,
     )
     .into()
-}
-
-/// One row of a described menu (the Pin drop-down): icon, a title and one hint line under it.
-pub struct DescribedRow<'a, Message> {
-    pub glyph: char,
-    pub title: &'a str,
-    pub hint: &'a str,
-    pub focused: bool,
-    pub press: Option<Message>,
-}
-
-/// A described row's height.
-pub const DESCRIBED_H: f32 = 48.0;
-
-pub fn described<'a, Message: Clone + 'a>(r: DescribedRow<'a, Message>) -> Element<'a, Message> {
-    let live = r.press.is_some();
-    let ink = move |colour: iced::Color| if live { colour } else { faded(colour, 0.38) };
-    let (title_role, hint_role) = (Role::CONTROL, Role::ROW_DESC);
-    let bold = iced::Font {
-        weight: iced::font::Weight::Bold,
-        ..font(title_role)
-    };
-    let words = column![
-        text(r.title)
-            .size(super::text::size(title_role))
-            .font(bold)
-            .color(ink(c().text)),
-        text(r.hint)
-            .size(super::text::size(hint_role))
-            .font(font(hint_role))
-            .color(ink(c().text_sub)),
-    ]
-    .spacing(len(1.0))
-    .width(Fill);
-    let mut parts: Vec<Element<'a, Message>> = vec![
-        container(glyph(r.glyph, live))
-            .width(len(20.0))
-            .center_x(len(20.0))
-            .into(),
-        words.into(),
-    ];
-    if super::dir::rtl() {
-        parts.reverse();
-    }
-    let content = row(parts).spacing(len(ACTION_SPACE)).align_y(Center);
-    pick_row(
-        content.into(),
-        len(DESCRIBED_H),
-        r.focused.then_some(Mark::Ring),
-        r.press,
-    )
 }
 
 /// The foot of an action menu: a hairline and one 28 px line of `words` in

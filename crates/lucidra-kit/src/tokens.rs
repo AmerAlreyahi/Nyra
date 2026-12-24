@@ -69,12 +69,6 @@ pub mod settings {
     /// Gap between a block's text and its cards, and between cards in a grid (`extra.css` `.chcs`, `r2.css` `.tgrid`/`.lgrid`).
     pub const BLOCK_GAP: f32 = 12.0;
     pub const CARD_GAP: f32 = 12.0;
-    /// Choice card dimensions (`extra.css` `.chc`, `r2.css` `.chc.v`).
-    pub const CHOICE_PAD: f32 = 14.0;
-    pub const CHOICE_TILE: f32 = 36.0;
-    pub const CHOICE_ICON: f32 = 18.0;
-    pub const CHOICE_WIDE_H: f32 = 92.0;
-    pub const CHOICE_TALL_H: f32 = 136.0;
     /// Appearance mini-window heights (16:10 at 3-col mode and 5-col theme/look widths) and card padding.
     pub const MINI_MODE_H: f32 = 140.0;
     pub const MINI_THEME_H: f32 = 82.0;
@@ -111,9 +105,6 @@ pub mod size {
     pub const KEYCAP_H: f32 = 24.0;
     pub const CTA_H: f32 = 44.0;
     pub const ICON: f32 = 16.0;
-    /// A side panel's closed handle (`edge_slide::handle`): its width and height, and its arrow.
-    pub const HANDLE: (f32, f32) = (22.0, 64.0);
-    pub const HANDLE_ARROW: f32 = 14.0;
     pub const ICON_SMALL: f32 = 14.0;
     pub const DOT: f32 = 6.0;
     pub const TOAST_DOT: f32 = 8.0;
@@ -301,7 +292,6 @@ pub mod widget_e {
     /// Current-row start indicator bar (`.mr.cur::before`).
     pub const CURRENT_BAR_W: f32 = 3.0;
     pub const CURRENT_BAR_H: f32 = 16.0;
-    pub const STRIP_HEAD_BTN: f32 = 22.0;
 }
 // === end widgets style E ===
 
@@ -330,7 +320,7 @@ pub mod media {
     /// `SCRIM_BOTTOM`: clear to 45 % black at the bottom edge, 176 px tall.
     pub const SCRIM_BOTTOM_ALPHA: f32 = 0.45;
     pub const SCRIM_BOTTOM_H: f32 = 176.0;
-    /// `CARD_EDGE` on light themes (Daylight): a floating card's 1 px edge over media (dark
+    /// On light themes (Daylight): a floating card's 1 px edge over media (dark
     /// themes use `rim`).
     pub const CARD_EDGE_LIGHT: Color = Color::from_rgba8(15, 23, 42, 0.18);
     /// `SELECT_RING` (§8.2): a 2 px `accent` ring outside a 2 px `widget` gap, round a tile of
@@ -466,9 +456,6 @@ pub mod player {
     pub const THIN: f32 = 3.0;
     pub const THIN_HOT: f32 = 6.0;
     pub const THIN_HIT: f32 = 14.0;
-    pub const MINI_AUDIO: (f32, f32) = (360.0, 88.0);
-    pub const MINI_ART: f32 = 64.0;
-    pub const MINI_PAD: f32 = 12.0;
     pub const PROGRESS_MAX: f32 = 480.0;
     pub const QUEUE_ROW: f32 = 52.0;
     pub const QUEUE_ART: f32 = 40.0;

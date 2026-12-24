@@ -97,16 +97,7 @@ pub enum Join {
     Above,
 }
 
-impl Join {
-    /// The edge the neighbour sees: the opposite one.
-    pub fn facing(self) -> Join {
-        match self {
-            Join::Below => Join::Above,
-            Join::Above => Join::Below,
-            Join::None => Join::None,
-        }
-    }
-}
+impl Join {}
 
 /// The corner radius on a joined edge: small, so two trays read as one piece.
 pub const JOIN_RADIUS: f32 = 8.0;

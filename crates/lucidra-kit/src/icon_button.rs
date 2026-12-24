@@ -108,31 +108,6 @@ pub fn quiet_close_with<'a, Message: Clone + 'a>(
     made(glyph_text(glyph), look, state, on_press)
 }
 
-/// Style E small quiet round button (Steps strip header `+` / `x`: 22x22,
-/// 14 px glyph, `text_muted` at rest, `hover` + `text` under the cursor).
-pub fn quiet_small<'a, Message: Clone + 'a>(
-    glyph: char,
-    focused: bool,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    let look = Look {
-        corner: radius::FULL,
-        side: widget_e::STRIP_HEAD_BTN,
-        quiet: true,
-        ..Look::SQUARE_E
-    };
-    let state = State {
-        active: false,
-        focused,
-    };
-    made(
-        text(glyph).font(FONT).size(len(size::ICON_SMALL)),
-        look,
-        state,
-        on_press,
-    )
-}
-
 /// Quiet hover style shared across floating-widget controls (Snip toolbar, recording bar,
 /// result widgets): transparent at rest, `c().hover` under the cursor, `c().accent_soft` +
 /// `c().accent` only when `active` (ON), with the control's own `corner` radius and a 2 px

@@ -46,17 +46,6 @@ const fn hex(rgb: u32) -> Color {
     Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-pub const PRISM: Look = Look {
-    id: "prism",
-    name: "Liquid Prism",
-    kind: Kind::Glow,
-    glow: [
-        Color::from_rgba8(125, 211, 252, 0.42),
-        Color::from_rgba8(167, 139, 250, 0.25),
-    ],
-    preview: &[hex(0x38bdf8), hex(0xffffff), hex(0xa78bfa)],
-};
-
 /// The owner's own colours as the main look (owner, 2026-11-03): drawn exactly as
 /// a Custom pair is (`Active::Custom`: the Spectrum's alphas).
 pub const SAPPHIRE_GLOW: Look = Look {
@@ -164,20 +153,7 @@ pub const HUD: Look = Look {
     preview: &[hex(0xffffff), hex(0x7dd3fc)],
 };
 
-pub const FROST: Look = Look {
-    id: "frost",
-    name: "Stealth Frost",
-    kind: Kind::Bezel,
-    glow: [
-        Color::from_rgba8(255, 255, 255, 0.42),
-        Color::from_rgba8(255, 255, 255, 0.07),
-    ],
-    preview: &[hex(0xe2e8f0), hex(0x64748b)],
-};
-
-/// The Settings cards. Stealth Frost (`FROST`, owner 2026-10-30) and Liquid
-/// Prism (`PRISM`, owner 2026-11-03: Sapphire Glow replaces it) have no card; a
-/// config that has them ("mono", "aurora") still shows and uses them.
+/// The Settings cards.
 pub const LOOKS: [&Look; 9] = [
     &SAPPHIRE_GLOW,
     &SPECTRUM,

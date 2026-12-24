@@ -385,7 +385,7 @@ pub fn scrims<'a, M: 'a>(
     layers.into()
 }
 
-/// A floating card's 1 px edge over media (`CARD_EDGE`): a dark hairline on light themes
+/// A floating card's 1 px edge over media: a dark hairline on light themes
 /// (`divider` vanishes against a white photo), the theme's `rim` on dark ones.
 pub fn card_edge() -> Color {
     match themes::current().light {

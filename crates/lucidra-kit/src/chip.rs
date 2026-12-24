@@ -16,8 +16,6 @@ const SMALL: f32 = 4.0;
 
 /// Padding of the player status chip (`ab_chip`, design `player-ab-loop`).
 const AB_PAD: [f32; 2] = [4.0, 10.0];
-/// Horizontal spacing beside each player status chip in the transport row.
-pub const AB_GAP: f32 = 4.0;
 
 /// Player status chip (`A–B`, `A…`, `Loop`; design `player-ab-loop`): `Role::CONTROL` accent text
 /// on `accent_soft`, padded 4×10 px, pill-rounded. Shared by the design crate and the app.
@@ -31,16 +29,6 @@ pub fn ab_chip<'a, Message: 'a>(label: impl Into<String>) -> Element<'a, Message
                 .border(Border::default().rounded(radius::FULL))
         })
         .into()
-}
-
-/// Measured logical width of [`ab_chip`] for `label` (text width + horizontal padding).
-pub fn ab_chip_width(label: &str) -> f32 {
-    (super::text::width(
-        label,
-        super::text::size(Role::CONTROL),
-        super::text::font(Role::CONTROL),
-    ) + 2.0 * AB_PAD[1])
-        .ceil()
 }
 
 /// Mono on `accent_soft` (the setup's version): 10.5 px / 500, 2x8 px, 20 px tall.

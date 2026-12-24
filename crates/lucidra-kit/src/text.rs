@@ -272,17 +272,6 @@ pub fn cut_middle(s: &str, size: f32, font: Font, room: f32) -> String {
     with(lo)
 }
 
-/// The first of `texts` (longest first) that fits `room` px on one line at
-/// `size` in the UI font, else the last: a placeholder is never cut off.
-pub fn fitting<'a>(texts: &[&'a str], size: f32, room: f32) -> &'a str {
-    let fits = |t: &&str| width(t, size, ui_font()) <= room;
-    texts
-        .iter()
-        .copied()
-        .find(fits)
-        .unwrap_or(texts[texts.len() - 1])
-}
-
 /// How many lines `s` takes at `size` px in `font`, wrapped at `wrap` px.
 pub fn lines(s: &str, size: f32, font: Font, wrap: f32) -> usize {
     laid_out(s, size, font, Some(wrap)).0
@@ -456,55 +445,6 @@ pub fn error<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
 /// clips it (text fields): Arabic with every vowel mark stays inside
 /// (Noto Sans Arabic inks about 1.6 times its size).
 pub const LINE: f32 = 1.7;
-
-/// The line height of `styled` text (times its size).
-pub const LINKED_LINE: f32 = 1.65;
-
-/// How a run of `styled` text is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ink {
-    /// The secondary text colour.
-    Plain,
-    /// The main text colour, 600 (a bold label).
-    Strong,
-    /// A key or name (inline code): mono on `hover`, radius 4.
-    Key,
-}
-
-/// Notes text (the What's new card): runs of `Ink`, links in the accent that
-/// reach `on_link` only when clicked, in `role`, wrapped.
-pub fn styled<'a, Message: 'a>(
-    parts: impl IntoIterator<Item = (&'a str, Ink, Option<&'a str>)>,
-    role: Role,
-    on_link: impl Fn(String) -> Message + 'a,
-) -> iced::Element<'a, Message> {
-    use iced::widget::{rich_text, span};
-    let c = &themes::current().c;
-    let spans: Vec<iced::widget::text::Span<'a, String>> = (parts.into_iter())
-        .map(|(s, ink, link)| {
-            let run = match ink {
-                Ink::Plain => span(s).color(c.text_sub),
-                Ink::Strong => span(s).color(c.text).font(weight(Weight::Semibold)),
-                Ink::Key => span(s)
-                    .color(c.text)
-                    .font(mono(Weight::Medium))
-                    .background(c.hover)
-                    .border(iced::Border::default().rounded(4.0))
-                    .padding([0.0, 3.0]),
-            };
-            match link {
-                Some(url) => run.color(c.accent).underline(true).link(url.to_string()),
-                None => run,
-            }
-        })
-        .collect();
-    rich_text(spans)
-        .size(role.size)
-        .font(font(role))
-        .line_height(LINKED_LINE)
-        .on_link_click(on_link)
-        .into()
-}
 
 /// `s` in `role` with the byte ranges `marks` (the words a search matched) in the accent, bold
 /// (the search card's title). No marks: plain `text`.

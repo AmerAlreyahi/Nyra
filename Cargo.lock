@@ -2723,7 +2723,6 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "image",
- "libc",
  "lofty",
  "lucidra-core",
  "lucidra-media",
@@ -2814,7 +2813,6 @@ dependencies = [
  "lucidra-library",
  "lucidra-media",
  "lucidra-tag",
- "serde_json",
 ]
 
 [[package]]

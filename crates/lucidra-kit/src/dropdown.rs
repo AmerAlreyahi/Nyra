@@ -69,19 +69,6 @@ pub fn dropdown<'a, Message: Clone + 'a, T: ToString + PartialEq + Clone + 'a>(
     })
 }
 
-/// A menu button (the design's "···"): an elevated square with the ellipsis
-/// that opens a menu of `rows` (label, whether it removes, what it sends),
-/// `width` wide, hanging from the button's end edge; a removing row is in
-/// the danger colour and sits after a hairline. A press closes the menu.
-pub fn menu_button<'a, Message: Clone + 'a>(
-    rows: Vec<(String, bool, Message)>,
-    width: f32,
-) -> Element<'a, Message> {
-    use super::icon::{Icon, icon};
-    let opener = container(icon(Icon::More, size::ICON_SMALL).color(c().text)).padding([7.0, 14.0]);
-    menu(opener, rows, width)
-}
-
 /// `menu_button` with a words opener (the Steps sidebar's "Add step"): `glyph` and
 /// `label`, as wide as its room, opening the same menu of `rows`.
 pub fn menu_labelled<'a, Message: Clone + 'a>(
