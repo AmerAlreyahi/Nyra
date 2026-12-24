@@ -16,3 +16,6 @@ same player. Built as Immich is (`docs/specs/immich.md`). Checked with Navidrome
 | AC-SUB-9 | Disconnect removes the password, the songs, their covers, and takes them out of the queue; nothing on the server changes. |
 
 Not in it: editing playlists, ratings, downloads for offline, choosing a transcoding.
+
+Built: 1, 2, 3, 4, 7, 9. Not yet: 5 (telling the server what is played), 6 (playlists). 8: hearts come in with a sync and can be
+sent, but Music has no heart to press yet, for local songs either.

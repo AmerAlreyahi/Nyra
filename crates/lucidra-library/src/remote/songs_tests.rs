@@ -124,22 +124,20 @@ fn ac_sub_2_songs_stand_in_music_with_albums_and_artists() {
             item: [4; 16]
         }
     );
-    let own = words(&l.dir, &at).unwrap();
+    let own = super::song(&l.dir, &at).unwrap();
     assert_eq!(
-        own,
-        ("id/4".into(), Some("al-Leaves".into())),
-        "what it is asked for by"
+        (&*own.id, own.cover.as_deref()),
+        ("id/4", Some("al-Leaves"))
     );
     assert_eq!(
-        words(
-            &l.dir,
-            &Remote {
-                source: S,
-                item: [9; 16]
-            }
-        ),
-        None
+        (&*own.title, own.seconds, own.track),
+        ("Tone 4", Some(5), Some(4))
     );
+    let other = Remote {
+        source: S,
+        item: [9; 16],
+    };
+    assert_eq!(super::song(&l.dir, &other), None);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub use lucidra_core::settings::ReplayGain;
 
 /// The audio options the engine applies (mpv options, AC-AUDIO-4).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct AudioOptions {
     pub gapless: bool,
     pub replaygain: ReplayGain,
@@ -15,6 +15,8 @@ pub struct AudioOptions {
     pub muted: bool,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-audio` use `"null"`.
     pub audio_out: Option<String>,
+    /// Where a server's song is ([`crate::FindAddress`]); asked on the engine's own thread, it may block.
+    pub server: Option<crate::FindAddress>,
     /// Nothing playing this long: [`Event::IdleTimeout`] (ADR 0010 §3; 10 min; tests shorten it).
     pub idle_after: std::time::Duration,
 }
@@ -27,6 +29,7 @@ impl Default for AudioOptions {
             volume: 80,
             muted: false,
             audio_out: None,
+            server: None,
             idle_after: std::time::Duration::from_secs(600),
         }
     }

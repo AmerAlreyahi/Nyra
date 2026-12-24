@@ -10,7 +10,7 @@ use iced::futures::channel::mpsc;
 use iced::{Subscription, Task};
 use lucidra_platform::os_media::metadata::secs;
 use lucidra_platform::os_media::{Backend, Cover, Event, Metadata, OsMedia, Playback, Throttle};
-use lucidra_player::tags::{self, Art};
+use lucidra_player::tags::Art;
 
 use crate::current::Item;
 use crate::player::Player;
@@ -331,7 +331,7 @@ impl Controller {
             self.cover_bytes = None;
             task = Task::perform(
                 crate::jobs::blocking("lucidra-os-cover", move || {
-                    tags::cover(&art).map(Arc::<[u8]>::from)
+                    crate::servers::cover(&art).map(Arc::<[u8]>::from)
                 }),
                 move |res| Msg::Cover(ckey, res.flatten()),
             );

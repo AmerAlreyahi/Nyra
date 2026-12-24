@@ -13,8 +13,8 @@ use serde::de::DeserializeOwned;
 pub enum Fault {
     /// No answer (its words, for the details).
     Unreachable(String),
-    /// Something answered, but not an Immich server.
-    NotImmich,
+    /// Something answered, but not a server of this kind.
+    OtherServer,
     /// Older than [`OLDEST`].
     TooOld(String),
     WrongKey,
@@ -44,6 +44,7 @@ pub struct Server {
     pub user: String,
     pub photos: u64,
     pub videos: u64,
+    pub songs: u64,
 }
 
 /// What a photo's own data says of it.
@@ -135,7 +136,7 @@ impl Immich {
         }
         let v: Version = match self.get("/server/version") {
             Err(Fault::Unreachable(e)) => return Err(Fault::Unreachable(e)),
-            Err(_) => return Err(Fault::NotImmich),
+            Err(_) => return Err(Fault::OtherServer),
             Ok(v) => v,
         };
         let version = format!("{}.{}.{}", v.major, v.minor, v.patch);
@@ -143,7 +144,7 @@ impl Immich {
             return Err(Fault::TooOld(version));
         }
         let user: User = self.get("/users/me")?;
-        let user_id = remote::unhex(&user.id).ok_or(Fault::NotImmich)?;
+        let user_id = remote::unhex(&user.id).ok_or(Fault::OtherServer)?;
         let n: Count = self.get("/assets/statistics?visibility=timeline")?;
         Ok(Server {
             version,
@@ -151,6 +152,7 @@ impl Immich {
             user: user.name,
             photos: n.images,
             videos: n.videos,
+            songs: 0,
         })
     }
 
@@ -299,7 +301,7 @@ fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result
     let mut text = Vec::new();
     let mut body = answer.into_body().into_reader().take(LONGEST);
     (body.read_to_end(&mut text)).map_err(|e| Fault::Unreachable(e.to_string()))?;
-    serde_json::from_slice(&text).map_err(|_| Fault::NotImmich)
+    serde_json::from_slice(&text).map_err(|_| Fault::OtherServer)
 }
 
 /// The server and one of its users, in 16 bytes (ADR 0031 §2).

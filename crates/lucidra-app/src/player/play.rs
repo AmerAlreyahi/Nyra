@@ -193,9 +193,15 @@ impl Player {
                 fx.save = true;
             }
             Event::Failed { path, message } => {
+                // (a server that is not there: none of its songs is tried one by one)
+                let source = lucidra_core::remote::source_of(&path)
+                    .filter(|_| message.starts_with(crate::servers::DOWN));
+                let gone = |p: &Path| {
+                    p == path || source.is_some() && lucidra_core::remote::source_of(p) == source
+                };
                 for i in 0..self.queue.len() {
                     if let Some(t) = self.queue.get_mut(i)
-                        && t.path == path
+                        && gone(&t.path)
                     {
                         t.failed = true;
                     }
@@ -209,7 +215,10 @@ impl Player {
                     return self.play_index(i, 0.0, false, p);
                 }
                 self.stop_engine();
-                self.failure = Some(Failure::Unplayable(message));
+                self.failure = Some(match source {
+                    Some(_) => Failure::Server(message),
+                    None => Failure::Unplayable(message),
+                });
                 fx.go_music = true;
             }
             // (a resume that raced the idle timeout: keep the engine)

@@ -100,7 +100,14 @@ fn art_key(t: &Tags) -> Option<String> {
     Some(match t.art.as_ref()? {
         Art::Folder(p) => p.to_string_lossy().into_owned(),
         Art::Embedded(p) => {
-            let dir = p.parent().map(|d| d.to_string_lossy()).unwrap_or_default();
+            // (a server's song has a folder of its own in its album's)
+            let up = if lucidra_core::remote::is_remote(p) {
+                2
+            } else {
+                1
+            };
+            let dir = p.ancestors().nth(up).map(Path::to_string_lossy);
+            let dir = dir.unwrap_or_default();
             match &t.album {
                 Some(album) => format!("{dir}\u{0}{album}"),
                 None => p.to_string_lossy().into_owned(),
@@ -123,6 +130,8 @@ pub enum Failure {
     Missing(String),
     /// mpv would not start (its message).
     Start(String),
+    /// The songs are on a server that is not there (what it was asked and said).
+    Server(String),
     /// No track in the queue could be played (the last message).
     Unplayable(String),
 }
@@ -422,6 +431,7 @@ pub fn options(p: &settings::Player) -> AudioOptions {
         audio_out: std::env::var("LUCIDRA_AUDIO_OUT")
             .ok()
             .filter(|ao| !ao.is_empty()),
+        server: Some(crate::servers::song),
         ..AudioOptions::default()
     }
 }

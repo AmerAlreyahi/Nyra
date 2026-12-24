@@ -61,9 +61,11 @@ impl Library {
     /// the pool run as in the app; their results go to a channel nobody reads).
     /// How many items of the server are in the catalog.
     pub fn server_items(&self, source: &lucidra_core::remote::Source) -> u64 {
-        let root = lucidra_core::remote::root(source);
         let Some(cat) = &self.catalog else { return 0 };
-        let at = cat.roots.iter().position(|r| r.path == root);
+        let at = cat
+            .roots
+            .iter()
+            .position(|r| lucidra_core::remote::source_of(&r.path).as_ref() == Some(source));
         at.map_or(0, |i| u64::from(cat.dirs[cat.root_dirs[i] as usize].total))
     }
 

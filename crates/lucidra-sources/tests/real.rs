@@ -65,13 +65,13 @@ fn ac_imm_a_real_server_is_read_whole() {
 #[test]
 #[ignore = "needs a server"]
 fn ac_sub_a_real_music_server_is_read_whole() {
-    use lucidra_sources::subsonic::{Fault, Subsonic};
+    use lucidra_sources::{immich::Fault, subsonic::Subsonic};
     let of = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
     let (base, user) = (of("NYRA_SUBSONIC"), of("NYRA_SUBSONIC_USER"));
     let c = Subsonic::new(&base, &user, &of("NYRA_SUBSONIC_PASSWORD"));
     println!("{:?}", c.check().unwrap());
     let wrong = Subsonic::new(&base, &user, "wrong");
-    assert_eq!(wrong.check(), Err(Fault::WrongPassword));
+    assert_eq!(wrong.check(), Err(Fault::WrongKey));
     let songs = c.songs(0).unwrap();
     assert_eq!(songs.len() as u64, c.scan().unwrap().unwrap().songs);
     assert_eq!(c.songs(songs.len() as u32).unwrap(), []);

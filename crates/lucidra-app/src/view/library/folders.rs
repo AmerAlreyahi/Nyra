@@ -54,11 +54,11 @@ pub(super) fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
     for (ri, root) in cat.roots.iter().enumerate() {
         let st = lib.states.get(&root.id).copied();
         let offline = st == Some(RootState::Offline);
-        let server = state.server_name(&root.path);
+        let server = lucidra_core::remote::source_of(&root.path).and_then(|id| state.server(&id));
         let name = root_name(state, &root.path);
         // (a server's own path is Nyra's number for it: its kind says more)
         let place = match server {
-            Some(_) => crate::settings_search::SERVERS[0].to_string(),
+            Some(server) => crate::servers::kind_name(server.kind).to_string(),
             None => root.path.to_string_lossy().into_owned(),
         };
         let badge: Element<'a, Message> = match offline {

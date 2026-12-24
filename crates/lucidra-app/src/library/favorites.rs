@@ -34,9 +34,8 @@ impl Library {
             by.entry(part(source)).or_default().push(part(item));
         }
         let ask = move || {
-            by.iter().all(|(source, items)| {
-                lucidra_sources::open::server(source).is_some_and(|s| s.favorite(items, on).is_ok())
-            })
+            by.iter()
+                .all(|(source, items)| crate::servers::heart(source, items, on))
         };
         Task::perform(crate::jobs::blocking("nyra-heart", ask), move |ok| {
             Msg::Hearted(ids.clone(), on, ok == Some(true))

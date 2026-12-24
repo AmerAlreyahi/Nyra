@@ -75,7 +75,7 @@ pub fn of(
     };
     let facts = open::server(&at.source)
         .filter(|_| !ticket.cancelled())
-        .and_then(|s| s.facts(&at.item).ok());
+        .and_then(|s| s.photos()?.facts(&at.item).ok());
     if large {
         lucidra_media::image::open_with(&shown, room, false, ticket, |step| {
             if let Ok(Step::Screen(px)) = step {

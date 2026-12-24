@@ -37,18 +37,24 @@ fn press<T>(
     s: &mut State,
     at: &str,
     key: &str,
-    ask: impl FnOnce(String, String) -> Result<T, Trouble>,
+    ask: impl FnOnce(Given) -> Result<T, Trouble>,
     then: fn(u64, Result<T, Trouble>) -> Msg,
 ) {
     send(s, Msg::Address(at.into()));
     send(s, Msg::Key(key.into()));
-    let answer = ask(address::base(at).unwrap(), key.into());
+    let form = s.servers.form.as_ref().unwrap();
+    let answer = ask(given(form.kind, at, &form.user, key));
     let n = s.servers.press;
     send(s, then(n, answer));
 }
 
-fn check(at: String, key: String) -> Result<Server, Trouble> {
-    Immich::new(&at, &key).check().map_err(Trouble::Server)
+fn given(kind: ServerKind, at: &str, user: &str, key: &str) -> Given {
+    Given {
+        kind,
+        at: address::base(at).unwrap(),
+        user: user.into(),
+        key: key.into(),
+    }
 }
 
 #[test]
@@ -57,7 +63,7 @@ fn ac_imm_1_nothing_is_asked_without_a_server() {
     assert!(s.settings.servers.is_empty() && s.servers.form.is_none());
     let _ = s.open_servers();
     // the form alone asks nobody either, and says what is missing
-    send(&mut s, Msg::Ask(None));
+    send(&mut s, Msg::Ask(ServerKind::Immich, None));
     send(&mut s, Msg::Test);
     let answer = |s: &State| s.servers.form.as_ref().unwrap().answer.clone();
     assert_eq!(answer(&s), Some(Err(Trouble::BadAddress)));
@@ -75,7 +81,7 @@ fn ac_imm_1_nothing_is_asked_without_a_server() {
 #[test]
 fn ac_imm_2_the_test_answers_in_the_form_and_an_old_answer_is_dropped() {
     let (mut s, server) = (state(), server());
-    send(&mut s, Msg::Ask(None));
+    send(&mut s, Msg::Ask(ServerKind::Immich, None));
     press(&mut s, &server.base, "bad", check, Msg::Tested);
     let f = s.servers.form.clone().unwrap();
     assert_eq!(f.answer, Some(Err(Trouble::Server(Fault::WrongKey))));
@@ -91,7 +97,7 @@ fn ac_imm_2_the_test_answers_in_the_form_and_an_old_answer_is_dropped() {
 #[test]
 fn ac_imm_3_connect_keeps_the_key_in_the_keyring_alone_and_disconnect_forgets_it() {
     let (mut s, server) = (state(), server());
-    send(&mut s, Msg::Ask(None));
+    send(&mut s, Msg::Ask(ServerKind::Immich, None));
     press(&mut s, &server.base, "good", connect, Msg::Connected);
     assert!(s.servers.form.is_none());
     let saved = s.settings.servers[0].clone();
@@ -100,14 +106,14 @@ fn ac_imm_3_connect_keeps_the_key_in_the_keyring_alone_and_disconnect_forgets_it
         (saved.address.as_str(), saved.user.as_str()),
         (server.base.as_str(), "Amal")
     );
-    let kept = account(&id);
+    let kept = account(ServerKind::Immich, &id);
     assert_eq!(keys::load(&kept).as_deref(), Ok("good"));
     assert!(!format!("{:?}", s.settings.servers).contains("good"));
     assert!(open::server(&id).is_some());
     let root = remote::root(&id);
     assert_eq!(s.server_name(&root), Some(address::short(&server.base)));
     // connecting it again changes its key, not the list
-    send(&mut s, Msg::Ask(Some(id)));
+    send(&mut s, Msg::Ask(ServerKind::Immich, Some(id)));
     assert_eq!(s.servers.form.as_ref().unwrap().address, saved.address);
     press(&mut s, &server.base, "good", connect, Msg::Connected);
     assert_eq!(s.settings.servers.len(), 1);
@@ -125,8 +131,8 @@ fn ac_imm_3_connect_keeps_the_key_in_the_keyring_alone_and_disconnect_forgets_it
 #[test]
 fn ac_imm_3_a_connection_cancelled_on_its_way_is_not_kept() {
     let (mut s, server) = (state(), server());
-    send(&mut s, Msg::Ask(None));
-    let answer = connect(server.base.clone(), "good".into());
+    send(&mut s, Msg::Ask(ServerKind::Immich, None));
+    let answer = connect(given(ServerKind::Immich, &server.base, "", "good"));
     let n = s.servers.press;
     let _ = s.update(Message::Escape);
     assert!(
@@ -140,7 +146,7 @@ fn ac_imm_3_a_connection_cancelled_on_its_way_is_not_kept() {
 #[test]
 fn ac_imm_10_a_sync_that_failed_says_why_until_the_next() {
     let (mut s, server) = (state(), server());
-    send(&mut s, Msg::Ask(None));
+    send(&mut s, Msg::Ask(ServerKind::Immich, None));
     press(&mut s, &server.base, "good", connect, Msg::Connected);
     let id = s.settings.servers[0].id().unwrap();
     s.servers.set(id, Doing::Syncing(0));
@@ -220,4 +226,95 @@ fn ac_imm_11_a_servers_photo_is_not_changed() {
         s.prefs.trash.is_some(),
         "the file among them is still asked about"
     );
+}
+
+/// A music server with nothing on it; it takes any password.
+fn music() -> Fake {
+    Fake::new(|_| {
+        let ok = r#"{"subsonic-response":{"status":"ok","type":"navidrome","serverVersion":"0.66.0",
+            "scanStatus":{"scanning":false,"count":24,"lastScan":"x"}}}"#;
+        (200, ok.into())
+    })
+}
+
+#[test]
+fn ac_sub_1_a_music_server_is_connected_with_a_name_and_a_password() {
+    let (mut s, server) = (state(), music());
+    send(&mut s, Msg::Ask(ServerKind::Music, None));
+    send(&mut s, Msg::Address(server.base.clone()));
+    let answer = |s: &State| s.servers.form.as_ref().unwrap().answer.clone();
+    send(&mut s, Msg::Test);
+    assert_eq!(answer(&s), Some(Err(Trouble::NoUser)));
+    send(&mut s, Msg::User("Amal".into()));
+    send(&mut s, Msg::Test);
+    assert_eq!(answer(&s), Some(Err(Trouble::NoKey)));
+    press(&mut s, &server.base, " pass ", check, Msg::Tested);
+    let found = answer(&s).unwrap().unwrap();
+    assert_eq!((&*found.version, found.songs), ("navidrome 0.66.0", 24));
+    press(&mut s, &server.base, " pass ", connect, Msg::Connected);
+    let saved = s.settings.servers[0].clone();
+    assert_eq!((saved.kind, &*saved.user), (ServerKind::Music, "Amal"));
+    assert!(kind_name(saved.kind).starts_with("Navidrome"));
+    let id = saved.id().unwrap();
+    let kept = account(ServerKind::Music, &id);
+    assert_eq!(keys::load(&kept).as_deref(), Ok(" pass "));
+    assert!(open::server(&id).unwrap().music().is_some());
+    assert!(!format!("{:?} {:?}", s.settings.servers, open::server(&id)).contains("pass"));
+    // its password is changed under the same name
+    send(&mut s, Msg::Ask(ServerKind::Music, Some(id)));
+    assert_eq!(s.servers.form.as_ref().unwrap().user, "Amal");
+}
+
+#[test]
+fn ac_sub_9_its_songs_leave_the_queue_with_the_server() {
+    let (mut s, server) = (state(), music());
+    send(&mut s, Msg::Ask(ServerKind::Music, None));
+    send(&mut s, Msg::User("Amal".into()));
+    press(&mut s, &server.base, "p", connect, Msg::Connected);
+    let id = s.settings.servers[0].id().unwrap();
+    let song =
+        |n: u8| remote::music_root(&id).join(remote::song_rel("Sea", "Waves", &[n; 16], "a.mp3"));
+    let here = std::path::PathBuf::from("/m/here.mp3");
+    let list = vec![song(1), here.clone(), song(2)];
+    let _ = s.update(Message::Player(crate::player::Msg::Found(list, true)));
+    assert_eq!(s.player.current().unwrap().path, song(1));
+    send(&mut s, Msg::AskDisconnect(id));
+    send(&mut s, Msg::Disconnect);
+    let left: Vec<_> = s.player.queue.items().iter().map(|t| &t.path).collect();
+    assert_eq!(left, [&here]);
+    assert_eq!(s.player.current().unwrap().path, here);
+    let kept = &s.settings.player;
+    assert!(kept.queue.iter().all(|p| !p.starts_with("subsonic:")));
+}
+
+/// AC-SUB-7: a server that is not there: its songs are passed over together, a local one still plays, and with
+/// none left the card says it is the server.
+#[test]
+fn ac_sub_7_a_dead_servers_songs_are_not_tried_one_by_one() {
+    use crate::player::{Failure, Msg as P};
+    use lucidra_player::Event;
+    let song = |n: u8| {
+        remote::music_root(&[7; 16]).join(remote::song_rel("Sea", "Waves", &[n; 16], "a.mp3"))
+    };
+    let failed = |n: u8, why: &str| {
+        Message::Player(P::Engine(Event::Failed {
+            path: song(n),
+            message: why.into(),
+        }))
+    };
+    let here = std::path::PathBuf::from("/m/here.mp3");
+    let mut s = state();
+    let list = vec![song(1), song(2), here.clone(), song(3)];
+    let _ = s.update(Message::Player(P::Found(list, true)));
+    let _ = s.update(failed(1, &format!("{DOWN}x")));
+    assert_eq!(s.player.current().unwrap().path, here);
+    let mut s = state();
+    let _ = s.update(Message::Player(P::Found(vec![song(1), song(2)], true)));
+    let _ = s.update(failed(1, &format!("{DOWN}x")));
+    assert!(matches!(s.player.failure, Some(Failure::Server(_))));
+    // (one song that is gone says nothing of the others)
+    let mut s = state();
+    let _ = s.update(Message::Player(P::Found(vec![song(1), song(2)], true)));
+    let _ = s.update(failed(1, "server: no such song"));
+    assert_eq!(s.player.current().unwrap().path, song(2));
 }

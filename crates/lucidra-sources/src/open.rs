@@ -11,14 +11,51 @@ use std::time::{Duration, Instant};
 use lucidra_core::remote::{self, Remote, Source};
 
 use crate::immich::{Fault, Immich, Size};
+use crate::subsonic::Subsonic;
 
 /// How long a server that did not answer is left alone: a page full of tiles asks once, not once each.
 const REST: Duration = Duration::from_secs(10);
+/// How long a server that answered is taken to be there.
+const THERE: Duration = Duration::from_secs(30);
+/// The side covers are asked for in (px): the player's largest; tiles are made from it.
+const COVER: u32 = 1000;
+
+/// A connected server, by what it has.
+#[derive(Debug)]
+pub enum Client {
+    Photos(Immich),
+    Music(Subsonic),
+}
+
+impl Client {
+    pub fn base(&self) -> &str {
+        match self {
+            Client::Photos(c) => c.base(),
+            Client::Music(c) => c.base(),
+        }
+    }
+
+    pub fn photos(&self) -> Option<&Immich> {
+        match self {
+            Client::Photos(c) => Some(c),
+            Client::Music(_) => None,
+        }
+    }
+
+    pub fn music(&self) -> Option<&Subsonic> {
+        match self {
+            Client::Music(c) => Some(c),
+            Client::Photos(_) => None,
+        }
+    }
+}
 
 struct Open {
-    server: Arc<Immich>,
+    server: Arc<Client>,
     /// It did not answer then.
     down: RwLock<Option<Instant>>,
+    /// It was asked whether it is there, and said yes, then.
+    there: RwLock<Option<Instant>>,
     /// Still connected. Read-locked while something of the server's is put in its place on this computer,
     /// written once by [`disconnect`]: what comes after it is not kept.
     open: RwLock<bool>,
@@ -33,11 +70,12 @@ pub fn keep_in(cache: &Path) {
     let _ = CACHE.set(cache.join("remote"));
 }
 
-pub fn connect(source: Source, server: Arc<Immich>) {
+pub fn connect(source: Source, server: Arc<Client>) {
     let mut open = OPEN.write().unwrap_or_else(|e| e.into_inner());
     let entry = Open {
         server,
         down: RwLock::new(None),
+        there: RwLock::new(None),
         open: RwLock::new(true),
     };
     open.get_or_insert_default().insert(source, Arc::new(entry));
@@ -67,7 +105,7 @@ fn of(source: &Source) -> Option<Arc<Open>> {
 }
 
 /// The connected server `source`.
-pub fn server(source: &Source) -> Option<Arc<Immich>> {
+pub fn server(source: &Source) -> Option<Arc<Client>> {
     of(source).map(|o| o.server.clone())
 }
 
@@ -78,9 +116,52 @@ pub fn wake(source: &Source) {
     }
 }
 
+/// Whether the music server is there and still knows its user: asked at most twice a minute, before a song. (The
+/// player takes long to find that out, and does it again for each song.)
+pub fn ready(source: &Source) -> Result<(), Fault> {
+    let o = of(source).ok_or_else(|| Fault::Unreachable("not connected".into()))?;
+    let there = *o.there.read().unwrap_or_else(|e| e.into_inner());
+    if there.is_some_and(|t| t.elapsed() < THERE) {
+        return Ok(());
+    }
+    let answer = o.server.music().ok_or(Fault::Gone)?.ping();
+    *o.there.write().unwrap_or_else(|e| e.into_inner()) = answer.is_ok().then(Instant::now);
+    answer
+}
+
 /// Fetches item `at` to `to`, unless its server is resting.
 pub fn fetch(at: &Remote, size: Size, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), Fault> {
-    let Some(o) = of(&at.source) else {
+    get(&at.source, to, stop, &|server, part| {
+        let server = server.photos().ok_or(Fault::Gone)?;
+        server.fetch(&at.item, size, part, stop)
+    })
+}
+
+/// The picture a music server calls `word`, as a file here (fetched when it is not there yet). Songs of an
+/// album share one.
+pub fn cover(source: &Source, word: &str, stop: &dyn Fn() -> bool) -> Result<PathBuf, Fault> {
+    let lost = |e: io::Error| Fault::Unreachable(e.to_string());
+    let name = format!("c{}", &blake3::hash(word.as_bytes()).to_hex()[..32]);
+    let cache = CACHE.get().ok_or(Fault::Gone)?;
+    let to = cache.join(remote::hex(source)).join(name);
+    if !to.is_file() {
+        room(&to).map_err(lost)?;
+        get(source, &to, stop, &|server, part| {
+            let server = server.music().ok_or(Fault::Gone)?;
+            server.cover(word, COVER, part, stop)
+        })?;
+    }
+    Ok(to)
+}
+
+/// Fetches something of `source` to `to` with `ask`, unless the server is resting.
+fn get(
+    source: &Source,
+    to: &Path,
+    stop: &dyn Fn() -> bool,
+    ask: &dyn Fn(&Client, &Path) -> Result<(), Fault>,
+) -> Result<(), Fault> {
+    let Some(o) = of(source) else {
         return Err(Fault::Unreachable("not connected".into()));
     };
     let down = *o.down.read().unwrap_or_else(|e| e.into_inner());
@@ -88,9 +169,9 @@ pub fn fetch(at: &Remote, size: Size, to: &Path, stop: &dyn Fn() -> bool) -> Res
         return Err(Fault::Unreachable("resting".into()));
     }
     let part = to.with_extension(format!("got{:?}", std::thread::current().id()));
-    let mut got = o.server.fetch(&at.item, size, &part, stop);
+    let mut got = ask(&o.server, &part);
     if got.is_ok() {
-        let kept = keep(&at.source, || std::fs::rename(&part, to));
+        let kept = keep(source, || std::fs::rename(&part, to));
         got = match kept {
             Some(Ok(())) => Ok(()),
             _ => Err(Fault::Unreachable("not connected".into())),
@@ -116,15 +197,20 @@ pub fn local<'a>(path: &'a Path, size: Size, stop: &dyn Fn() -> bool) -> io::Res
     let at = remote::parse(path).ok_or(io::ErrorKind::NotFound)?;
     let to = kept(&at, size, path).ok_or(io::ErrorKind::NotFound)?;
     if !to.is_file() {
-        let mut dirs = std::fs::DirBuilder::new();
-        dirs.recursive(true);
-        // (somebody's photos: nobody else's on this computer)
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
-        dirs.create(to.parent().ok_or(io::ErrorKind::NotFound)?)?;
+        room(&to)?;
         fetch(&at, size, &to, stop).map_err(error)?;
     }
     Ok(Cow::Owned(to))
+}
+
+/// Makes the folder of `to`.
+fn room(to: &Path) -> io::Result<()> {
+    let mut dirs = std::fs::DirBuilder::new();
+    dirs.recursive(true);
+    // (somebody's photos: nobody else's on this computer)
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
+    dirs.create(to.parent().ok_or(io::ErrorKind::NotFound)?)
 }
 
 fn error(f: Fault) -> io::Error {
@@ -209,7 +295,10 @@ mod tests {
             "nothing is connected"
         );
         assert_eq!(s.count(), 0);
-        connect(at.source, Arc::new(Immich::new(&s.base, "k")));
+        connect(
+            at.source,
+            Arc::new(Client::Photos(Immich::new(&s.base, "k"))),
+        );
         for _ in 0..3 {
             let copy = local(&path, Size::Preview, &go).unwrap();
             assert_eq!(std::fs::read(&copy).unwrap(), b"picture");
@@ -232,7 +321,7 @@ mod tests {
             }
         });
         let n = || calls.load(std::sync::atomic::Ordering::Relaxed);
-        connect(at.source, Arc::new(Immich::new(&base, "k")));
+        connect(at.source, Arc::new(Client::Photos(Immich::new(&base, "k"))));
         clear(&at.source).unwrap();
         assert_eq!(
             local(&path, Size::Preview, &go).unwrap_err().kind(),
@@ -251,7 +340,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             (200, b"late".to_vec())
         });
-        connect(at.source, Arc::new(Immich::new(&slow.base, "k")));
+        connect(
+            at.source,
+            Arc::new(Client::Photos(Immich::new(&slow.base, "k"))),
+        );
         let on_its_way = {
             let path = path.clone();
             std::thread::spawn(move || local(&path, Size::Preview, &|| false).is_ok())
@@ -266,6 +358,30 @@ mod tests {
             "it stayed behind"
         );
         assert_eq!(keep(&at.source, || ()), None);
+        // a music server's covers: one file for the songs that share it, gone with the server
+        let songs = Fake::new(|_| (200, b"no picture".to_vec()));
+        connect(
+            at.source,
+            Arc::new(Client::Music(Subsonic::new(&songs.base, "me", "p"))),
+        );
+        assert!(cover(&at.source, "../al-1", &go).is_err());
+        assert!(
+            local(&path, Size::Preview, &go).is_err(),
+            "it has no photos"
+        );
+        assert!(!dir.join("al-1").exists());
+        let n = songs.count();
+        assert_eq!(ready(&at.source), Err(Fault::OtherServer));
+        assert_eq!(ready(&at.source), Err(Fault::OtherServer));
+        assert_eq!(songs.count(), n + 2, "a no is asked again");
+        let yes = Fake::new(|_| (200, br#"{"subsonic-response":{"status":"ok"}}"#.to_vec()));
+        connect(
+            at.source,
+            Arc::new(Client::Music(Subsonic::new(&yes.base, "me", "p"))),
+        );
+        assert_eq!((ready(&at.source), ready(&at.source)), (Ok(()), Ok(())));
+        assert_eq!(yes.count(), 1, "a yes holds for a while");
+        disconnect(&at.source);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

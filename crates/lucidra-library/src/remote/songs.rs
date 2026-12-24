@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A music server's songs in the catalog (docs/specs/music-servers.md). The server names a song (and its
-//! picture) by a word of its own, which [`words`] gives back: it is kept where a photo's checksum is.
+//! picture) by a word of its own, which [`song`] gives back: it is kept where a photo's checksum is.
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -116,20 +116,42 @@ impl<S: Server> Sync<'_, S> {
     }
 }
 
-/// The server's own words for the song at `at`, and for its picture.
-pub fn words(data: &Path, at: &Remote) -> Option<(String, Option<String>)> {
+/// The song at `at`, as the server told of it, with the server's own words for it and its picture.
+pub fn song(data: &Path, at: &Remote) -> Option<Song> {
     let conn = db::open_reader(data).ok()?;
-    let both: Option<String> = conn
-        .query_row(
-            "SELECT full_hash FROM assets WHERE id = ?1 AND kind = 'audio'",
-            [ident::hex(&at.id())],
-            |r| r.get(0),
-        )
-        .optional()
-        .ok()??;
-    let both = both?;
-    let (song, cover) = both.split_once('\n')?;
-    Some((song.into(), (!cover.is_empty()).then(|| cover.into())))
+    let row = conn.query_row(
+        "SELECT full_hash, title, artist, album, genre, year, track_no, disc_no, duration_ms, size, ext, favorite \
+         FROM assets WHERE id = ?1 AND kind = 'audio'",
+        [ident::hex(&at.id())],
+        |r| {
+            let words: Option<String> = r.get(0)?;
+            let ms: Option<i64> = r.get(8)?;
+            Ok((
+                words,
+                Song {
+                    item: at.item,
+                    title: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    artist: r.get(2)?,
+                    album: r.get(3)?,
+                    genre: r.get(4)?,
+                    year: r.get(5)?,
+                    track: r.get(6)?,
+                    disc: r.get(7)?,
+                    seconds: ms.map(|ms| (ms / 1000) as u32),
+                    size: r.get::<_, i64>(9)? as u64,
+                    ending: r.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                    favorite: r.get(11)?,
+                    ..Song::default()
+                },
+            ))
+        },
+    );
+    let (words, mut song) = row.optional().ok()??;
+    let words = words?;
+    let (id, cover) = words.split_once('\n')?;
+    song.id = id.into();
+    song.cover = (!cover.is_empty()).then(|| cover.into());
+    Some(song)
 }
 
 fn id_of(s: &Source, item: ItemId) -> String {

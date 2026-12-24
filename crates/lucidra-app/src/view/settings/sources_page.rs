@@ -4,7 +4,7 @@
 use super::*;
 use iced::widget::column;
 use lucidra_core::remote::Source;
-use lucidra_core::settings_servers::Server as Saved;
+use lucidra_core::settings_servers::{Server as Saved, ServerKind};
 use lucidra_kit::tokens::fixed;
 use lucidra_kit::{chip, field};
 use lucidra_sources::address;
@@ -16,17 +16,23 @@ use crate::view::library::group;
 /// The address and key fields (the first has the keyboard when the form opens).
 pub const ADDRESS: &str = "server-address";
 pub const KEY: &str = "server-key";
+const USER: &str = "server-user";
 
 fn on(m: Msg) -> Message {
     Message::Servers(m)
 }
 
+use crate::servers::KINDS;
+
 /// Why the server did not do it, in words.
-pub fn fault(f: &Fault, s: &'static Strings) -> String {
+fn fault(kind: ServerKind, f: &Fault, s: &'static Strings) -> String {
+    let music = kind == ServerKind::Music;
     match f {
         Fault::Unreachable(_) => s.srv_unreachable.into(),
-        Fault::NotImmich => s.srv_not_immich.into(),
+        Fault::OtherServer if music => s.srv_not_music.into(),
+        Fault::OtherServer => s.srv_not_immich.into(),
         Fault::TooOld(v) => i18n::fmt(s.srv_too_old, &[v]),
+        Fault::WrongKey | Fault::NotAllowed if music => s.srv_wrong_password.into(),
         Fault::WrongKey => s.srv_wrong_key.into(),
         Fault::NotAllowed => s.srv_not_allowed.into(),
         Fault::Gone => i18n::fmt(s.srv_error, &[&404]),
@@ -34,12 +40,21 @@ pub fn fault(f: &Fault, s: &'static Strings) -> String {
     }
 }
 
-fn trouble(t: &Trouble, s: &'static Strings) -> String {
+fn trouble(kind: ServerKind, t: &Trouble, s: &'static Strings) -> String {
     match t {
         Trouble::BadAddress => s.srv_bad_address.into(),
-        Trouble::NoKey => s.srv_no_key.into(),
+        Trouble::NoKey if kind == ServerKind::Immich => s.srv_no_key.into(),
+        Trouble::NoKey | Trouble::NoUser => s.srv_no_user.into(),
         Trouble::Keyring => s.srv_no_keyring.into(),
-        Trouble::Server(f) => fault(f, s),
+        Trouble::Server(f) => fault(kind, f, s),
+    }
+}
+
+/// What a kind of server has, and what "Show in the library" says of it.
+fn words(kind: ServerKind, s: &'static Strings) -> (&'static str, &'static str) {
+    match kind {
+        ServerKind::Immich => (s.srv_kind, s.srv_show_d),
+        ServerKind::Music => (s.srv_kind_music, s.srv_show_music),
     }
 }
 
@@ -77,45 +92,57 @@ pub(super) fn sources<'a>(
     mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
-    let mut immich = column![].spacing(4);
-    for (i, saved) in state.settings.servers.iter().enumerate() {
-        let Some(id) = saved.id() else { continue };
-        if i > 0 {
-            immich = immich.push(container(hairline()).padding([0.0, MARK_PAD]));
-        }
-        immich = immich.push(connected(state, saved, id, s));
-    }
-    let form = state.servers.form.as_ref();
-    // ponytail: one Immich server from this page (the rest works with several); a second "Connect…" when
-    // somebody has two.
-    if form.is_none() && state.settings.servers.is_empty() {
-        let line = status(c().text_muted, s.not_connected.into());
-        let row = dir::row([
-            head(SERVERS[0], line, Some(s.srv_kind)),
-            button(s.connect, 120.0, Kind::Elevated, Some(Msg::Ask(None))),
-        ])
-        .spacing(16)
-        .align_y(Center);
-        immich = immich.push(markable(row, marked_by(mark, Spot::Server(0))));
-    }
-    if let Some(f) = form {
-        immich = immich.push(the_form(f, s));
-    }
-    let mut later = column![];
-    for (i, name) in SERVERS.into_iter().enumerate().skip(1) {
-        let line = status(c().text_muted, s.not_connected.into());
-        let row = dir::row([
-            head(name, line, None),
-            button(s.connect, 120.0, Kind::Elevated, None),
-        ])
-        .spacing(16)
-        .align_y(Center);
-        later = later.push(markable(row, marked_by(mark, Spot::Server(i as u8))));
-    }
+    let of = |i: usize| one_kind(state, i, mark, s);
+    let line = status(c().text_muted, s.not_connected.into());
+    let last = SERVERS.len() - 1;
+    let row = dir::row([
+        head(SERVERS[last], line, None),
+        button(s.connect, 120.0, Kind::Elevated, None),
+    ])
+    .spacing(16)
+    .align_y(Center);
+    let jellyfin = markable(row, marked_by(mark, Spot::Server(last as u8)));
     let note = container(lines(sub(DESC, s.sources_note)))
         .width(Fill)
         .padding(MARK_PAD);
-    vec![immich.into(), later.push(note).into()]
+    vec![of(0), column![of(1), jellyfin, note].into()]
+}
+
+/// The servers of kind number `i`, and its form, or the button that opens it.
+fn one_kind<'a>(
+    state: &'a State,
+    i: usize,
+    mark: Option<(Spot, f32)>,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let kind = KINDS[i];
+    let mut all = column![].spacing(4);
+    let mut some = false;
+    for saved in state.settings.servers.iter().filter(|s| s.kind == kind) {
+        let Some(id) = saved.id() else { continue };
+        if some {
+            all = all.push(container(hairline()).padding([0.0, MARK_PAD]));
+        }
+        some = true;
+        all = all.push(connected(state, saved, id, i, s));
+    }
+    let form = state.servers.form.as_ref().filter(|f| f.kind == kind);
+    // ponytail: one server of a kind from this page (the rest works with several); a second "Connect…" when
+    // somebody has two.
+    if form.is_none() && !some {
+        let line = status(c().text_muted, s.not_connected.into());
+        let row = dir::row([
+            head(SERVERS[i], line, Some(words(kind, s).0)),
+            button(s.connect, 120.0, Kind::Elevated, Some(Msg::Ask(kind, None))),
+        ])
+        .spacing(16)
+        .align_y(Center);
+        all = all.push(markable(row, marked_by(mark, Spot::Server(i as u8))));
+    }
+    if let Some(f) = form {
+        all = all.push(the_form(f, i, s));
+    }
+    all.into()
 }
 
 /// A connected server: what it is doing, and what can be done with it.
@@ -123,13 +150,16 @@ fn connected<'a>(
     state: &'a State,
     saved: &'a Saved,
     id: Source,
+    i: usize,
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let doing = state.servers.doing(&id);
     let n = state.library.server_items(&id);
+    let music = saved.kind == ServerKind::Music;
     let line = match &doing {
         Doing::Syncing(n) => status(c().accent, i18n::fmt(s.srv_syncing, &[&group(*n)])),
-        Doing::Failed(f) => status(fixed::WARN, fault(f, s)),
+        Doing::Failed(f) => status(fixed::WARN, fault(saved.kind, f, s)),
+        Doing::NoKey if music => status(fixed::WARN, s.srv_password_missing.into()),
         Doing::NoKey => status(fixed::WARN, s.srv_key_missing.into()),
         Doing::Nothing if !saved.shown => status(c().text_muted, s.srv_hidden.into()),
         Doing::Nothing => {
@@ -143,10 +173,14 @@ fn connected<'a>(
     );
     let act = match &doing {
         _ if needs_key => button(
-            s.srv_change_key,
-            130.0,
+            if music {
+                s.srv_change_password
+            } else {
+                s.srv_change_key
+            },
+            if music { 150.0 } else { 130.0 },
             Kind::Accent,
-            Some(Msg::Ask(Some(id))),
+            Some(Msg::Ask(saved.kind, Some(id))),
         ),
         Doing::Syncing(_) => button(s.act_stop, 110.0, Kind::Elevated, Some(Msg::Stop(id))),
         _ => button(
@@ -157,7 +191,7 @@ fn connected<'a>(
         ),
     };
     let row = dir::row([
-        head(SERVERS[0], line, Some(address::short(&saved.address))),
+        head(SERVERS[i], line, Some(address::short(&saved.address))),
         act,
         button(
             s.srv_disconnect,
@@ -173,12 +207,18 @@ fn connected<'a>(
     });
     column![
         markable(row, 0.0),
-        setting_row(s.srv_show, s.srv_show_d, show, Spot::Server(0), None)
+        setting_row(
+            s.srv_show,
+            words(KINDS[i], s).1,
+            show,
+            Spot::Server(i as u8),
+            None
+        )
     ]
     .into()
 }
 
-fn the_form<'a>(f: &'a Form, s: &'static Strings) -> Element<'a, Message> {
+fn the_form<'a>(f: &'a Form, i: usize, s: &'static Strings) -> Element<'a, Message> {
     let titled = |title: &'a str, field: Element<'a, Message>, notes: Vec<Element<'a, Message>>| {
         let mut all = column![text::text(CHOICE, title), field].spacing(6);
         for n in notes {
@@ -194,7 +234,16 @@ fn the_form<'a>(f: &'a Form, s: &'static Strings) -> Element<'a, Message> {
             Trouble::NoKey | Trouble::Server(Fault::WrongKey | Fault::NotAllowed)
         ))
     );
-    let mut address = field::input("https://photos.example.com", &f.address, false, bad_address)
+    let music = f.kind == ServerKind::Music;
+    let bad_user = matches!(
+        f.answer,
+        Some(Err(Trouble::NoUser | Trouble::Server(Fault::WrongKey)))
+    );
+    let example = match music {
+        true => "https://music.example.com",
+        false => "https://photos.example.com",
+    };
+    let mut address = field::input(example, &f.address, false, bad_address)
         .id(ADDRESS)
         .on_submit(on(Msg::Connect))
         .width(Fill);
@@ -203,7 +252,12 @@ fn the_form<'a>(f: &'a Form, s: &'static Strings) -> Element<'a, Message> {
         .secure(true)
         .on_submit(on(Msg::Connect))
         .width(Fill);
+    let mut user = field::input("", &f.user, false, bad_user)
+        .id(USER)
+        .on_submit(on(Msg::Connect))
+        .width(Fill);
     if live {
+        user = user.on_input(|t| on(Msg::User(t)));
         address = address.on_input(|t| on(Msg::Address(t)));
         key = key.on_input(|t| on(Msg::Key(t)));
     }
@@ -214,12 +268,24 @@ fn the_form<'a>(f: &'a Form, s: &'static Strings) -> Element<'a, Message> {
     });
     let kept = dir::row([
         icon::icon(Icon::Lock, 12.0).color(fixed::SUCCESS).into(),
-        sub(DESC, s.srv_key_kept).into(),
+        sub(
+            DESC,
+            if music {
+                s.srv_password_kept
+            } else {
+                s.srv_key_kept
+            },
+        )
+        .into(),
     ])
     .spacing(6)
     .align_y(Center);
     let answer: Element<'a, Message> = match (&f.answer, f.busy) {
         (_, true) => status(c().accent, s.srv_testing.into()),
+        (Some(Ok(v)), _) if music => status(
+            fixed::SUCCESS,
+            i18n::fmt(s.srv_found_music, &[&v.version, &group(v.songs)]),
+        ),
         (Some(Ok(v)), _) => {
             let found = [v.version.clone(), group(v.photos), group(v.videos)];
             status(
@@ -227,9 +293,23 @@ fn the_form<'a>(f: &'a Form, s: &'static Strings) -> Element<'a, Message> {
                 i18n::fmt(s.srv_found, &[&found[0], &found[1], &found[2]]),
             )
         }
-        (Some(Err(t)), _) => status(fixed::DANGER, trouble(t, s)),
+        (Some(Err(t)), _) => status(fixed::DANGER, trouble(f.kind, t, s)),
         (None, _) => Space::new().height(18).into(),
     };
+    let secret: Element<'a, Message> = match music {
+        true => dir::row([
+            titled(s.srv_user, user.into(), vec![]),
+            titled(s.srv_password, key.into(), vec![kept.into()]),
+        ])
+        .spacing(12)
+        .into(),
+        false => titled(
+            s.srv_key,
+            key.into(),
+            vec![lines(sub(DESC, s.srv_key_where)), kept.into()],
+        ),
+    };
+    let secret = container(secret).padding(MARK_PAD);
     let press = |m: Msg| live.then_some(m);
     let buttons = dir::row([
         Space::new().width(Fill).into(),
@@ -241,20 +321,21 @@ fn the_form<'a>(f: &'a Form, s: &'static Strings) -> Element<'a, Message> {
     .align_y(Center);
     let show = switch(s.srv_show, f.shown, s, |yes| on(Msg::Shown(yes)));
     column![
-        container(head(SERVERS[0], sub(DESC, s.srv_kind).into(), None)).padding(MARK_PAD),
+        container(head(SERVERS[i], sub(DESC, words(f.kind, s).0).into(), None)).padding(MARK_PAD),
         container(titled(
             s.srv_address,
             address.into(),
             warn.into_iter().collect()
         ))
         .padding(MARK_PAD),
-        container(titled(
-            s.srv_key,
-            key.into(),
-            vec![lines(sub(DESC, s.srv_key_where)), kept.into()]
-        ))
-        .padding(MARK_PAD),
-        setting_row(s.srv_show, s.srv_show_d, show, Spot::Server(0), None),
+        secret,
+        setting_row(
+            s.srv_show,
+            words(KINDS[i], s).1,
+            show,
+            Spot::Server(i as u8),
+            None
+        ),
         container(
             column![container(answer).width(Fill).align_x(dir::start()), buttons].spacing(12)
         )

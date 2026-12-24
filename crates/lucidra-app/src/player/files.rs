@@ -121,6 +121,10 @@ pub(super) fn read_tags(paths: Vec<PathBuf>, first: usize) -> Task<Msg> {
             let mut folder: Option<(PathBuf, Option<PathBuf>)> = None;
             let mut batch = Vec::with_capacity(32);
             for (k, path) in paths.into_iter().enumerate() {
+                if let Some(t) = crate::servers::tags(&path) {
+                    batch.push((first + k, path, t));
+                    continue;
+                }
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 if folder.as_ref().is_none_or(|(d, _)| *d != dir) {
                     let cover = lucidra_core::folder_art::shared().get(&dir);

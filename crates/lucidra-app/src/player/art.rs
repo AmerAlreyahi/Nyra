@@ -77,7 +77,7 @@ impl Player {
             .name("lucidra-cover".into())
             .spawn(move || {
                 for (key, art, _) in wanted {
-                    let images = tags::cover(&art)
+                    let images = crate::servers::cover(&art)
                         .and_then(|bytes| lucidra_media::cover::decode(&bytes, scale))
                         .map(|c| {
                             let handle = |r: lucidra_media::cover::Rgba| {

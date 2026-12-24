@@ -169,6 +169,11 @@ struct Shared {
     current: Option<(i64, PathBuf)>,
     /// The entry of the last `START_FILE`.
     starting: Option<i64>,
+    /// A server's songs whose address the event thread has still to find, and what was asked after them (it
+    /// goes to mpv after them): by their replies.
+    waiting: Vec<u64>,
+    /// A song ended before the address of the next one was found: that one plays as soon as mpv has it.
+    owed: bool,
 }
 
 /// One mpv handle and the library it came from: the calls both engines make (ADR 0012 §3).
@@ -185,6 +190,7 @@ unsafe impl Sync for Client {}
 struct Core {
     client: Client,
     shared: Mutex<Shared>,
+    server: Option<crate::FindAddress>,
 }
 
 impl std::ops::Deref for Core {
@@ -348,7 +354,10 @@ impl Mpv {
                 next: None,
                 current: None,
                 starting: None,
+                waiting: Vec::new(),
+                owed: false,
             }),
+            server: options.server,
         });
         let mut opts: Vec<(&CStr, CString)> = vec![
             // audio only: no window, no GPU, no cover-art "video", no user config or scripts
@@ -376,6 +385,12 @@ impl Mpv {
             (c"load-stats-overlay", c"no".into()),
             (c"load-osd-console", c"no".into()),
             (c"load-auto-profiles", c"no".into()),
+            // a server's song (nothing else is opened from the net): its address has the sign-in in it and
+            // goes nowhere else
+            (c"stream-lavf-o", c"max_redirects=0".into()),
+            (c"network-timeout", c"20".into()),
+            (c"demuxer-max-bytes", c"48MiB".into()),
+            (c"demuxer-max-back-bytes", c"16MiB".into()),
         ];
         opts.extend(option_values(options));
         if let Some(ao) = &options.audio_out {
@@ -527,6 +542,89 @@ fn c_path(c: &CStr) -> PathBuf {
     }
 }
 
+impl Mpv {
+    /// Leaves the file asked for with `reply` to the event thread: a server's song, whose address is still to
+    /// be found, or what was asked for after one.
+    fn later(&self, path: &Path, reply: u64) -> bool {
+        let mut s = self.core.shared();
+        if !lucidra_core::remote::is_remote(path) && s.waiting.is_empty() && !s.owed {
+            return false;
+        }
+        s.waiting.push(reply);
+        drop(s);
+        self.wake();
+        true
+    }
+
+    /// The event thread looks at what is shared at once.
+    fn wake(&self) {
+        // SAFETY: a live handle.
+        unsafe { (self.core.lib.wakeup)(self.core.handle) };
+    }
+}
+
+/// Gives mpv the next file that waits for the event thread (it may block on a server).
+fn send_waiting(core: &Core, on_event: &dyn Fn(Event)) {
+    let of = |s: &Shared, reply: u64| {
+        let (load, next) = (s.load.as_ref(), s.next.as_ref());
+        (load.filter(|a| a.reply == reply).map(|a| (a.clone(), true))).or_else(|| {
+            next.filter(|a| a.reply == reply)
+                .map(|a| (a.clone(), false))
+        })
+    };
+    let (reply, asked) = {
+        let mut s = core.shared();
+        let Some(&reply) = s.waiting.first() else {
+            // (the next song was taken out of the queue while it was waited for)
+            if s.owed && s.next.is_none() {
+                s.owed = false;
+                drop(s);
+                on_event(Event::Ended);
+            }
+            return;
+        };
+        (reply, of(&s, reply))
+    };
+    // (`None`: another was asked for meanwhile)
+    let at = asked
+        .as_ref()
+        .map(|(a, _)| match lucidra_core::remote::is_remote(&a.file) {
+            false => Ok(a.path.clone()),
+            true => (core.server.ok_or("no server".into()))
+                .and_then(|find| find(&a.file))
+                .map(|at| cstring(&at.url)),
+        });
+    let mut s = core.shared();
+    s.waiting.retain(|r| *r != reply);
+    let (Some((a, load)), Some(at), true) = (asked, at, of(&s, reply).is_some()) else {
+        return;
+    };
+    // (the song before may have ended while the address was looked for, its end not read yet: as long as the app
+    // was not told of the end, the next one is to play)
+    let goes_on = std::mem::take(&mut s.owed) || s.loaded || s.load.is_some();
+    let how = match (load, goes_on) {
+        (true, _) => c"replace",
+        (false, true) => c"append-play",
+        (false, false) => c"append",
+    };
+    match at {
+        // (sent with the lock held: what is asked for next comes after it)
+        Ok(at) => core.command_with(reply, &[c"loadfile", &at, how]),
+        Err(message) if load => {
+            s.load = None;
+            drop(s);
+            // (what plays is not what was asked for any more)
+            core.command(&[c"stop"]);
+            on_event(Event::Failed {
+                path: a.file,
+                message,
+            });
+        }
+        // (an address that opens nothing: it fails when its turn comes, and the app goes on to the one after)
+        Err(_) => core.command_with(reply, &[c"loadfile", &a.path, how]),
+    }
+}
+
 impl PlaybackEngine for Mpv {
     fn load(&self, path: &Path, start: f64, paused: bool) {
         let p = path_c(path);
@@ -547,11 +645,14 @@ impl PlaybackEngine for Mpv {
                 },
             });
             s.next = None;
+            s.owed = false;
             s.replies
         };
         self.core.set_flag(c"pause", paused);
-        self.core
-            .command_with(reply, &[c"loadfile", &p, c"replace"]);
+        if !self.later(path, reply) {
+            self.core
+                .command_with(reply, &[c"loadfile", &p, c"replace"]);
+        }
     }
 
     fn set_next(&self, path: Option<&Path>) {
@@ -573,7 +674,12 @@ impl PlaybackEngine for Mpv {
         };
         // mpv's playlist: what plays, then the next one (ADR 0010 §6)
         self.core.command(&[c"playlist-clear"]);
-        if let Some(n) = &next {
+        if next.is_none() {
+            self.wake();
+        }
+        if let (Some(n), Some(path)) = (&next, path)
+            && !self.later(path, reply)
+        {
             self.core.command_with(reply, &[c"loadfile", n, c"append"]);
         }
     }
@@ -611,8 +717,7 @@ impl PlaybackEngine for Mpv {
         };
         if changed {
             // the event thread picks its new wait at once
-            // SAFETY: a live handle.
-            unsafe { (self.core.lib.wakeup)(self.core.handle) };
+            self.wake();
         }
     }
 
@@ -621,6 +726,8 @@ impl PlaybackEngine for Mpv {
             let mut s = self.core.shared();
             s.next = None;
             s.load = None;
+            s.waiting.clear();
+            s.owed = false;
         }
         self.core.command(&[c"stop"]);
     }
@@ -641,15 +748,21 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
     let mut idle_since = Some(Instant::now());
     let mut idle_told = false;
     loop {
-        let (playing, wanted) = {
+        send_waiting(core, on_event);
+        let (playing, wanted, waiting) = {
             let s = core.shared();
-            (s.loaded && !s.paused, s.want_position)
+            (
+                s.loaded && !s.paused,
+                s.want_position,
+                !s.waiting.is_empty(),
+            )
         };
         if !(playing && wanted) {
             next_position = None;
         }
         let now = Instant::now();
         let timeout = match (playing, wanted, idle_since) {
+            _ if waiting => 0.0,
             (true, true, _) => {
                 next_position.map_or(0.0, |t| t.saturating_duration_since(now).as_secs_f64())
             }
@@ -766,6 +879,10 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
                     match end.reason {
                         ffi::END_EOF if s.next.is_none() && s.load.is_none() => {
                             out.push(Event::Ended)
+                        }
+                        ffi::END_EOF => {
+                            let next = s.next.as_ref().map(|n| n.reply);
+                            s.owed = next.is_some_and(|r| s.waiting.contains(&r));
                         }
                         ffi::END_ERROR => out.push(Event::Failed {
                             path: file,

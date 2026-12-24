@@ -226,7 +226,7 @@ impl State {
             state.library.expect();
             state.real = true;
             if let Some(cache) = lucidra_core::paths::cache_dir() {
-                crate::servers::start(&cache);
+                crate::servers::start(&data, &cache);
             }
             state.library_paths = Some((data, lucidra_core::paths::cache_dir()));
         }

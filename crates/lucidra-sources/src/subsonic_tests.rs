@@ -18,9 +18,10 @@ fn refuses(code: u16) -> Vec<u8> {
 fn ac_sub_1_the_password_is_never_sent_and_no_salt_is_used_twice() {
     let s = Fake::new(|_| (200, says("")));
     let c = Subsonic::new(&s.base, " me ", "p\u{e4}ss & word");
-    assert_eq!(c.check().unwrap().name, "navidrome 0.66.0");
+    assert_eq!(c.check().unwrap().version, "navidrome 0.66.0");
     c.check().unwrap();
-    let asked = s.asked.lock().unwrap().clone();
+    let mut asked = s.asked.lock().unwrap().clone();
+    asked.retain(|a| a.at != "/rest/getScanStatus");
     let part = |body: &str, name: &str| -> String {
         let mut parts = body.split('&').filter_map(|p| p.split_once('='));
         parts.find(|p| p.0 == name).unwrap().1.to_string()
@@ -50,12 +51,12 @@ fn ac_sub_1_the_password_is_never_sent_and_no_salt_is_used_twice() {
 #[test]
 fn ac_sub_7_what_is_wrong_is_told_apart() {
     for (status, body, fault) in [
-        (200, refuses(40), Fault::WrongPassword),
+        (200, refuses(40), Fault::WrongKey),
         (200, refuses(50), Fault::NotAllowed),
         (200, refuses(70), Fault::Gone),
         (200, refuses(10), Fault::Refused(10)),
-        (200, b"<html>hello</html>".to_vec(), Fault::NotSubsonic),
-        (404, vec![], Fault::NotSubsonic),
+        (200, b"<html>hello</html>".to_vec(), Fault::OtherServer),
+        (404, vec![], Fault::OtherServer),
         (302, vec![], Fault::Refused(302)),
         (500, vec![], Fault::Refused(500)),
     ] {

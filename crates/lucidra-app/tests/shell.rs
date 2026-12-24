@@ -1520,7 +1520,7 @@ fn ac_pf_13_settings_player_in_a_small_window() {
 #[test]
 fn ac_imm_2_the_sources_page() {
     use lucidra_app::servers::{Doing, Msg, Trouble};
-    use lucidra_core::settings_servers::Server as Saved;
+    use lucidra_core::settings_servers::{Server as Saved, ServerKind};
     use lucidra_sources::immich::{Fault, Server};
     let cases = [
         (ThemeId::Sapphire, Direction::Ltr),
@@ -1536,7 +1536,7 @@ fn ac_imm_2_the_sources_page() {
     };
     let form = |s: &mut State, at: &str, answer: Option<Result<Server, Trouble>>| {
         page(s);
-        send(s, Msg::Ask(None));
+        send(s, Msg::Ask(ServerKind::Immich, None));
         send(s, Msg::Address(at.into()));
         send(s, Msg::Key("0123456789abcdef".into()));
         s.servers.form.as_mut().unwrap().answer = answer;
@@ -1547,6 +1547,7 @@ fn ac_imm_2_the_sources_page() {
         user: "Amal".into(),
         photos: 18_302,
         videos: 412,
+        songs: 24,
     };
     check_cases("sources-form", &cases, &[1.0], |s| {
         form(s, "https://photos.example.com", Some(Ok(found.clone())));
@@ -1554,6 +1555,35 @@ fn ac_imm_2_the_sources_page() {
     check_cases("sources-form-wrong", &cases, &[1.0], |s| {
         let wrong = Trouble::Server(Fault::WrongKey);
         form(s, "http://photos.example.com", Some(Err(wrong)));
+    });
+    let music = |s: &mut State, answer| {
+        page(s);
+        send(s, Msg::Ask(ServerKind::Music, None));
+        send(s, Msg::Address("https://music.example.com".into()));
+        send(s, Msg::User("amal".into()));
+        send(s, Msg::Key("0123456789".into()));
+        s.servers.form.as_mut().unwrap().answer = Some(answer);
+    };
+    check_cases("sources-music", &cases, &[1.0], |s| {
+        let found = Server {
+            version: "navidrome 0.66.0".into(),
+            ..found.clone()
+        };
+        music(s, Ok(found));
+    });
+    check_cases("sources-music-wrong", &cases, &[1.0], |s| {
+        music(s, Err(Trouble::Server(Fault::WrongKey)));
+    });
+    check_cases("sources-music-connected", &cases, &[1.0], |s| {
+        page(s);
+        s.settings.servers = vec![Saved {
+            kind: ServerKind::Music,
+            address: "https://music.example.com".into(),
+            source: "02".repeat(16),
+            user: "amal".into(),
+            ..Saved::default()
+        }];
+        s.servers.set([2; 16], Doing::Nothing);
     });
     let connected = |s: &mut State, doing: Doing| {
         page(s);

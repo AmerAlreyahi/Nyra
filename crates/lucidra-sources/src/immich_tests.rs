@@ -45,12 +45,12 @@ fn ac_imm_2_the_test_says_who_it_is_or_what_is_wrong() {
     let other = Fake::new(|_| ok("<html>hello</html>"));
     assert_eq!(
         Immich::new(&other.base, "good").check(),
-        Err(Fault::NotImmich)
+        Err(Fault::OtherServer)
     );
     let empty = Fake::new(|_| (404, vec![]));
     assert_eq!(
         Immich::new(&empty.base, "good").check(),
-        Err(Fault::NotImmich)
+        Err(Fault::OtherServer)
     );
     // (a port nothing listens on)
     let gone = std::net::TcpListener::bind("127.0.0.1:0")

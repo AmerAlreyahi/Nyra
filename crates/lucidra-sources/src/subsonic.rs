@@ -9,41 +9,17 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::path::Path;
 
-use lucidra_core::remote::{ItemId, Song, Source};
+use lucidra_core::remote::{ItemId, Song};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+
+use crate::immich::{Fault, Server};
 
 /// Songs asked for at once.
 pub const PAGE: u32 = 500;
 /// The longest answer read (a page of songs is ~0.5 MB).
 const LONGEST: u64 = 64 << 20;
 const COVER: u64 = 32 << 20;
-
-/// Why the server did not do it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Fault {
-    /// No answer (its words, for the details).
-    Unreachable(String),
-    /// Something answered, but not a Subsonic server.
-    NotSubsonic,
-    /// The user or the password.
-    WrongPassword,
-    /// The user may not do this.
-    NotAllowed,
-    /// It is not there (any more).
-    Gone,
-    /// Any other refusal: the HTTP status, or the server's own number.
-    Refused(u16),
-}
-
-/// What "Test connection" found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Server {
-    /// "navidrome 0.66.0".
-    pub name: String,
-    /// The server and its user, as Nyra numbers them.
-    pub source: Source,
-}
 
 /// How the server's library was at its last scan: the same again, nothing in it changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +45,10 @@ impl std::fmt::Debug for Subsonic {
 }
 
 impl Subsonic {
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
     /// `base` as [`crate::address::base`] gives it.
     pub fn new(base: &str, user: &str, password: &str) -> Subsonic {
         Subsonic {
@@ -84,10 +64,21 @@ impl Subsonic {
         let a: Empty = self.get("ping", &[])?;
         let word = |w: Option<String>| w.unwrap_or_default();
         let name = format!("{} {}", word(a.kind), word(a.server_version));
+        // (how many songs is an extra: a server that cannot say it now is still the right one)
+        let songs = self.scan().ok().flatten().map_or(0, |s| s.songs);
         Ok(Server {
-            name: name.trim().chars().take(60).collect(),
+            version: name.trim().chars().take(60).collect(),
             source: crate::immich::source(&self.base, self.user.to_lowercase().as_bytes()),
+            user: self.user.clone(),
+            photos: 0,
+            videos: 0,
+            songs,
         })
+    }
+
+    /// Whether it answers and knows the user.
+    pub fn ping(&self) -> Result<(), Fault> {
+        self.get::<Empty>("ping", &[]).map(drop)
     }
 
     /// `None`: it is being scanned now, or does not say.
@@ -234,9 +225,9 @@ impl Subsonic {
         let answer = (self.agent.run(request)).map_err(|e| words(e.to_string()))?;
         match answer.status().as_u16() {
             200..=299 => Ok(answer),
-            401 => Err(Fault::WrongPassword),
+            401 => Err(Fault::WrongKey),
             403 => Err(Fault::NotAllowed),
-            404 => Err(Fault::NotSubsonic),
+            404 => Err(Fault::OtherServer),
             n => Err(Fault::Refused(n)),
         }
     }
@@ -268,14 +259,14 @@ fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result
     let mut text = Vec::new();
     let mut body = answer.into_body().into_reader().take(LONGEST);
     (body.read_to_end(&mut text)).map_err(|e| Fault::Unreachable(e.to_string()))?;
-    let not = |_| Fault::NotSubsonic;
+    let not = |_| Fault::OtherServer;
     let whole = serde_json::from_slice::<Whole>(&text)
         .map_err(not)?
         .response;
     let head = Head::deserialize(&whole).map_err(not)?;
     match (&*head.status, head.error.map_or(0, |e| e.code)) {
         ("ok", _) => serde_json::from_value(whole).map_err(not),
-        (_, 40 | 41 | 44) => Err(Fault::WrongPassword),
+        (_, 40 | 41 | 44) => Err(Fault::WrongKey),
         (_, 50) => Err(Fault::NotAllowed),
         (_, 70) => Err(Fault::Gone),
         (_, n) => Err(Fault::Refused(n)),

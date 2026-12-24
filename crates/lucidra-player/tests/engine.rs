@@ -370,3 +370,119 @@ fn breaker4_a_playlist_named_like_music_makes_no_network_request() {
     );
     mpv.shutdown();
 }
+
+/// A server's songs: their address is found on the engine's thread, however long that takes; what is asked for
+/// meanwhile keeps its place, a song that cannot be found is passed over, and the newest load wins.
+#[test]
+fn ac_sub_3_a_servers_songs_play_in_a_queue_with_local_ones() {
+    use lucidra_core::remote;
+    use std::io::{Read, Write};
+    use std::sync::Mutex;
+    static AT: Mutex<String> = Mutex::new(String::new());
+    let _serial = serial();
+    let song = |n: u8| {
+        remote::music_root(&[1; 16]).join(remote::song_rel("Sea", "Waves", &[n; 16], "a.wav"))
+    };
+    let Some((mpv, rx)) = engine_with(AudioOptions {
+        audio_out: Some("null".into()),
+        server: Some(|path| {
+            std::thread::sleep(Duration::from_millis(200));
+            match remote::parse(path).map(|at| at.item[0]) {
+                Some(n @ 1..=3) => Ok(lucidra_player::Address {
+                    url: format!("{}/{n}", AT.lock().unwrap()),
+                    header: String::new(),
+                }),
+                _ => Err("server: not there".into()),
+            }
+        }),
+        ..AudioOptions::default()
+    }) else {
+        return;
+    };
+    let dir = support::temp_dir("engine-server");
+    let here = dir.join("here.wav");
+    support::wav_tone(&here, 0.5, 440.0);
+    let sound = std::fs::read(&here).unwrap();
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    *AT.lock().unwrap() = format!("http://{}", door.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut caller in door.incoming().flatten() {
+            let _ = caller.read(&mut [0; 4096]);
+            let long = sound.len();
+            let head =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {long}\r\nConnection: close\r\n\r\n");
+            let _ = caller.write_all(head.as_bytes());
+            let _ = caller.write_all(&sound);
+        }
+    });
+    let next = |want: &Event| {
+        let (got, seen) = wait_for(&rx, 10, |e| match (e, want) {
+            (Event::Started { path, .. }, Event::Started { path: p, .. }) => path == p,
+            (Event::Advanced { path, .. }, Event::Advanced { path: p, .. }) => path == p,
+            (Event::Failed { path, .. }, Event::Failed { path: p, .. }) => path == p,
+            _ => e == want,
+        });
+        assert!(got.is_some(), "{want:?} did not come: {seen:?}");
+        seen
+    };
+    let started = |path| Event::Started {
+        path,
+        duration: None,
+    };
+    let advanced = |path| Event::Advanced {
+        path,
+        duration: None,
+    };
+    let failed = |path| Event::Failed {
+        path,
+        message: String::new(),
+    };
+    // a server's song, a local one asked for before the first has its address, a server's again
+    mpv.load(&song(1), 0.0, false);
+    mpv.set_next(Some(&here));
+    next(&started(song(1)));
+    next(&advanced(here.clone()));
+    mpv.set_next(Some(&song(2)));
+    next(&advanced(song(2)));
+    // one that is not there: passed over when its turn comes
+    mpv.load(&here, 0.0, false);
+    mpv.set_next(Some(&song(9)));
+    next(&started(here.clone()));
+    next(&advanced(song(9)));
+    next(&failed(song(9)));
+    mpv.load(&song(9), 0.0, false);
+    next(&failed(song(9)));
+    // a song that ends before the next one's address is there: that one still follows; taken out of the queue
+    // in that moment, it is the end
+    let short = dir.join("short.wav");
+    support::wav_tone(&short, 0.05, 440.0);
+    mpv.load(&short, 0.0, false);
+    mpv.set_next(Some(&song(2)));
+    next(&advanced(song(2)));
+    next(&Event::Ended);
+    mpv.load(&short, 0.0, false);
+    mpv.set_next(Some(&song(2)));
+    next(&started(short.clone()));
+    std::thread::sleep(Duration::from_millis(120));
+    mpv.set_next(None);
+    next(&Event::Ended);
+    // the end is the end: what is queued after it waits to be played
+    mpv.set_next(Some(&song(1)));
+    let (late, _) = wait_for(&rx, 1, |e| matches!(e, Event::Advanced { .. }));
+    assert_eq!(late, None);
+    // three presses in a row: only the last plays
+    mpv.load(&song(1), 0.0, false);
+    mpv.load(&song(2), 0.0, false);
+    mpv.load(&song(3), 0.0, false);
+    let seen = next(&started(song(3)));
+    assert!(
+        !seen.iter().any(|e| matches!(e, Event::Started { .. })),
+        "{seen:?}"
+    );
+    // stopped while it is looked for: it does not start after all
+    mpv.load(&song(1), 0.0, false);
+    mpv.stop();
+    let (late, _) = wait_for(&rx, 1, |e| matches!(e, Event::Started { .. }));
+    assert_eq!(late, None);
+    mpv.shutdown();
+}

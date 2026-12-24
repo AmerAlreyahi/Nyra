@@ -10,6 +10,8 @@ use crate::remote::{self, Source};
 pub enum ServerKind {
     #[default]
     Immich,
+    /// Navidrome, or another that speaks OpenSubsonic.
+    Music,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +22,7 @@ pub struct Server {
     pub address: String,
     /// Its number and user's in the library (32 hex digits).
     pub source: String,
+    /// Who is signed in (a music server is asked with it).
     pub user: String,
     /// Its items show in the library.
     pub shown: bool,

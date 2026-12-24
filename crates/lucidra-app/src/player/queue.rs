@@ -20,6 +20,48 @@ pub(super) fn played(t: &Track, at: i64) -> Option<settings::Played> {
     })
 }
 
+impl Player {
+    /// The songs `of_it` (a server that is let go) leave the queue and Recently played.
+    pub fn forget(&mut self, of_it: &dyn Fn(&Path) -> bool, p: &mut settings::Player) -> Task<Msg> {
+        p.recent.retain(|r| !of_it(Path::new(&r.path)));
+        let had = self.queue.len();
+        let playing = self.playing();
+        let mut current = false;
+        for i in (0..had).rev() {
+            if self.queue.get(i).is_some_and(|t| of_it(&t.path)) {
+                current |= self.queue.remove(i).is_some_and(|(_, was)| was);
+            }
+        }
+        if self.queue.len() == had {
+            return Task::none();
+        }
+        self.list.reset();
+        self.focus = None;
+        self.queue_dirty = true;
+        let next = match (current, self.queue.current()) {
+            (false, _) => {
+                self.relink();
+                Task::none()
+            }
+            (true, Some(i)) => self.play_index(i, 0.0, !playing, p),
+            (true, None) => {
+                self.stop_engine();
+                (self.position, self.duration, self.ended) = (0.0, None, false);
+                self.stage_art = None;
+                Task::none()
+            }
+        };
+        self.remember(p);
+        next
+    }
+
+    /// A server answers (again): covers it did not give before are asked for when next shown.
+    pub fn ask_covers_again(&mut self) {
+        self.art_failed
+            .retain(|k| !lucidra_core::remote::is_remote(Path::new(k)));
+    }
+}
+
 /// Now, in seconds since 1970 (UTC).
 pub(super) fn now_s() -> i64 {
     std::time::SystemTime::now()

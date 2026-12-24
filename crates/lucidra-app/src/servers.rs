@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The user's own servers (docs/specs/immich.md, ADR 0031): connecting one, its syncs, letting it go. The
+//! The user's own servers (docs/specs/immich.md, docs/specs/music-servers.md, ADR 0031): connecting one, its syncs, letting it go. The
 //! address is in the settings, the key in the system's keyring; all the talking is done on worker threads.
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::Task;
-use lucidra_core::remote::{self, ItemId, Page, Remote, Source};
+use lucidra_core::remote::{self, Source};
 use lucidra_core::settings_servers::{Server as Saved, ServerKind};
-use lucidra_library::remote::{self as library, Fetched, Pictures, Shelf, Step, Sync, Synced};
-use lucidra_sources::immich::{Fault, Immich, Server, Size};
+use lucidra_library::remote::{self as library, Step, Synced};
+use lucidra_sources::immich::{Fault, Server};
+use lucidra_sources::open::Client;
 use lucidra_sources::{address, keys, open};
 
 use crate::app::{Message, State};
 use crate::jobs::{Bus, blocking};
+
+mod clients;
+pub use clients::{DOWN, cover, film, heart, song, start, tags};
+use clients::{account, check, connect, kind, sync};
 
 type Stopped = library::Stopped<Fault>;
 
@@ -23,9 +28,10 @@ static STEPS: Bus<Msg> = Bus::new();
 #[derive(Debug, Clone)]
 pub enum Msg {
     /// "Connect…", or "Change key" of a connected one.
-    Ask(Option<Source>),
+    Ask(ServerKind, Option<Source>),
     Cancel,
     Address(String),
+    User(String),
     Key(String),
     Shown(bool),
     Test,
@@ -47,15 +53,25 @@ pub enum Msg {
     Gone(Source, bool),
 }
 
+/// The kinds there are, in the order of their names ([`crate::settings_search::SERVERS`]).
+pub const KINDS: [ServerKind; 2] = [ServerKind::Immich, ServerKind::Music];
+
+pub fn kind_name(kind: ServerKind) -> &'static str {
+    let i = KINDS.iter().position(|k| *k == kind).unwrap_or(0);
+    crate::settings_search::SERVERS[i]
+}
+
 /// A connection (its key inside, never shown).
 #[derive(Debug, Clone)]
-pub struct Link(Arc<Immich>);
+pub struct Link(Arc<Client>);
 
 /// Why connecting did not work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
     BadAddress,
     NoKey,
+    /// A music server without its user name.
+    NoUser,
     Server(Fault),
     /// The system's keyring did not take the key.
     Keyring,
@@ -64,12 +80,24 @@ pub enum Trouble {
 /// The connect form.
 #[derive(Debug, Clone)]
 pub struct Form {
+    pub kind: ServerKind,
     pub address: String,
+    /// A music server's.
+    pub user: String,
+    /// The key, or the password.
     pub key: String,
     pub shown: bool,
     /// Asking the server now.
     pub busy: bool,
     pub answer: Option<Result<Server, Trouble>>,
+}
+
+/// What the form says, ready to be asked with.
+pub struct Given {
+    pub kind: ServerKind,
+    pub at: String,
+    pub user: String,
+    pub key: String,
 }
 
 /// What a connected server is doing.
@@ -123,58 +151,6 @@ pub fn steps() -> impl iced::futures::Stream<Item = Message> {
     STEPS.stream().map(Message::Servers)
 }
 
-/// Immich as the library's sync knows a server (the library itself has no way to the network).
-struct Theirs<'a>(&'a Immich, Source);
-
-impl library::Server for Theirs<'_> {
-    type Fault = Fault;
-
-    fn page(&self, page: u32, since: Option<i64>) -> Result<Page, Fault> {
-        self.0.page(page, since)
-    }
-
-    fn months(&self) -> Result<Vec<(String, u64)>, Fault> {
-        self.0.months()
-    }
-
-    fn month(&self, month: &str) -> Result<Vec<ItemId>, Fault> {
-        self.0.month(month)
-    }
-
-    fn stale(&self, items: &[ItemId]) {
-        for &item in items {
-            open::stale(&Remote {
-                source: self.1,
-                item,
-            });
-        }
-    }
-}
-
-/// Once, as the app starts: where copies are kept, and how the library gets a server's pictures.
-pub fn start(cache: &Path) {
-    open::keep_in(cache);
-    let _ = library::PICTURES.set(Pictures {
-        fetch: |at, large, to, stop| {
-            let size = if large { Size::Preview } else { Size::Thumb };
-            match open::fetch(at, size, to, stop) {
-                Ok(()) => Fetched::Here,
-                Err(Fault::Gone) => Fetched::None,
-                Err(_) => Fetched::Later,
-            }
-        },
-        keep: |source, put| open::keep(source, put).is_some(),
-    });
-}
-
-/// Where the film at `path` plays from (the film engine asks, on its own thread).
-pub fn film(path: &Path) -> Result<lucidra_player::Address, String> {
-    let at = remote::parse(path).ok_or("server: no such item")?;
-    let server = open::server(&at.source).ok_or("server: not connected")?;
-    let (url, header) = (server.film(&at.item)).map_err(|f| format!("server: {f:?}"))?;
-    Ok(lucidra_player::Address { url, header })
-}
-
 /// Whether the Viewer's `msg` is about the photo's file (written, moved, or shown in the file manager): what
 /// a server's photo does not have (ADR 0031 §6).
 pub fn changes_file(msg: &crate::viewer::Msg) -> bool {
@@ -193,18 +169,27 @@ pub fn changes_file(msg: &crate::viewer::Msg) -> bool {
 impl State {
     /// The servers of the last run are there again, and brought up to date.
     pub(crate) fn open_servers(&mut self) -> Task<Message> {
-        let saved: Vec<(Source, String)> = (self.settings.servers.iter())
-            .filter_map(|s| Some((s.id()?, s.address.clone())))
+        let saved: Vec<(Source, Given)> = (self.settings.servers.iter())
+            .filter_map(|s| {
+                let given = Given {
+                    kind: s.kind,
+                    at: s.address.clone(),
+                    user: s.user.clone(),
+                    key: String::new(),
+                };
+                Some((s.id()?, given))
+            })
             .collect();
         if saved.is_empty() {
             return Task::none();
         }
         let load = move || {
-            let link = |id: &Source, at: &str| {
-                let key = keys::load(&account(id)).ok()?;
-                Some(Link(Arc::new(Immich::new(at, &key))))
+            let link = |(id, given): (Source, Given)| {
+                let key = keys::load(&account(given.kind, &id)).ok();
+                let link = key.map(|key| Link(Arc::new(clients::client(&Given { key, ..given }))));
+                (id, link)
             };
-            saved.iter().map(|(id, at)| (*id, link(id, at))).collect()
+            saved.into_iter().map(link).collect()
         };
         Task::perform(blocking("nyra-servers", load), |all: Option<Vec<_>>| {
             Message::Servers(Msg::Opened(all.unwrap_or_default()))
@@ -213,11 +198,15 @@ impl State {
 
     pub(crate) fn servers_msg(&mut self, msg: Msg) -> Task<Message> {
         match msg {
-            Msg::Ask(which) => {
+            Msg::Ask(kind, which) => {
                 self.servers.press += 1;
                 let known = which.and_then(|s| self.server(&s)).cloned();
                 let known = known.as_ref();
                 self.servers.form = Some(Form {
+                    kind,
+                    user: known
+                        .filter(|_| kind == ServerKind::Music)
+                        .map_or(String::new(), |s| s.user.clone()),
                     address: known.map_or(String::new(), |s| s.address.clone()),
                     key: String::new(),
                     shown: known.is_none_or(|s| s.shown),
@@ -232,18 +221,14 @@ impl State {
                 self.servers.form = None;
             }
             Msg::Address(text) => self.edit(|f| f.address = text),
+            Msg::User(text) => self.edit(|f| f.user = text),
             Msg::Key(text) => self.edit(|f| f.key = text),
             Msg::Shown(on) => {
                 if let Some(f) = &mut self.servers.form {
                     f.shown = on;
                 }
             }
-            Msg::Test => {
-                return self.ask_server(
-                    |at, key| Immich::new(&at, &key).check().map_err(Trouble::Server),
-                    Msg::Tested,
-                );
-            }
+            Msg::Test => return self.ask_server(check, Msg::Tested),
             Msg::Connect => return self.ask_server(connect, Msg::Connected),
             Msg::Tested(press, answer) => {
                 if let (true, Some(f)) = (press == self.servers.press, &mut self.servers.form) {
@@ -259,10 +244,10 @@ impl State {
                     .filter(|_| press == self.servers.press);
                 let Some(f) = form else {
                     // (cancelled meanwhile: what the press had saved goes again, unless it was there before)
-                    if let Ok((server, _)) = answer
+                    if let Ok((server, link)) = answer
                         && self.server(&server.source).is_none()
                     {
-                        let at = account(&server.source);
+                        let at = account(kind(&link.0), &server.source);
                         let forget = blocking("nyra-servers", move || keys::forget(&at).is_ok());
                         return Task::perform(forget, |_| Message::Servers(Msg::KeepConnected));
                     }
@@ -271,7 +256,7 @@ impl State {
                 match answer {
                     Ok((server, link)) => {
                         let saved = Saved {
-                            kind: ServerKind::Immich,
+                            kind: kind(&link.0),
                             address: link.0.base().to_string(),
                             source: remote::hex(&server.source),
                             user: server.user,
@@ -330,6 +315,9 @@ impl State {
             }
             Msg::Synced(source, how) => {
                 self.feed_sync(None);
+                if how.is_ok() {
+                    self.player.ask_covers_again();
+                }
                 if self.servers.live.iter().any(|(s, ..)| *s == source) {
                     let now = match how {
                         Err(Stopped::Server(f)) => Doing::Failed(f),
@@ -384,7 +372,7 @@ impl State {
     /// Asks the server in the form, once per press.
     fn ask_server<T: Send + 'static>(
         &mut self,
-        ask: impl FnOnce(String, String) -> Result<T, Trouble> + Send + 'static,
+        ask: impl FnOnce(Given) -> Result<T, Trouble> + Send + 'static,
         then: fn(u64, Result<T, Trouble>) -> Msg,
     ) -> Task<Message> {
         self.servers.press += 1;
@@ -392,21 +380,28 @@ impl State {
         let Some(f) = self.servers.form.as_mut().filter(|f| !f.busy) else {
             return Task::none();
         };
-        let key = f.key.trim().to_string();
+        let music = f.kind == ServerKind::Music;
         let at = match address::base(&f.address) {
             None => Err(Trouble::BadAddress),
-            Some(_) if key.is_empty() => Err(Trouble::NoKey),
-            Some(at) => Ok(at),
+            Some(_) if music && f.user.trim().is_empty() => Err(Trouble::NoUser),
+            Some(_) if f.key.trim().is_empty() => Err(Trouble::NoKey),
+            Some(at) => Ok(Given {
+                kind: f.kind,
+                at,
+                user: f.user.trim().to_string(),
+                // (a password may well begin or end with a space)
+                key: if music { &*f.key } else { f.key.trim() }.to_string(),
+            }),
         };
         match at {
             Err(t) => {
                 f.answer = Some(Err(t));
                 Task::none()
             }
-            Ok(at) => {
+            Ok(given) => {
                 f.busy = true;
                 f.answer = None;
-                Task::perform(blocking("nyra-servers", move || ask(at, key)), move |r| {
+                Task::perform(blocking("nyra-servers", move || ask(given)), move |r| {
                     let lost = || Err(Trouble::Server(Fault::Unreachable(String::new())));
                     Message::Servers(then(press, r.unwrap_or_else(lost)))
                 })
@@ -461,15 +456,16 @@ impl State {
 
     fn disconnect_server(&mut self, source: Source) -> Task<Message> {
         self.stop_sync(&source);
-        if self.server(&source).is_none() {
+        let Some(kind) = self.server(&source).map(|s| s.kind) else {
             return Task::none();
-        }
-        // (its film goes with it)
+        };
+        // (its film goes with it, and its songs)
         let of_it = |p: &Path| remote::source_of(p) == Some(source);
         let film = match self.video.path.as_deref().is_some_and(of_it) {
             true => self.video_msg(crate::video::Msg::Close),
             false => Task::none(),
         };
+        let songs = self.player.forget(&of_it, &mut self.settings.player);
         self.settings.servers.retain(|s| s.id() != Some(source));
         self.servers.live.retain(|(s, ..)| *s != source);
         self.remember();
@@ -478,7 +474,7 @@ impl State {
             // (first: from here on nothing of it is written)
             open::disconnect(&source);
             // (each is tried whatever became of the others)
-            let key = keys::forget(&account(&source)).is_ok();
+            let key = keys::forget(&account(kind, &source)).is_ok();
             let rest = match shelf.zip(cache) {
                 Some((shelf, cache)) => shelf.close(source, &cache),
                 None => false,
@@ -489,43 +485,8 @@ impl State {
         let gone = Task::perform(blocking("nyra-servers", leave), move |whole| {
             Message::Servers(Msg::Gone(source, whole == Some(true)))
         });
-        Task::batch([film, gone])
+        Task::batch([film, songs.map(Message::Player), gone])
     }
-}
-
-/// What the keyring lists the key under: the server and its user, by Nyra's number for them alone. One of them
-/// has one key there, however its address was written, so replacing it or letting it go leaves none behind.
-fn account(source: &Source) -> String {
-    format!("Immich {}", remote::hex(source))
-}
-
-/// Asks who the server is, then keeps its key.
-fn connect(at: String, key: String) -> Result<(Server, Link), Trouble> {
-    let link = Immich::new(&at, &key);
-    let server = link.check().map_err(Trouble::Server)?;
-    keys::save(&account(&server.source), &key).map_err(|_| Trouble::Keyring)?;
-    Ok((server, Link(Arc::new(link))))
-}
-
-fn sync(
-    server: &Immich,
-    source: Source,
-    data: &Path,
-    cache: &Path,
-    shelf: &Shelf,
-    stop: &AtomicBool,
-) -> Result<Synced, Stopped> {
-    Sync {
-        server: &Theirs(server, source),
-        source,
-        data,
-        cache,
-        shelf,
-    }
-    .run(&mut |step| {
-        STEPS.send(Msg::Step(source, step));
-        !stop.load(Ordering::Relaxed)
-    })
 }
 
 #[cfg(test)]

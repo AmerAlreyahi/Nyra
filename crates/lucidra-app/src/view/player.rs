@@ -168,10 +168,11 @@ pub(super) fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> El
     let (hint, detail) = match f {
         Failure::Missing(why) => (s.err_missing_hint, why.as_str()),
         Failure::Start(why) => (s.err_start_hint, why.as_str()),
+        Failure::Server(why) => (s.srv_unreachable, why.as_str()),
         Failure::Unplayable(why) => (s.err_unplayable_hint, why.as_str()),
     };
     let headline = match f {
-        Failure::Unplayable(_) => s.err_unplayable,
+        Failure::Unplayable(_) | Failure::Server(_) => s.err_unplayable,
         _ => s.err_audio,
     };
     let card = error_card::error_card(ErrorCard {

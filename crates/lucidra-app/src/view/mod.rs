@@ -415,7 +415,16 @@ fn confirm_over<'a>(
                 glyph: lucidra_kit::icon::Icon::Server,
                 danger: true,
                 name: s.srv_disconnect.into(),
-                line: s.srv_disconnect_d.into(),
+                line: match (state.servers.leaving.as_ref())
+                    .and_then(|id| state.server(id))
+                    .map(|s| s.kind)
+                {
+                    Some(lucidra_core::settings_servers::ServerKind::Music) => {
+                        s.srv_disconnect_music
+                    }
+                    _ => s.srv_disconnect_d,
+                }
+                .into(),
                 on_press: on(crate::servers::Msg::Disconnect),
             },
             None,
