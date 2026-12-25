@@ -22,6 +22,7 @@ pub mod identity;
 pub mod index;
 pub mod kind;
 pub mod pathbytes;
+pub mod mirror;
 pub mod people;
 pub mod probe;
 pub mod remote;

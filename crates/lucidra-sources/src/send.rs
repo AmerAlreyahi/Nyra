@@ -293,28 +293,6 @@ pub fn hex(s: &Sum) -> String {
     s.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A checksum as the server writes it in its lists (base64).
-pub fn of_base64(text: &str) -> Option<Sum> {
-    let (mut bits, mut n, mut out) = (0u32, 0, Vec::with_capacity(20));
-    for b in text.trim_end_matches('=').bytes() {
-        let v = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        (bits, n) = (bits << 6 | u32::from(v), n + 6);
-        if n >= 8 {
-            n -= 8;
-            out.push((bits >> n) as u8);
-            bits &= (1 << n) - 1;
-        }
-    }
-    out.try_into().ok()
-}
-
 #[cfg(test)]
 #[path = "send_tests.rs"]
 mod tests;

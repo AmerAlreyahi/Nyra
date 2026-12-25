@@ -260,10 +260,12 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     let mut child: HashMap<(u32, OsString), u32> = HashMap::new();
     // two plain scans and a join in memory: SQLite's join walks the paths by asset and looks
     // every asset up by its text key (100k: ~370 ms); two table scans are ~70 ms each
+    // (hidden: a server's item whose file is here too, AC-SYNC-3)
     let mut facts: HashMap<Id, Facts> = HashMap::new();
     {
         let mut st = conn.prepare(
-            "SELECT id, kind, width, height, taken_at, duration_ms, favorite, content_id FROM assets",
+            "SELECT id, kind, width, height, taken_at, duration_ms, favorite, content_id \
+             FROM assets WHERE hidden = 0",
         )?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {

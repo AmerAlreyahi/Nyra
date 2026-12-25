@@ -466,6 +466,7 @@ mod raw {
         is_trashed: bool,
         #[serde(default)]
         checksum: String,
+        live_photo_video_id: Option<String>,
         width: Option<f64>,
         height: Option<f64>,
         duration: Option<Length>,
@@ -585,6 +586,7 @@ mod raw {
             Some(Asset {
                 item: remote::unhex(&self.id)?,
                 video,
+                live: self.live_photo_video_id.is_some(),
                 name: self.original_file_name,
                 size: e.and_then(|e| e.file_size_in_byte).unwrap_or(0),
                 width: width as u32,

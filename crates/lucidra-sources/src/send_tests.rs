@@ -17,10 +17,6 @@ fn ac_sync_1_a_checksum_as_the_server_has_it() {
     let at = file("abc", b"abc");
     let s = sum(&at, &|| false).unwrap();
     assert_eq!(hex(&s), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    assert_eq!(of_base64("qZk+NkcGgWq6PiVxeFDCbJzQ2J0="), Some(s));
-    for no in ["", "qZk+", "qZk+NkcGgWq6PiVxeFDCbJzQ2J*="] {
-        assert_eq!(of_base64(no), None, "{no}");
-    }
     let stopped = sum(&at, &|| true).unwrap_err();
     assert_eq!(stopped.kind(), io::ErrorKind::Interrupted);
 }

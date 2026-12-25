@@ -114,7 +114,7 @@ fn rules<'s>(
     debug_assert!(who.len() < 63);
     let sql = format!(
         "SELECT a.rowid, a.sort_date, {}, a.kind = 'video' FROM assets a NOT INDEXED \
-         WHERE a.missing_since IS NULL AND a.rowid BETWEEN ? AND ?",
+         WHERE a.missing_since IS NULL AND a.hidden = 0 AND a.rowid BETWEEN ? AND ?",
         bits.join(" | ")
     );
     // (the connection's own file: the parts read it on connections of their own)

@@ -33,6 +33,8 @@ impl Remote {
 pub struct Asset {
     pub item: ItemId,
     pub video: bool,
+    /// A Live Photo: a film goes with it.
+    pub live: bool,
     pub name: String,
     pub size: u64,
     pub width: u32,

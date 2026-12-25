@@ -59,8 +59,11 @@ pub(crate) enum Write {
     Open(Source),
     /// The same for a music server.
     OpenMusic(Source),
-    Put(i64, Source, Vec<Asset>),
-    Songs(i64, Source, Vec<Song>),
+    /// (`false`: the hearts here stay as they are)
+    Put(i64, Source, Vec<Asset>, bool),
+    Songs(i64, Source, Vec<Song>, bool),
+    /// The items whose file is here too, and no other: the views leave them out.
+    Twins(Source, HashSet<ItemId>),
     /// These have a heart, and no other of its songs.
     Hearts(i64, Source, HashSet<ItemId>),
     /// The server's playlists, and no other.
@@ -101,6 +104,16 @@ impl Shelf {
         self.ask(Write::Show(source, on)).is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn gone(&self, root: i64, source: Source, items: Vec<ItemId>) -> bool {
+        self.ask(Write::Gone(root, source, items)).is_some()
+    }
+
+    /// Leaves out of the views the items that are here too ([`crate::mirror::twins`]).
+    pub fn twins(&self, source: Source, all: HashSet<ItemId>) -> bool {
+        self.ask(Write::Twins(source, all)).is_some()
+    }
+
     /// Removes the server from the catalog, and its thumbnails from `cache`; `false`: not all of it went.
     /// (The caller has let the server go first: nothing of it is written any more.)
     pub fn close(&self, source: Source, cache: &Path) -> bool {
@@ -123,13 +136,14 @@ pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> ru
                 ..Done::default()
             })
         }
-        Write::Songs(r, s, songs) => writer
-            .put_songs(r, &s, &songs)
+        Write::Songs(r, s, songs, hearts) => writer
+            .put_songs(r, &s, &songs, hearts)
             .map(|changed| Done { root: r, changed }),
         Write::Hearts(r, s, on) => writer.set_hearts(r, &s, &on).map(nothing),
         Write::Playlists(r, s, all) => writer.put_playlists(r, &s, &all).map(nothing),
-        Write::Put(r, s, items) => writer
-            .put_items(r, &s, &items)
+        Write::Twins(s, all) => writer.set_twins(&s, &all).map(nothing),
+        Write::Put(r, s, items, hearts) => writer
+            .put_items(r, &s, &items, hearts)
             .map(|changed| Done { root: r, changed }),
         Write::Gone(r, s, items) => writer.drop_items(r, &s, &items).map(nothing),
         Write::Synced(r, s, at) => writer.synced(r, &s, &at).map(nothing),
@@ -157,7 +171,7 @@ fn since_key(s: &Source) -> String {
     format!("server:{}", remote::hex(s))
 }
 
-fn root_id(conn: &Connection, s: &Source) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn root_id(conn: &Connection, s: &Source) -> rusqlite::Result<Option<i64>> {
     conn.query_row(
         "SELECT id FROM roots WHERE path IN (?1, ?2)",
         params![
@@ -192,6 +206,7 @@ impl Writer {
         root: i64,
         s: &Source,
         items: &[Asset],
+        hearts: bool,
     ) -> rusqlite::Result<Vec<ItemId>> {
         self.still(root, s)?;
         let tx = self.conn().unchecked_transaction()?;
@@ -201,11 +216,12 @@ impl Writer {
             let mut was = tx.prepare_cached("SELECT full_hash FROM assets WHERE id = ?1")?;
             let mut put = tx.prepare_cached(
                 "INSERT INTO assets(id, content_id, full_hash, kind, ext, size, width, height, aspect, duration_ms, \
-                     taken_at, modified_at, camera_model, lens, favorite, updated_at) \
-                 VALUES(?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+                     taken_at, modified_at, camera_model, lens, favorite, updated_at, is_live_pair) \
+                 VALUES(?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?17) \
                  ON CONFLICT(id) DO UPDATE SET full_hash = ?2, kind = ?3, ext = ?4, size = ?5, width = ?6, \
                      height = ?7, aspect = ?8, duration_ms = ?9, taken_at = ?10, modified_at = ?11, \
-                     camera_model = ?12, lens = ?13, favorite = ?14, updated_at = ?15, missing_since = NULL",
+                     camera_model = ?12, lens = ?13, favorite = iif(?16, ?14, favorite), updated_at = ?15, \
+                     is_live_pair = ?17, missing_since = NULL",
             )?;
             let mut off =
                 tx.prepare_cached("DELETE FROM asset_paths WHERE asset_id = ?1 AND root_id = ?2")?;
@@ -246,7 +262,9 @@ impl Writer {
                     a.camera,
                     a.lens,
                     a.favorite,
-                    now
+                    now,
+                    hearts,
+                    a.live
                 ])?;
                 off.execute(params![id, root])?;
                 path.execute(params![
@@ -261,6 +279,30 @@ impl Writer {
         }
         tx.commit()?;
         Ok(changed)
+    }
+
+    fn set_twins(&mut self, s: &Source, all: &HashSet<ItemId>) -> rusqlite::Result<()> {
+        let Some(root) = root_id(self.conn(), s)? else {
+            return Ok(());
+        };
+        let of = |&item: &ItemId| ident::hex(&Remote { source: *s, item }.id());
+        let all: HashSet<String> = all.iter().map(of).collect();
+        let tx = self.conn().unchecked_transaction()?;
+        let were: Vec<(String, bool)> = tx
+            .prepare(
+                "SELECT a.id, a.hidden FROM asset_paths p JOIN assets a ON a.id = p.asset_id \
+                 WHERE p.root_id = ?1",
+            )?
+            .query_map([root], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut set = tx.prepare("UPDATE assets SET hidden = ?2 WHERE id = ?1")?;
+        for (id, was) in &were {
+            if all.contains(id) != *was {
+                set.execute(params![id, !was])?;
+            }
+        }
+        drop(set);
+        tx.commit()
     }
 
     fn drop_items(&mut self, root: i64, s: &Source, items: &[ItemId]) -> rusqlite::Result<()> {
@@ -407,6 +449,8 @@ pub struct Sync<'a, S: Server> {
     pub data: &'a Path,
     pub cache: &'a Path,
     pub shelf: &'a Shelf,
+    /// The hearts are the server's; else the ones here stay.
+    pub hearts: bool,
 }
 
 impl<S: Server> Sync<'_, S> {
@@ -481,7 +525,7 @@ impl<S: Server> Sync<'_, S> {
             // (a server that says "more" for ever is not followed for ever)
             page = (found.next).filter(|next| *next > n && !found.assets.is_empty());
             if !found.assets.is_empty() {
-                let done = self.write(Write::Put(root, self.source, found.assets))?;
+                let done = self.write(Write::Put(root, self.source, found.assets, self.hearts))?;
                 self.drop_pictures(&done.changed);
             }
         }
@@ -530,4 +574,4 @@ impl<S: Server> Sync<'_, S> {
 
 #[cfg(test)]
 #[path = "remote_tests.rs"]
-mod tests;
+pub(crate) mod tests;

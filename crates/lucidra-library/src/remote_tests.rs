@@ -112,6 +112,7 @@ fn asset(i: &There) -> Asset {
     Asset {
         item: id(i.n),
         video: i.n.is_multiple_of(5),
+        live: false,
         name: format!("photo {}.jpg", i.n),
         size: 1234,
         width: 400,
@@ -126,7 +127,7 @@ fn asset(i: &There) -> Asset {
     }
 }
 
-pub(super) struct Lib {
+pub(crate) struct Lib {
     pub lib: Library,
     events: Receiver<Event>,
     pub dir: std::path::PathBuf,
@@ -159,6 +160,7 @@ impl Lib {
             data: &self.dir,
             cache: &self.dir.join("cache"),
             shelf: &self.lib.shelf(),
+            hearts: true,
         }
         .run(step)
     }
@@ -376,11 +378,11 @@ fn ac_imm_3_disconnecting_leaves_nothing_behind() {
     assert!(!here(0, 320).exists() && !here(1, 640).exists() && !here(2, 1280).exists());
     assert!(other.exists(), "another's thumbnail went too");
     // what a sync still brings does not bring the server back, nor after it was connected anew
-    assert_eq!(shelf.ask(Write::Put(root, S, vec![])), None);
+    assert_eq!(shelf.ask(Write::Put(root, S, vec![], true)), None);
     assert_eq!(shelf.ask(Write::Synced(root, S, "5".into())), None);
     let anew = shelf.ask(Write::Open(S)).unwrap().root;
     assert_ne!(anew, root);
-    assert_eq!(shelf.ask(Write::Put(root, S, vec![])), None);
+    assert_eq!(shelf.ask(Write::Put(root, S, vec![], true)), None);
     assert!(shelf.close(S, &cache));
     lib.catalog(|c| c.items.is_empty() && c.roots.is_empty());
     let conn = db::open_reader(&lib.dir).unwrap();
@@ -436,6 +438,7 @@ fn ac_imm_12_a_hundred_thousand_server_items() {
             Asset {
                 item,
                 video: n.is_multiple_of(20),
+                live: false,
                 name: format!("IMG_{n:06}.jpg"),
                 size: 3_000_000,
                 width: 4000,
@@ -450,7 +453,7 @@ fn ac_imm_12_a_hundred_thousand_server_items() {
             }
         };
         shelf
-            .ask(Write::Put(root, S, (0..1000).map(of).collect()))
+            .ask(Write::Put(root, S, (0..1000).map(of).collect(), true))
             .unwrap();
     }
     eprintln!("written in {} ms", t.elapsed().as_millis());

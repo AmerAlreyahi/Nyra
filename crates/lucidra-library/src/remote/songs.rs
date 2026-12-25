@@ -48,6 +48,8 @@ pub struct Sync<'a, S: Server> {
     pub data: &'a Path,
     pub cache: &'a Path,
     pub shelf: &'a Shelf,
+    /// The hearts are the server's; else the ones here stay.
+    pub hearts: bool,
 }
 
 impl<S: Server> Sync<'_, S> {
@@ -84,12 +86,11 @@ impl<S: Server> Sync<'_, S> {
                 self.write(Write::Synced(root, self.source, state))?;
             }
         }
-        let hearts = self.server.hearts().map_err(Stopped::Server)?;
-        self.write(Write::Hearts(
-            root,
-            self.source,
-            hearts.into_iter().collect(),
-        ))?;
+        if self.hearts {
+            let hearts = self.server.hearts().map_err(Stopped::Server)?;
+            let hearts = hearts.into_iter().collect();
+            self.write(Write::Hearts(root, self.source, hearts))?;
+        }
         self.playlists(root, &conn, &out, step)?;
         Ok(out)
     }
@@ -143,7 +144,7 @@ impl<S: Server> Sync<'_, S> {
                 return Ok(there);
             }
             out.put = there.len() as u64;
-            let done = self.write(Write::Songs(root, self.source, songs))?;
+            let done = self.write(Write::Songs(root, self.source, songs, self.hearts))?;
             self.drop_pictures(&done.changed);
         }
     }
@@ -217,6 +218,7 @@ impl Writer {
         root: i64,
         s: &Source,
         songs: &[Song],
+        hearts: bool,
     ) -> rusqlite::Result<Vec<ItemId>> {
         self.still(root, s)?;
         let tx = self.conn().unchecked_transaction()?;
@@ -230,7 +232,7 @@ impl Writer {
                  VALUES(?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
                  ON CONFLICT(id) DO UPDATE SET full_hash = ?2, ext = ?4, size = ?5, duration_ms = ?6, title = ?7, \
                      artist = ?8, album = ?9, genre = ?10, year = ?11, track_no = ?12, disc_no = ?13, \
-                     favorite = ?14, updated_at = ?15, missing_since = NULL",
+                     favorite = iif(?16, ?14, favorite), updated_at = ?15, missing_since = NULL",
             )?;
             let mut off =
                 tx.prepare_cached("DELETE FROM asset_paths WHERE asset_id = ?1 AND root_id = ?2")?;
@@ -277,7 +279,8 @@ impl Writer {
                     a.track,
                     a.disc,
                     a.favorite,
-                    now
+                    now,
+                    hearts
                 ])?;
                 off.execute(params![id, root])?;
                 path.execute(params![

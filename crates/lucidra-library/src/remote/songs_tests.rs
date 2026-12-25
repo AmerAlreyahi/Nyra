@@ -95,6 +95,7 @@ fn sync(l: &Lib, server: &Fake) -> Result<Synced, Stopped<&'static str>> {
         data: &l.dir,
         cache: &l.dir.join("cache"),
         shelf: &l.lib.shelf(),
+        hearts: true,
     }
     .run(&mut |_| true)
 }
@@ -296,7 +297,7 @@ fn ac_sub_2_fifty_thousand_songs() {
     let t = Instant::now();
     for page in 0..100 {
         let songs = (page * 500..(page + 1) * 500).map(many).collect();
-        shelf.ask(Write::Songs(root, S, songs)).unwrap();
+        shelf.ask(Write::Songs(root, S, songs, true)).unwrap();
     }
     println!("PERF 50k songs written: {} ms", t.elapsed().as_millis());
     let conn = db::open_reader(&l.dir).unwrap();
