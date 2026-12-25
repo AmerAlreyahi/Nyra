@@ -114,6 +114,11 @@ fn ac_fm_5_a_series() {
     cat.films.drain(..2);
     s.library.show(cat);
     assert!(s.library.films.open.is_none());
+    // (its page's own row in the sidebar: back to the list)
+    s.library.show(catalog());
+    send(&mut s, FilmMsg::Open("Night Shift".into()));
+    let _ = s.update(Message::Go(Route::Films));
+    assert!(s.library.films.open.is_none());
     send(&mut s, FilmMsg::Open("nobody".into()));
     assert!(s.library.films.open.is_none());
 }
@@ -186,6 +191,21 @@ fn ac_fm_2_the_users_word() {
         Cmd::Seen([3; 32], true),
     ];
     assert_eq!(sent[sent.len() - 4..], want);
+}
+
+/// AC-FM-5: a film that ends is watched, though its last picture still shows.
+#[test]
+fn ac_fm_5_a_film_that_ends_is_watched() {
+    let mut s = state();
+    s.video.path = Some("/v/c.mkv".into());
+    (s.video.shown, s.video.loaded) = (true, true);
+    let _ = s.update(Message::Video(crate::video::Msg::Engine(
+        lucidra_player::video::VideoEvent::Ended,
+    )));
+    assert_eq!(
+        s.library.sent_cmds().last(),
+        Some(&Cmd::Seen([3; 32], true))
+    );
 }
 
 /// AC-FM-6: what is drawn is what is near the screen, whatever the size.

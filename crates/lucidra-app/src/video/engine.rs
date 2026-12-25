@@ -97,6 +97,7 @@ impl Video {
                     return;
                 }
                 self.ended = true;
+                fx.seen.clone_from(&self.path);
                 self.position = self.duration.unwrap_or(self.position);
                 self.show_chrome();
                 // the next film of the folder follows after the card's 5 s (AC-NV-2)

@@ -362,6 +362,10 @@ impl State {
                 return Task::batch([task, self.library_msg(library::Msg::SetXmp(true))]);
             }
             Message::Go(to) => {
+                // (in a series: its list again)
+                if to == Route::Films && self.route() == to {
+                    self.library.films.open = None;
+                }
                 // (a sidebar click is leaving the search, even for the page it is on)
                 if self.modal == Modal::Search {
                     self.modal = Modal::None;
