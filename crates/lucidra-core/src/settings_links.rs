@@ -87,8 +87,11 @@ fn has_secret(address: &str) -> bool {
         let stem = p.split('.').next().unwrap_or_default();
         !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit())
     };
-    let numbered = (parts.iter().enumerate())
-        .any(|(i, p)| number(p) && parts[..i].iter().filter(|p| !number(p)).count() >= 2);
+    // (a day's folder is no name and password: "/2024/05/01.mp4")
+    let between =
+        |p: &str, from: u32, to: u32| p.parse().is_ok_and(|n: u32| (from..=to).contains(&n));
+    let dated = matches!(parts[..], [y, m, ..] if between(y, 1900, 2100) && between(m, 1, 12));
+    let numbered = !dated && parts.iter().skip(2).any(|p| number(p));
     let kind =
         |p: &&&str| ["live", "movie", "series", "timeshift"].contains(&&*p.to_ascii_lowercase());
     let subscribed = (parts.iter())
