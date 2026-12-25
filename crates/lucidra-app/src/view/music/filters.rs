@@ -50,12 +50,14 @@ pub fn name(s: &'static Strings, f: Field) -> &'static str {
 pub fn bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let m = &state.library.music;
     let lists = (state.library.catalog.as_ref()).is_some_and(|c| !c.playlists.is_empty());
-    let mut row: Vec<Element<'a, Message>> = Field::ALL
-        .into_iter()
-        .filter(|f| *f != Field::Playlist || lists || m.filter.of(*f).next().is_some())
-        .map(|f| track(chip(state, s, f), &m.chips[f.index()]))
-        .collect();
-    if !m.filter.picks.is_empty() {
+    let mut row = vec![hearts(m.filter.hearts, s)];
+    row.extend(
+        Field::ALL
+            .into_iter()
+            .filter(|f| *f != Field::Playlist || lists || m.filter.of(*f).next().is_some())
+            .map(|f| track(chip(state, s, f), &m.chips[f.index()])),
+    );
+    if !m.filter.picks.is_empty() || m.filter.hearts {
         row.push(clear_all(s));
     }
     // ponytail: the page's own search box ("Search or type artist:") is gone (owner, 2026-12-15:
@@ -67,6 +69,21 @@ pub fn bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .padding(Padding::ZERO.left(PAD_X).right(PAD_X).bottom(12.0))
         .width(Fill)
         .into()
+}
+
+/// The Favorites chip (AC-SH-3): on or off, no checklist.
+fn hearts<'a>(on: bool, s: &'static Strings) -> Element<'a, Message> {
+    let label = dir::row([
+        super::rows::heart_glyph(on, 14.0, c().text_sub),
+        text::text(Role::CONTROL, s.favorites).into(),
+    ])
+    .spacing(6)
+    .align_y(Center);
+    let b = button(container(label).center_y(Fill).padding([0.0, 12.0]))
+        .height(CHIP_H)
+        .padding(0)
+        .style(move |_, status| chip_style(on, false, status));
+    focus::press(b, scale::half(radius::FULL), Some(msg(Msg::Hearts))).into()
 }
 
 /// A chip: its field and a ▾, or (picked) the field and the pick, with a ✕.

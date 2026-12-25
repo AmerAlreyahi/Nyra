@@ -17,7 +17,7 @@ same player. Built as Immich is (`docs/specs/immich.md`). Checked with Navidrome
 
 Not in it: editing playlists, ratings, downloads for offline, choosing a transcoding.
 
-Built: 1 to 7, 9. 8: hearts come in with a sync and can be sent, but Music has no heart to press yet, for local songs either.
+Built: all. The heart itself is in `favorites.md` (AC-SH-1..4).
 
 Notes: a song that is in a playlist twice shows (and plays) once. What was heard is time that played, not the place in the
 song: a jump ahead adds none. A play the server did not take is not sent again later. Two playlists of the same name are one

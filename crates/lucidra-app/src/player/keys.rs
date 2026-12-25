@@ -18,13 +18,8 @@ impl Player {
             Press::Repeat => return self.key(Key::Repeat, p, fx),
             Press::Mute => return self.key(Key::Mute, p, fx),
             Press::Volume(v) => return self.step(Msg::Volume(v), p, fx),
-            Press::Favourite => {
-                if let Some(i) = self.queue.current()
-                    && let Some(t) = self.queue.get_mut(i)
-                {
-                    t.favourite ^= true;
-                }
-            }
+            // (the app marks it in the library before it comes here)
+            Press::Favourite => {}
             Press::Queue => {
                 self.queue_open ^= true;
                 fx.go_music = true;

@@ -31,12 +31,12 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
         eprintln!("music_filters: no wgpu adapter, glass goldens skipped");
         return;
     };
-    // (the card, a little more: x, y, w, h)
-    let (cx, cy, cw, ch) = (290u32, 150u32, 430u32, 330u32);
-    // (from the right, the card's end is its chip's: where that is, the words before it say)
-    let from = std::cell::Cell::new(cx);
-    let crop = |px: &[u8], w: u32, rtl: bool| -> Vec<u8> {
-        let cx = if rtl { from.get() } else { cx };
+    // (the card, a little more: y, w, h)
+    let (cy, cw, ch) = (150u32, 430u32, 330u32);
+    // (the card's start is its chip's: where that is, the words before it say)
+    let from = std::cell::Cell::new(0u32);
+    let crop = |px: &[u8], w: u32| -> Vec<u8> {
+        let cx = from.get();
         let mut out = Vec::with_capacity((cw * ch * 4) as usize);
         for y in cy..cy + ch {
             let i = ((y * w + cx) * 4) as usize;
@@ -56,7 +56,10 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
             s.settings.appearance.language = if dir == Direction::Rtl { "ar" } else { "en" }.into();
             warm(&s);
             let chip = s.library.music.chips[Field::Artist.index()].get();
-            from.set((chip.x + chip.width) as u32 - 393);
+            from.set(match dir {
+                Direction::Rtl => (chip.x + chip.width) as u32 - 393,
+                Direction::Ltr => chip.x as u32 - 112,
+            });
             ask(&mut s, music_filter::Msg::Open(Field::Artist));
             lucidra_kit::fade::set_cpu(false);
             let mut kept = Kept::default();
@@ -79,7 +82,7 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
                 s.library.music.restart_drop(t0);
                 s.now = t0 + Duration::from_millis(at);
                 let (w, _, glassy, _) = draw(&mut r, &s);
-                let glassy = crop(&glassy, w, dir == Direction::Rtl);
+                let glassy = crop(&glassy, w);
                 if name == "drop" {
                     // the page under the card changes (Songs instead of Covers: other text, other
                     // pictures) and a NEW snapshot is taken: the card's pixels must not follow it,
@@ -108,7 +111,7 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
                     } else {
                         (120, 404)
                     };
-                    let again = crop(&again, w, dir == Direction::Rtl);
+                    let again = crop(&again, w);
                     let d = (0..ch)
                         .filter(|y| (40..294).contains(y))
                         .flat_map(|y| (x0..x1).map(move |x| ((y * cw + x) * 4) as usize))
@@ -129,7 +132,7 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
                     s.settings.appearance.reduce_transparency = false;
                     let d = glassy
                         .chunks(4)
-                        .zip(crop(&flat, w, dir == Direction::Rtl).chunks(4))
+                        .zip(crop(&flat, w).chunks(4))
                         .map(|(a, b)| (0..3).map(|k| u64::from(a[k].abs_diff(b[k]))).sum::<u64>())
                         .sum::<u64>() as f64
                         / (glassy.len() as f64 / 4.0 * 3.0);

@@ -143,6 +143,10 @@ fn body<'a>(state: &'a State, s: &'static Strings, d: Detail, size: Size) -> Ele
                     0 => String::new(),
                     ms => duration(ms),
                 },
+                (
+                    it.favorite,
+                    Message::Library(library::Msg::Favorite(cat.item_id(song.item), !it.favorite)),
+                ),
                 Message::Library(library::Msg::MusicPage(Music::PlayFrom(d, k as u32))),
             ))
             .padding(Padding::ZERO.bottom(lucidra_kit::now_playing::ROW_GAP)),

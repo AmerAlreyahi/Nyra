@@ -7,6 +7,7 @@ fn pick(picks: &[(Field, &str)]) -> Filter {
     Filter {
         words: String::new(),
         picks: picks.iter().map(|(f, v)| (*f, (*v).into())).collect(),
+        hearts: false,
     }
 }
 

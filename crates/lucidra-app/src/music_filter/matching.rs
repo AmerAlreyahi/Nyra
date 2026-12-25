@@ -24,6 +24,7 @@ pub(super) struct Compiled {
     dirs: Option<HashSet<u32>>,
     /// The items of the picked playlists' songs.
     listed: Option<HashSet<u32>>,
+    hearts: bool,
 }
 
 impl Compiled {
@@ -47,6 +48,7 @@ impl Compiled {
             }),
             listed: (f.of(Field::Playlist).next().is_some())
                 .then(|| listed(f, cat).map(|i| cat.songs[i as usize].item).collect()),
+            hearts: f.hearts,
         }
         .with_unparsable_years(f)
     }
@@ -69,7 +71,8 @@ impl Compiled {
                 || t.as_deref()
                     .is_some_and(|t| picks.iter().any(|p| same(t, p)))
         };
-        text(&s.artist, &self.artists)
+        (!self.hearts || it.favorite)
+            && text(&s.artist, &self.artists)
             && text(&s.album, &self.albums)
             && text(&s.genre, &self.genres)
             && (self.years.is_empty() || self.years.iter().any(|y| y.has(s.year)))

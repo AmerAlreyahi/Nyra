@@ -79,6 +79,7 @@ fn filters() -> Vec<(&'static str, Filter, Option<Field>)> {
     let pick = |p: &[(Field, &str)], words: &str| Filter {
         words: words.into(),
         picks: p.iter().map(|(f, v)| (*f, (*v).into())).collect(),
+        hearts: false,
     };
     vec![
         ("words (one word)", pick(&[], "number 77"), None),

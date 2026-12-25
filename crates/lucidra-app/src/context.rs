@@ -373,13 +373,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             // (Select starts or toggles the selection)
             rows.push(Row::on(Select));
             rows.push(Row::on(MoveToTrash));
-            // (a song has its own heart in the Player, not here)
-            if let Some(it) = lib
-                .catalog
-                .as_ref()
-                .and_then(|c| c.items.get(*item as usize))
-                .filter(|it| it.kind != lucidra_library::Kind::Audio)
-            {
+            if let Some(it) = (lib.catalog.as_ref()).and_then(|c| c.items.get(*item as usize)) {
                 rows.push(Row::on(favorite_action(it.favorite)));
             }
             // (a person's page: this photo as their picture, or not them at all)

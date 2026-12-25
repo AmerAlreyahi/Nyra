@@ -153,6 +153,10 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                     "n" if !modifiers.shift() => Some(Message::Link(super::links::LinkMsg::Ask)),
                     // (a text field's own Ctrl+C copies its text: only when none has the focus)
                     "c" if free && !modifiers.shift() => Some(Message::CopyKey),
+                    // (the open song's heart; the Viewer has its own Ctrl+D)
+                    "d" if free && !modifiers.shift() => Some(Message::Player(player::Msg::Press(
+                        lucidra_kit::now_playing::Press::Favourite,
+                    ))),
                     // Select all and Undo (a field's own Ctrl+A / Ctrl+Z keep the key: `free`)
                     "a" if free && !modifiers.shift() => {
                         Some(Message::Select(crate::select::Msg::AllKey))

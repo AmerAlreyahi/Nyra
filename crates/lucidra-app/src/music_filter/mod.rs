@@ -81,12 +81,14 @@ impl Field {
 pub struct Filter {
     pub words: String,
     pub picks: Vec<(Field, Box<str>)>,
+    /// Only the songs with a heart (AC-SH-3).
+    pub hearts: bool,
 }
 
 impl Filter {
     /// Nothing is filtered: every song shows.
     pub fn is_empty(&self) -> bool {
-        self.words.trim().is_empty() && self.picks.is_empty()
+        self.words.trim().is_empty() && self.picks.is_empty() && !self.hearts
     }
 
     pub fn has(&self, field: Field, value: &str) -> bool {
@@ -113,8 +115,7 @@ impl Filter {
     }
 
     pub fn clear(&mut self) {
-        self.words.clear();
-        self.picks.clear();
+        *self = Filter::default();
     }
 
     /// This filter without `field`'s picks (the counts of that field's own checklist).
@@ -125,6 +126,7 @@ impl Filter {
                 .filter(|(f, _)| *f != field)
                 .cloned()
                 .collect(),
+            hearts: self.hearts,
         }
     }
 }

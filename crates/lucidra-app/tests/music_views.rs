@@ -470,3 +470,62 @@ fn owner_2026_12_15_the_songs_header_sits_over_its_columns() {
         assert_eq!(words(&s), want);
     }
 }
+
+/// AC-SH-2: a press on a row's heart marks that song and does not play it; the rest of the row plays.
+#[test]
+fn ac_sh_2_a_rows_heart_marks_and_does_not_play() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = state();
+    page(&mut s);
+    s.settings.library.music_view = MusicView::Songs;
+    let t = shown(&s);
+    let title = t.iter().find(|(_, x)| x.starts_with("Song ")).unwrap().0;
+    let head = t.iter().rfind(|(_, x)| x == "Time").unwrap().0;
+    let cat = s.library.catalog.clone().unwrap();
+    let song = cat.songs[0].item;
+    let press = |x: f32| {
+        shot::click(
+            lucidra_app::view::view(&s),
+            SIZE,
+            Point::new(x, title.y + title.height),
+        )
+    };
+    // (the heart's column ends 12 before the times' column, 48 wide, whose words end it)
+    let heart = head.x + head.width - 48.0 - 12.0 - 16.0;
+    let msgs = press(heart);
+    let marks = |m: &Message| {
+        matches!(m, Message::Library(Msg::Favorite(id, on))
+            if *id == cat.item_id(song) && *on != cat.items[song as usize].favorite)
+    };
+    let plays = |m: &Message| matches!(m, Message::Library(Msg::PlaySong(..)));
+    assert!(
+        msgs.iter().any(marks) && !msgs.iter().any(plays),
+        "{msgs:?}"
+    );
+    let msgs = press(title.x + 4.0);
+    assert!(
+        msgs.iter().any(plays) && !msgs.iter().any(marks),
+        "{msgs:?}"
+    );
+}
+
+/// AC-SH-3: a press on the Favorites chip shows the songs with a heart, under that name.
+#[test]
+fn ac_sh_3_the_chip_shows_the_hearts_under_their_name() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = state();
+    page(&mut s);
+    s.settings.library.music_view = MusicView::Songs;
+    let named = |s: &State| shown(s).iter().filter(|(_, x)| x == "Favorites").count();
+    let before = named(&s);
+    // (the sidebar's comes first, then the chip)
+    let t = shown(&s);
+    let chip = t.iter().rfind(|(_, x)| x == "Favorites").unwrap().0;
+    let msgs = shot::click(lucidra_app::view::view(&s), SIZE, chip.center());
+    assert!(!msgs.is_empty());
+    for m in msgs {
+        let _ = s.update(m);
+    }
+    assert!(s.library.music.filter.hearts);
+    assert_eq!(named(&s), before + 1, "the heading");
+}

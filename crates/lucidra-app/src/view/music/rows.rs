@@ -6,6 +6,7 @@
 use iced::widget::text::IntoFragment;
 use iced::widget::{button, column, container};
 use iced::{Border, Center, Color, Element, Fill};
+use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, player as p, radius};
 use lucidra_kit::{dir, focus, text};
@@ -17,6 +18,8 @@ use crate::covers::Cover;
 pub const ALBUM_W: f32 = 220.0;
 /// The length column's width.
 pub const TIME_W: f32 = 48.0;
+/// The heart's column (its press area).
+pub const HEART_W: f32 = 32.0;
 
 /// One line of `t` in `role`, cut at the edge, starting at the reading side.
 pub fn line<'a>(role: Role, t: impl IntoFragment<'a>, colour: Color) -> Element<'a, Message> {
@@ -78,14 +81,40 @@ fn two_lines<'a>(
     .into()
 }
 
+/// The heart, filled in the accent while on, else its outline in `ink`.
+pub fn heart_glyph<'a>(on: bool, px: f32, ink: Color) -> Element<'a, Message> {
+    match on {
+        true => lucidra_kit::floating_toolbar::glyph_filled(Icon::Heart, px),
+        false => icon::icon(Icon::Heart, px).color(ink).into(),
+    }
+}
+
+/// A row's heart (AC-SH-2): its own press inside the row's, which does not play the song.
+fn heart<'a>(on: bool, msg: Message) -> Element<'a, Message> {
+    let corner = lucidra_kit::scale::half(radius::TRACK);
+    let b = button(container(heart_glyph(on, 16.0, c().text_muted)).center(Fill))
+        .width(HEART_W)
+        .height(HEART_W)
+        .padding(0)
+        .style(move |_, status| button::Style {
+            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                .then(|| c().hover.into()),
+            border: Border::default().rounded(corner),
+            ..button::Style::default()
+        });
+    focus::press(b, corner, Some(msg)).into()
+}
+
 /// One song of a list: its cover (the plain tile until it is made), its title over its artist,
-/// its album, its length.
+/// its album, its heart (`on`, and what a press of it does), its length.
+#[allow(clippy::too_many_arguments)] // (a row's cells, each once)
 pub fn song<'a>(
     cover: Cover,
     title: String,
     artist: &'a str,
     album: &'a str,
     len: String,
+    (on, mark): (bool, Message),
     msg: Message,
 ) -> Element<'a, Message> {
     let album = container(line(Role::META, album, c().text_sub)).width(ALBUM_W);
@@ -96,7 +125,7 @@ pub fn song<'a>(
         content(
             cover,
             two_lines(title, artist),
-            vec![album.into(), len.into()],
+            vec![album.into(), heart(on, mark), len.into()],
         ),
         msg,
     )

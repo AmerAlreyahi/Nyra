@@ -60,6 +60,11 @@ impl Player {
         self.queue.current_item()
     }
 
+    /// The song the views show: the current one, else the first.
+    pub fn shown(&self) -> Option<&Track> {
+        self.current().or_else(|| self.queue.get(0))
+    }
+
     /// Previous is live: more of the track played than `RESTART_AFTER`, or a track before it.
     pub fn has_previous(&self) -> bool {
         self.position > RESTART_AFTER || self.queue.has_previous()

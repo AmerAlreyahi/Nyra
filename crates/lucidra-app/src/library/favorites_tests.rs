@@ -278,10 +278,9 @@ fn ac_fav_1_no_asset_no_heart_and_not_during_a_slideshow() {
     assert_eq!(s.library.sent_count(), 0, "a slideshow ignores the key");
 }
 
-/// AC-FAV-1: a tile's menu has the toggle for a photo and a video (named by what it does), none
-/// for a song; picking it sends the command for that asset.
+/// AC-FAV-1, AC-SH-4: a tile's menu has the toggle (named by what it does), a song's too; picking it sends the command for that asset.
 #[test]
-fn ac_fav_1_a_tiles_menu_toggles_photos_and_videos_not_songs() {
+fn ac_fav_1_a_tiles_menu_toggles_photos_videos_and_songs() {
     let mut s = state();
     let which = |name: &str| {
         let cat = s.library.catalog.as_ref().unwrap();
@@ -301,7 +300,7 @@ fn ac_fav_1_a_tiles_menu_toggles_photos_and_videos_not_songs() {
     };
     assert_eq!(toggle(&s, &which("b.jpg")), Some(Action::AddFavorite));
     assert_eq!(toggle(&s, &which("clip.mp4")), Some(Action::RemoveFavorite));
-    assert_eq!(toggle(&s, &which("song.mp3")), None);
+    assert_eq!(toggle(&s, &which("song.mp3")), Some(Action::RemoveFavorite));
     let p = which("clip.mp4");
     pick(&mut s, p, Action::RemoveFavorite);
     assert_eq!(
@@ -379,4 +378,71 @@ fn ac_fav_4_a_favourite_tile_draws_without_a_clock() {
     let _ = s.update(Message::Tick(s.now + std::time::Duration::from_secs(5)));
     // (nothing animates once the page has settled: the heart adds no frame clock)
     assert!(!s.animating());
+}
+
+/// The library with its song in the player.
+fn playing(path: &str) -> State {
+    let mut s = state();
+    (s.player.queue).add([crate::player::Track::new(PathBuf::from(path))]);
+    s.player.queue.play(0);
+    s.current.expanded = true;
+    s
+}
+
+fn ctrl_d() -> Message {
+    Message::Player(crate::player::Msg::Press(
+        lucidra_kit::now_playing::Press::Favourite,
+    ))
+}
+
+/// AC-SH-1: the open song view's heart is the library's (kept, by asset id); a song that is not in
+/// the library has none, and with the view closed the key does nothing.
+#[test]
+fn ac_sh_1_the_song_views_heart_is_kept_in_the_library() {
+    let mut s = playing("/Photos/song.mp3");
+    let _ = s.update(ctrl_d());
+    assert_eq!(
+        s.library.sent.borrow().last(),
+        Some(&Cmd::Favorite([4; 32], false))
+    );
+    s.current.expanded = false;
+    let before = s.library.sent_count();
+    let _ = s.update(ctrl_d());
+    assert_eq!(s.library.sent_count(), before, "closed: nothing");
+    let mut s = playing("/elsewhere/song.mp3");
+    let _ = s.update(ctrl_d());
+    assert_eq!(s.library.sent_count(), 0, "not in the library: no heart");
+}
+
+/// AC-SH-3: the Favorites chip shows only the songs with a heart, and follows a heart that comes
+/// or goes while it is on; "Clear all" ends it.
+#[test]
+fn ac_sh_3_the_favorites_chip_follows_the_hearts() {
+    use crate::music_filter::{Field, Filter, apply, facet, fixture};
+    let cat = fixture::catalog();
+    let on = Filter {
+        hearts: true,
+        ..Filter::default()
+    };
+    assert!(!on.is_empty() && apply(&on, &cat).is_empty());
+    let marked = cat.favored(cat.songs[2].item, true).unwrap();
+    assert_eq!(apply(&on, &marked), [2]);
+    assert_eq!(apply(&Filter::default(), &marked).len(), cat.songs.len());
+    // (another chip's counts are of the hearts too)
+    let of_hearts: u32 = (facet(&on, &marked, Field::Artist).rows.iter())
+        .map(|r| r.1)
+        .sum();
+    assert_eq!(of_hearts, 1);
+    let mut s = State::new(Settings::default());
+    s.library.show(cat);
+    let hearts = || Message::Library(Msg::Music(crate::music_filter::Msg::Hearts));
+    let _ = s.update(hearts());
+    let asked = s.library.music.asked();
+    let at = s.library.generation;
+    let _ = s.update(Message::Library(Msg::Patched(at, Some(Arc::new(marked)))));
+    assert!(s.library.music.asked() > asked, "a new heart: asked again");
+    let _ = s.update(Message::Library(Msg::Music(
+        crate::music_filter::Msg::Clear,
+    )));
+    assert!(s.library.music.filter.is_empty());
 }

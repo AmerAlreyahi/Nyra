@@ -461,7 +461,17 @@ fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .spacing(2)
         .align_y(Center)
     };
-    let end = dir::row(vec![
+    let heart = shown(pl)
+        .and_then(|t| state.library.favorite_at(&t.path))
+        .map(|(_, on_now)| {
+            let label = match on_now {
+                true => s.m_remove_favorite,
+                false => s.m_add_favorite,
+            };
+            let press = Some(on(Press::Favourite));
+            ft::action(Action::new(Icon::Heart, label, "Ctrl+D", press).on(on_now))
+        });
+    let end = heart.into_iter().chain([
         // (the queue and info buttons switch the column's tabs; narrow: they open the sheet)
         ft::action(
             Action::new(
@@ -493,9 +503,8 @@ fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             "",
             Some(cm(Cm::Press(lucidra_kit::float_player::Press::Stop))),
         )),
-    ])
-    .spacing(2)
-    .align_y(Center);
+    ]);
+    let end = dir::row(end.collect::<Vec<_>>()).spacing(2).align_y(Center);
     let row = dir::row(vec![
         container(volume).width(Fill).align_x(dir::start()).into(),
         transport.into(),

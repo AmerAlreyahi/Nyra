@@ -15,6 +15,8 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
   albums, artists and covers stand in Music among your own and play in the same queue. Your password stays in your system's
   keyring and is never sent as it is. Its playlists are a filter in Music and keep their order. If you want, Nyra tells the
   server what you play, so it can count it (off until you turn it on).
+- **Hearts for songs** (`docs/specs/favorites.md`): on the song you play (Ctrl+D), on every row of a list, and a Favorites
+  filter in Music. A song of your music server gets its heart there too.
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

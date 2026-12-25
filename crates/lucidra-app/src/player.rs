@@ -46,8 +46,6 @@ pub struct Track {
     art_key: Option<String>,
     /// mpv could not play it (skipped).
     pub failed: bool,
-    /// The heart (this session only: favourites are stored once the library exists).
-    pub favourite: bool,
 }
 
 impl Track {
@@ -60,7 +58,6 @@ impl Track {
             year: None,
             art_key: None,
             failed: false,
-            favourite: false,
         }
     }
 

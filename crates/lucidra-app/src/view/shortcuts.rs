@@ -135,7 +135,7 @@ use Group::{General as G, Player as P, Viewer as V};
 
 /// Every shortcut the sheet and Settings › Shortcuts list: the ONE source of both (and of the
 /// Settings search's shortcut entries, `settings_search::SHORTCUTS`).
-pub const SHEET: [Shortcut; 40] = [
+pub const SHEET: [Shortcut; 41] = [
     mirrored(G, |s| s.k_back, &["Alt", "←"], &["Alt", "→"]),
     mirrored(G, |s| s.k_forward, &["Alt", "→"], &["Alt", "←"]),
     sc(G, |s| s.k_sidebar, &["Ctrl", "B"]),
@@ -152,6 +152,7 @@ pub const SHEET: [Shortcut; 40] = [
     sc(P, |s| s.k_mute, &["M"]),
     sc(P, |s| s.k_shuffle, &["Alt", "S"]),
     sc(P, |s| s.k_repeat, &["Alt", "R"]),
+    sc(P, |s| s.k_v_favorite, &["Ctrl", "D"]),
     sc(P, |s| s.k_open, &["Ctrl", "O"]),
     sc(P, |s| s.k_open_folder, &["Ctrl", "Shift", "O"]),
     sc(P, |s| s.k_queue, &["Q"]),

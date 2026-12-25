@@ -27,6 +27,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let mut lists = state.library.music.filter.of(Field::Playlist);
     let title = match (lists.next(), lists.next()) {
         (Some(one), None) => one,
+        _ if state.library.music.filter.hearts => s.favorites,
         _ => s.mu_all_songs,
     };
     column![
@@ -102,7 +103,7 @@ fn header<'a>(sort: SongsSort, s: &'static Strings) -> Element<'a, Message> {
         sort.col == Some(SongCol::Time),
         go(SongCol::Time),
     );
-    // (the rows: 12 spacing; the cover's 40 before the words, the album's and the time's widths;
+    // (the rows: 12 spacing; the cover's 40 before the words, the album's, the heart's and the time's widths;
     // the list's `PAD_X - 12` plus the row's 12 is `PAD_X` at both ends)
     dir::row([
         Space::new().width(40.0).into(),
@@ -111,6 +112,7 @@ fn header<'a>(sort: SongsSort, s: &'static Strings) -> Element<'a, Message> {
             .width(lines::ALBUM_W)
             .align_x(dir::start())
             .into(),
+        Space::new().width(lines::HEART_W).into(),
         container(time)
             .width(lines::TIME_W)
             .align_x(dir::end())
@@ -166,6 +168,10 @@ fn list<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
                 song.artist.as_deref().unwrap_or(s.unknown_artist),
                 song.album.as_deref().unwrap_or(""),
                 len,
+                (
+                    it.favorite,
+                    Message::Library(library::Msg::Favorite(cat.item_id(song.item), !it.favorite)),
+                ),
                 Message::Library(library::Msg::PlaySong(at as u32, it.id)),
             ))
             .padding(Padding::ZERO.bottom(ROW_GAP)),

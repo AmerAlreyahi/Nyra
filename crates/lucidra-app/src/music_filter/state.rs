@@ -25,6 +25,8 @@ pub enum Msg {
     /// A chip's ✕: the field's picks go.
     Remove(Field),
     Clear,
+    /// The Favorites chip: only the songs with a heart, or all again.
+    Hearts,
     /// The search box's text changed.
     Draft(String),
     /// Enter in the search box: the token being typed becomes a pick.
@@ -185,6 +187,10 @@ impl State {
             }
             Msg::Remove(f) => {
                 self.filter.remove(f);
+                self.changed(cat)
+            }
+            Msg::Hearts => {
+                self.filter.hearts ^= true;
                 self.changed(cat)
             }
             Msg::Clear => {

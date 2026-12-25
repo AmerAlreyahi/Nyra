@@ -520,9 +520,6 @@ fn playing(s: &mut State) {
         }));
     p.queue.set_repeat(lucidra_player::Repeat::All);
     p.queue.play(2);
-    if let Some(t) = p.queue.get_mut(2) {
-        t.favourite = true;
-    }
     let path = p.queue.get(2).unwrap().path.clone();
     s.settings.player.volume = 72;
     let _ = s.update(Message::Player(Msg::Engine(
@@ -635,6 +632,47 @@ fn ac_audio_7_ac_fp_2_pill_on_a_page() {
     });
 }
 
+/// The playing song in the library, with a heart (AC-SH-1).
+fn in_library(s: &mut State) {
+    use lucidra_library::catalog::{Catalog, Dir, Item};
+    let path = s.player.current().expect("a song plays").path.clone();
+    let name = path.file_name().expect("a file").into();
+    let item = Item {
+        id: [1; 32],
+        kind: lucidra_library::kind::Kind::Audio,
+        dir: 0,
+        name,
+        size: 10,
+        width: 0,
+        height: 0,
+        date: 0,
+        duration_ms: 198_000,
+        favorite: true,
+        file: 0,
+    };
+    s.library.show(Catalog {
+        roots: vec![lucidra_library::db::Root {
+            id: 1,
+            path: path.parent().expect("a folder").into(),
+            added_at: 0,
+            last_scan_at: Some(0),
+        }],
+        root_dirs: vec![0],
+        dirs: vec![Dir {
+            root: 0,
+            parent: None,
+            name: Default::default(),
+            children: vec![],
+            items: vec![0],
+            total: 1,
+            bytes: 10,
+        }],
+        audio: 1,
+        items: vec![item],
+        ..Catalog::default()
+    });
+}
+
 /// AC-FP-7: the song's expanded view — the whole window like the Viewer: the art on the stage,
 /// the top bar and the floating song controls card (owner change 2026-12-07; rev 4 frame 5).
 #[test]
@@ -644,6 +682,7 @@ fn ac_fp_7_song_view() {
     check("fp-song", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
+        in_library(s);
         s.settings.player.panel = true;
         let _ = s.update(Message::Current(C::Press(Press::Expand)));
         settle(s);

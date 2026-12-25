@@ -47,7 +47,7 @@ pub(super) fn repeat(pl: &Player) -> KitRepeat {
 
 /// The track shown: the current one, else the first.
 pub(super) fn shown(pl: &Player) -> Option<&Track> {
-    pl.current().or_else(|| pl.queue.get(0))
+    pl.shown()
 }
 
 /// The format line (canvas NowPlaying.dc.html): `FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain

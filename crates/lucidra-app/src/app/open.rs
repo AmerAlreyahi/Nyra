@@ -186,6 +186,9 @@ impl State {
             let song = self.player.queue.item_at_row(i).unwrap_or(usize::MAX);
             return self.ctx_msg(context::Msg::Open(Place::QueueRow(song), at, key));
         }
+        if let player::Msg::Press(lucidra_kit::now_playing::Press::Favourite) = msg {
+            return self.favourite_song();
+        }
         // music opened (or dropped) is the current media again after ×
         let opens = matches!(
             msg,
@@ -210,6 +213,22 @@ impl State {
         }
         let told = self.tell_server(Instant::now());
         Task::batch([task.map(Message::Player), told])
+    }
+
+    /// ♥ on or off for the song the open song view shows (AC-SH-1); a song that is not in the
+    /// library has none, and with the view closed Ctrl+D is nothing here (the Viewer has its own).
+    fn favourite_song(&mut self) -> Task<Message> {
+        if !self.song_expanded() {
+            return Task::none();
+        }
+        match self
+            .player
+            .shown()
+            .and_then(|t| self.library.favorite_at(&t.path))
+        {
+            Some((id, on)) => self.library_msg(library::Msg::Favorite(id, !on)),
+            None => Task::none(),
+        }
     }
 }
 
