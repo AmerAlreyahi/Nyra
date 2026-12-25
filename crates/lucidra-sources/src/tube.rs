@@ -4,10 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-pub use pieces::File;
+pub use crate::pieces::File;
 use serde::Deserialize;
 
-mod pieces;
 mod run;
 mod signed;
 pub mod update;

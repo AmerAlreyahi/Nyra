@@ -50,7 +50,7 @@ fn serve(
     }
     let mut words = line.split_whitespace();
     let (method, at) = (words.next()?.to_string(), words.next()?.to_string());
-    let (mut key, mut long) = (String::new(), 0);
+    let (mut key, mut long, mut range) = (String::new(), 0, None);
     loop {
         let mut head = String::new();
         from.read_line(&mut head).ok()?;
@@ -59,6 +59,7 @@ fn serve(
         };
         match name.to_ascii_lowercase().as_str() {
             "x-api-key" => key = value.trim().to_string(),
+            "range" => range = value.trim().strip_prefix("bytes=").map(String::from),
             "content-length" => long = value.trim().parse().ok()?,
             _ => {}
         }
@@ -72,7 +73,15 @@ fn serve(
         body: String::from_utf8_lossy(&body).into_owned(),
     };
     seen.lock().unwrap().push(asked.clone());
-    let (status, body) = reply(&asked);
+    let (status, mut body) = reply(&asked);
+    // (206: the part asked for, of the whole that `reply` gave)
+    let mut part = String::new();
+    if status == 206 {
+        let (from, last) = range.as_deref()?.split_once('-')?;
+        let (from, last): (usize, usize) = (from.parse().ok()?, last.parse().ok()?);
+        part = format!("Content-Range: bytes {from}-{last}/{}\r\n", body.len());
+        body = body.get(from..=last)?.to_vec();
+    }
     let mut to = caller;
     write!(
         to,
@@ -81,7 +90,7 @@ fn serve(
         if status == 302 {
             "Location: http://127.0.0.1:1/x\r\n"
         } else {
-            ""
+            &part
         },
     )
     .ok()?;

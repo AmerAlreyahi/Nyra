@@ -8,6 +8,9 @@ use lucidra_core::remote::{self, Asset, ItemId, Page, Source, civil};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::cert::Print;
+use crate::pieces::File;
+
 /// Why the server did not do it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
@@ -24,6 +27,10 @@ pub enum Fault {
     Gone,
     /// Any other refusal (the HTTP status).
     Refused(u16),
+    /// It shows a certificate nobody vouches for; `changed`: another than the one the user trusted.
+    Certificate { print: Print, changed: bool },
+    /// It takes a name and password on its web page alone.
+    WebLogin,
 }
 
 /// The oldest server Nyra talks to.
@@ -45,6 +52,19 @@ pub struct Server {
     pub photos: u64,
     pub videos: u64,
     pub songs: u64,
+    /// What the user's files take there (0: it does not say).
+    pub bytes: u64,
+    /// What the user has left there; `None`: no limit it tells of.
+    pub room: Option<u64>,
+    pub rights: Rights,
+}
+
+/// What a key may do there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights {
+    pub download: bool,
+    pub upload: bool,
+    pub trash: bool,
 }
 
 /// What a photo's own data says of it.
@@ -79,8 +99,10 @@ pub enum Size {
 
 pub struct Immich {
     base: String,
-    key: String,
-    agent: ureq::Agent,
+    /// The header it is let in by: a key of the user's, or a sign-in just made.
+    pub(crate) auth: (&'static str, String),
+    trusted: Option<Print>,
+    pub(crate) agent: ureq::Agent,
 }
 
 impl std::fmt::Debug for Immich {
@@ -97,8 +119,18 @@ impl Immich {
     pub fn new(base: &str, key: &str) -> Immich {
         Immich {
             base: base.to_string(),
-            key: key.trim().to_string(),
+            auth: ("x-api-key", key.trim().to_string()),
+            trusted: None,
             agent: crate::web::agent(),
+        }
+    }
+
+    /// Takes the certificate the user trusted, and no other.
+    pub fn trusting(self, print: Option<Print>) -> Immich {
+        Immich {
+            trusted: print,
+            agent: crate::web::agent_for(print),
+            ..self
         }
     }
 
@@ -106,13 +138,29 @@ impl Immich {
         &self.base
     }
 
-    /// The address and header mpv plays the film at, once the server has shown it answers there itself: mpv
-    /// follows a redirect and would take the key along (its options forbid it too, where it knows them).
-    pub fn film(&self, item: &ItemId) -> Result<(String, String), Fault> {
-        let at = format!("/assets/{}/video/playback", uuid(item));
-        self.ask_for("GET", &at, None, Some("bytes=0-0"))?;
-        let url = format!("{}/api{at}", self.base);
-        Ok((url, format!("x-api-key: {}", self.key)))
+    /// The film as the engine reads it: through this client, so that the key goes to no other program, and to
+    /// this server alone (mpv looks at no certificate and follows a redirect).
+    pub fn film(&self, item: &ItemId) -> Result<File, Fault> {
+        self.file(format!("/assets/{}/video/playback", uuid(item)))
+    }
+
+    /// The file at `at`, read piece by piece.
+    pub(crate) fn file(&self, at: String) -> Result<File, Fault> {
+        let first = self.ask_for("GET", &at, None, Some("bytes=0-0"))?;
+        let size = first.headers().get("content-range");
+        let size = size.and_then(|r| r.to_str().ok()?.rsplit_once('/')?.1.parse().ok());
+        let size = size.ok_or(Fault::OtherServer)?;
+        let (url, agent, auth) = (
+            format!("{}/api{at}", self.base),
+            self.agent.clone(),
+            self.auth.clone(),
+        );
+        Ok(File::of(&url.clone(), size, move |from, to| {
+            let r = (agent.get(&url).header(auth.0, &auth.1))
+                .header("Range", format!("bytes={from}-{to}"))
+                .call();
+            crate::pieces::answered(r.map_err(std::io::Error::other)?)
+        }))
     }
 
     /// Asks the server who it is and what the key may see (one press of "Test connection").
@@ -128,6 +176,10 @@ impl Immich {
             id: String,
             #[serde(default)]
             name: String,
+            #[serde(rename = "quotaUsageInBytes")]
+            used: Option<u64>,
+            #[serde(rename = "quotaSizeInBytes")]
+            most: Option<u64>,
         }
         #[derive(Deserialize)]
         struct Count {
@@ -135,7 +187,7 @@ impl Immich {
             videos: u64,
         }
         let v: Version = match self.get("/server/version") {
-            Err(Fault::Unreachable(e)) => return Err(Fault::Unreachable(e)),
+            Err(f @ (Fault::Unreachable(_) | Fault::Certificate { .. })) => return Err(f),
             Err(_) => return Err(Fault::OtherServer),
             Ok(v) => v,
         };
@@ -153,6 +205,9 @@ impl Immich {
             photos: n.images,
             videos: n.videos,
             songs: 0,
+            bytes: user.used.unwrap_or(0),
+            room: user.most.map(|m| m.saturating_sub(user.used.unwrap_or(0))),
+            rights: self.rights(),
         })
     }
 
@@ -239,11 +294,11 @@ impl Immich {
         crate::web::save(body, to, most, stop).map_err(|e| Fault::Unreachable(e.to_string()))
     }
 
-    fn get<T: DeserializeOwned>(&self, at: &str) -> Result<T, Fault> {
+    pub(crate) fn get<T: DeserializeOwned>(&self, at: &str) -> Result<T, Fault> {
         read(self.ask("GET", at, None)?)
     }
 
-    fn send<T: DeserializeOwned>(
+    pub(crate) fn send<T: DeserializeOwned>(
         &self,
         method: &str,
         at: &str,
@@ -252,7 +307,7 @@ impl Immich {
         read(self.ask(method, at, Some(body))?)
     }
 
-    fn ask(
+    pub(crate) fn ask(
         &self,
         method: &str,
         at: &str,
@@ -272,7 +327,7 @@ impl Immich {
         let request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}/api{at}", self.base))
-            .header("x-api-key", &self.key)
+            .header(self.auth.0, &self.auth.1)
             .header("Accept", "application/json, */*");
         let request = match range {
             Some(r) => request.header("Range", r),
@@ -286,7 +341,12 @@ impl Immich {
             }
             None => self.agent.run(request.body(()).map_err(bad)?),
         };
-        let answer = answer.map_err(|e| Fault::Unreachable(e.to_string()))?;
+        self.passed(answer)
+    }
+
+    pub(crate) fn passed(&self, answer: Result<Answer, ureq::Error>) -> Result<Answer, Fault> {
+        let lost = |e| crate::web::lost(&e, &self.base, self.trusted.is_some());
+        let answer = answer.map_err(lost)?;
         match answer.status().as_u16() {
             200..=299 => Ok(answer),
             401 => Err(Fault::WrongKey),
@@ -297,7 +357,9 @@ impl Immich {
     }
 }
 
-fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result<T, Fault> {
+pub(crate) type Answer = ureq::http::Response<ureq::Body>;
+
+pub(crate) fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result<T, Fault> {
     let mut text = Vec::new();
     let mut body = answer.into_body().into_reader().take(LONGEST);
     (body.read_to_end(&mut text)).map_err(|e| Fault::Unreachable(e.to_string()))?;
@@ -315,13 +377,13 @@ pub(crate) fn source(base: &str, user: &[u8]) -> Source {
     out
 }
 
-fn uuid(item: &ItemId) -> String {
+pub(crate) fn uuid(item: &ItemId) -> String {
     let h = remote::hex(item);
     [&h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]].join("-")
 }
 
 /// `ms` since 1970 as the server writes it.
-fn stamp(ms: i64) -> String {
+pub(crate) fn stamp(ms: i64) -> String {
     let (day, rest) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
     let (y, m, d) = civil(day);
     let (h, min, s) = (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60);

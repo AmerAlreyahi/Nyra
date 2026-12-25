@@ -3,8 +3,7 @@
 //! checked against Navidrome 0.66). Blocking: every call belongs on a worker thread.
 //!
 //! The password never leaves this computer: a request carries MD5(password + salt), a new salt each time.
-//! Requests are form posts, so that is in no address either; only a song's stream has it there (the player can
-//! do nothing else), and such an address is never shown, logged or kept.
+//! Requests are form posts, so that is in no address either.
 use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::path::Path;
@@ -13,7 +12,9 @@ use lucidra_core::remote::{ItemId, Song};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::immich::{Fault, Server};
+use crate::cert::Print;
+use crate::immich::{Fault, Rights, Server};
+use crate::pieces::File;
 
 /// Songs asked for at once.
 pub const PAGE: u32 = 500;
@@ -48,10 +49,12 @@ impl Playlist {
     }
 }
 
+#[derive(Clone)]
 pub struct Subsonic {
     base: String,
     user: String,
     password: String,
+    trusted: Option<Print>,
     agent: ureq::Agent,
 }
 
@@ -75,7 +78,17 @@ impl Subsonic {
             base: base.to_string(),
             user: user.trim().to_string(),
             password: password.to_string(),
+            trusted: None,
             agent: crate::web::agent(),
+        }
+    }
+
+    /// Takes the certificate the user trusted, and no other.
+    pub fn trusting(self, print: Option<Print>) -> Subsonic {
+        Subsonic {
+            trusted: print,
+            agent: crate::web::agent_for(print),
+            ..self
         }
     }
 
@@ -93,6 +106,13 @@ impl Subsonic {
             photos: 0,
             videos: 0,
             songs,
+            bytes: 0,
+            room: None,
+            rights: Rights {
+                download: true,
+                upload: false,
+                trash: false,
+            },
         })
     }
 
@@ -205,27 +225,40 @@ impl Subsonic {
             .map_err(|e| Fault::Unreachable(e.to_string()))
     }
 
-    /// The address song `id` plays at, as the file it is, once the server has shown it gives it there itself:
-    /// mpv would follow it elsewhere (its options forbid that too, where it knows them). It has the sign-in in
-    /// it: for the player alone.
-    pub fn stream(&self, id: &str) -> Result<String, Fault> {
-        let mut at = format!("{}/rest/stream?", self.base);
-        at.push_str(&self.form(&[("id", id), ("format", "raw")]));
-        let request = ureq::http::Request::builder()
-            .uri(&at)
-            .header("Range", "bytes=0-0")
-            .body(())
-            .map_err(|_| Fault::OtherServer)?;
-        // (ureq's words may have the address in them)
-        let answer = (self.agent.run(request))
-            .map_err(|_| Fault::Unreachable("no answer for a song".into()))?;
-        let answer = passed(answer)?;
-        // (a refusal comes as words with status 200)
-        let kind = answer.headers().get("content-type").map(|k| k.as_bytes());
-        match kind.is_some_and(|k| k.starts_with(b"application/json") || k.starts_with(b"text/")) {
-            true => Err(read::<Empty>(answer).err().unwrap_or(Fault::Gone)),
-            false => Ok(at),
-        }
+    /// Song `id`, the file it is, read piece by piece by this client: the sign-in goes to no other program and
+    /// into no address.
+    // ponytail: a server that cannot give a part of a file (none tried) plays nothing; read such a song whole.
+    pub fn song(&self, id: &str) -> Result<File, Fault> {
+        let form = |c: &Subsonic, id: &str| c.form(&[("id", id), ("format", "raw")]);
+        let ask = move |c: &Subsonic, id: &str, range: String| {
+            let request = ureq::http::Request::builder()
+                .method("POST")
+                .uri(format!("{}/rest/stream", c.base))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Range", range)
+                .body(form(c, id));
+            c.agent.run(request?)
+        };
+        let lost = |e| crate::web::lost(&e, &self.base, self.trusted.is_some());
+        let first = passed(ask(self, id, "bytes=0-0".into()).map_err(lost)?)?;
+        let size = first.headers().get("content-range");
+        let size = size.and_then(|r| r.to_str().ok()?.rsplit_once('/')?.1.parse().ok());
+        let Some(size) = size else {
+            // (a refusal comes as words with status 200)
+            return Err(read::<Empty>(first).err().unwrap_or(Fault::Gone));
+        };
+        let (me, id) = (self.clone(), id.to_string());
+        let name = format!("{} {id}", self.base);
+        Ok(File::of(&name, size, move |from, to| {
+            let r = ask(&me, &id, format!("bytes={from}-{to}"));
+            crate::pieces::answered(r.map_err(|_| std::io::Error::other("no answer"))?)
+        }))
+    }
+
+    /// Writes song `id`'s own file to `to`, whole or not at all.
+    pub fn original(&self, id: &str, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), Fault> {
+        let body = self.song(id)?.read_from(0);
+        crate::web::save(body, to, u64::MAX, stop).map_err(|e| Fault::Unreachable(e.to_string()))
     }
 
     fn form(&self, more: &[(&str, &str)]) -> String {
@@ -275,7 +308,8 @@ impl Subsonic {
             .header("Content-Type", "application/x-www-form-urlencoded")
             .body(self.form(more))
             .map_err(|e| words(e.to_string()))?;
-        let answer = (self.agent.run(request)).map_err(|e| words(e.to_string()))?;
+        let lost = |e| crate::web::lost(&e, &self.base, self.trusted.is_some());
+        let answer = self.agent.run(request).map_err(lost)?;
         passed(answer)
     }
 }

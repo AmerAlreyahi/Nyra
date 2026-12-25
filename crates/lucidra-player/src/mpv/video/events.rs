@@ -2,14 +2,14 @@
 //! The event thread: file loading, tracks, mpv events.
 
 use super::*;
-use crate::video::{Address, Page, Source};
+use crate::video::{Page, Source};
 use lucidra_core::{remote, tube};
 
 /// How mpv may open what it is about to.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Way {
     Link,
-    /// A server's film: its address is asked for.
+    /// A server's film: the app reads it.
     Server,
     /// A page's film: its addresses were found.
     Page,
@@ -52,7 +52,10 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
         Way::Link => return link(core, api, &path),
         // (by the path the app gave: mpv's own copy of it may be spelled otherwise)
         Way::Server => match (core.server.zip(asked.as_ref())).map(|(find, l)| find(&l.file)) {
-            Some(Ok(at)) => return server(core, api, &at),
+            Some(Ok(file)) => match core.feeds.offer(&file, true) {
+                Some(film) => return server(core, api, &film),
+                None => Some(super::super::TOO_OLD.into()),
+            },
             Some(Err(why)) => Some(why),
             None => Some("no server".into()),
         },
@@ -157,33 +160,25 @@ fn link(core: &Core, api: &ffi::VideoApi, path: &Path) {
     net_alone(core, api);
 }
 
-/// A server's film: opened at its address, with the header its server wants, for this film alone.
-fn server(core: &Core, api: &ffi::VideoApi, at: &Address) {
+/// A server's film: read by the app, which alone knows its address and its key.
+fn server(core: &Core, api: &ffi::VideoApi, film: &std::ffi::CStr) {
     for (name, value) in [
-        (c"file-local-options/network-timeout", c"20"),
         (c"file-local-options/demuxer-max-bytes", c"48MiB"),
         (c"file-local-options/demuxer-max-back-bytes", c"16MiB"),
-        // (FFmpeg repeats the header wherever a redirect leads)
-        (c"file-local-options/stream-lavf-o", c"max_redirects=0"),
     ] {
         quick::set(core, api, name, value);
     }
-    // (a comma would start a second header)
-    let header = cstring(&at.header.replace(',', r"\,"));
-    quick::set(core, api, c"file-local-options/http-header-fields", &header);
-    quick::set(core, api, c"stream-open-filename", &cstring(&at.url));
-    // A film in one file and nothing else: a list of pieces (HLS, DASH, concat) may name another computer,
-    // and FFmpeg would take the header there. What is on a server need not be its owner's own.
+    // A film in one file and nothing else: a list of pieces (HLS, DASH, concat) may name another computer or a
+    // file here, and what is on a server need not be its owner's own. (FFmpeg itself opens nothing.)
     const KINDS: &str =
         "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,yuv4mpegpipe";
-    const WAYS: &str = "http,https,tls,tcp";
     let only = cstring(&format!(
-        "format_whitelist=%{}%{KINDS},protocol_whitelist=%{}%{WAYS}",
-        KINDS.len(),
-        WAYS.len()
+        "format_whitelist=%{}%{KINDS},protocol_whitelist=data",
+        KINDS.len()
     ));
     quick::set(core, api, c"file-local-options/demuxer", c"lavf");
     quick::set(core, api, c"file-local-options/demuxer-lavf-o", &only);
+    quick::set(core, api, c"stream-open-filename", film);
 }
 
 /// A page's film: its picture, and its sound beside it, each read by itself.
@@ -201,7 +196,7 @@ fn page(core: &Core, api: &ffi::VideoApi, at: &Page) {
     quick::set(core, api, c"file-local-options/user-agent", &agent);
     let open = |from: &Source, first: bool| match from {
         Source::Address(url) => cstring(url),
-        Source::Pieces(file, url) => feed::offer(core, file, first).unwrap_or_else(|| cstring(url)),
+        Source::Pieces(file, url) => core.feeds.offer(file, first).unwrap_or_else(|| cstring(url)),
     };
     let picture = open(&at.picture, true);
     if let Some(sound) = &at.sound {

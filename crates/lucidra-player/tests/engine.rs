@@ -371,27 +371,27 @@ fn breaker4_a_playlist_named_like_music_makes_no_network_request() {
     mpv.shutdown();
 }
 
-/// A server's songs: their address is found on the engine's thread, however long that takes; what is asked for
-/// meanwhile keeps its place, a song that cannot be found is passed over, and the newest load wins.
+/// A server's songs: each is asked for on the engine's thread, however long that takes; what is asked for
+/// meanwhile keeps its place, a song that cannot be had is passed over, and the newest load wins.
 #[test]
 fn ac_sub_3_a_servers_songs_play_in_a_queue_with_local_ones() {
     use lucidra_core::remote;
-    use std::io::{Read, Write};
-    use std::sync::Mutex;
-    static AT: Mutex<String> = Mutex::new(String::new());
+    use std::sync::{Arc, OnceLock};
+    static SOUND: OnceLock<Vec<u8>> = OnceLock::new();
     let _serial = serial();
     let song = |n: u8| {
         remote::music_root(&[1; 16]).join(remote::song_rel("Sea", "Waves", &[n; 16], "a.wav"))
     };
+    let dir = support::temp_dir("engine-server");
+    let here = dir.join("here.wav");
+    support::wav_tone(&here, 0.5, 440.0);
+    let _ = SOUND.set(std::fs::read(&here).unwrap());
     let Some((mpv, rx)) = engine_with(AudioOptions {
         audio_out: Some("null".into()),
         server: Some(|path| {
             std::thread::sleep(Duration::from_millis(200));
             match remote::parse(path).map(|at| at.item[0]) {
-                Some(n @ 1..=3) => Ok(lucidra_player::Address {
-                    url: format!("{}/{n}", AT.lock().unwrap()),
-                    header: String::new(),
-                }),
+                Some(1..=3) => Ok(Arc::new(support::Held::new(SOUND.get().unwrap()))),
                 _ => Err("server: not there".into()),
             }
         }),
@@ -399,22 +399,6 @@ fn ac_sub_3_a_servers_songs_play_in_a_queue_with_local_ones() {
     }) else {
         return;
     };
-    let dir = support::temp_dir("engine-server");
-    let here = dir.join("here.wav");
-    support::wav_tone(&here, 0.5, 440.0);
-    let sound = std::fs::read(&here).unwrap();
-    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    *AT.lock().unwrap() = format!("http://{}", door.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for mut caller in door.incoming().flatten() {
-            let _ = caller.read(&mut [0; 4096]);
-            let long = sound.len();
-            let head =
-                format!("HTTP/1.1 200 OK\r\nContent-Length: {long}\r\nConnection: close\r\n\r\n");
-            let _ = caller.write_all(head.as_bytes());
-            let _ = caller.write_all(&sound);
-        }
-    });
     let next = |want: &Event| {
         let (got, seen) = wait_for(&rx, 10, |e| match (e, want) {
             (Event::Started { path, .. }, Event::Started { path: p, .. }) => path == p,
@@ -491,19 +475,16 @@ fn ac_sub_3_a_servers_songs_play_in_a_queue_with_local_ones() {
 #[test]
 fn ac_sub_3_a_servers_song_leads_to_nothing_else() {
     use lucidra_core::remote;
-    use std::io::{Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
-    static AT: Mutex<String> = Mutex::new(String::new());
+    use std::sync::{Arc, OnceLock};
+    static SONGS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
     let _serial = serial();
     let Some((mpv, rx)) = engine_with(AudioOptions {
         audio_out: Some("null".into()),
         server: Some(|path| {
             let n = remote::parse(path).ok_or("no song")?.item[0];
-            Ok(lucidra_player::Address {
-                url: format!("{}/{n}.mp3", AT.lock().unwrap()),
-                header: String::new(),
-            })
+            let song = SONGS.get().unwrap().get(n as usize).ok_or("no song")?;
+            Ok(Arc::new(support::Held::new(song)))
         }),
         ..AudioOptions::default()
     }) else {
@@ -523,7 +504,7 @@ fn ac_sub_3_a_servers_song_leads_to_nothing_else() {
     });
     let hls =
         |to: &str| format!("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n{to}\n#EXT-X-ENDLIST\n");
-    let bad: Vec<Vec<u8>> = vec![
+    let mut songs: Vec<Vec<u8>> = vec![
         hls(&format!("{there}/a.ts")).into(),
         hls(&format!("file://{}", here.display())).into(),
         format!("#EXTM3U\n{there}/a.mp3\n").into(),
@@ -536,30 +517,9 @@ fn ac_sub_3_a_servers_song_leads_to_nothing_else() {
         )
         .into(),
     ];
-    let n = bad.len() as u8;
-    let good = std::fs::read(&here).unwrap();
-    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    *AT.lock().unwrap() = format!("http://{}", door.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for mut caller in door.incoming().flatten() {
-            let mut head = [0; 4096];
-            let got = caller.read(&mut head).unwrap_or(0);
-            let head = String::from_utf8_lossy(&head[..got]).into_owned();
-            let i = head[5..].split('.').next().and_then(|i| i.parse().ok());
-            let body = i.and_then(|i: usize| bad.get(i)).unwrap_or(&good);
-            // (FFmpeg takes a list for one by its label)
-            let kind = match body.starts_with(b"#EXTM3U") {
-                true => "application/vnd.apple.mpegurl",
-                false => "audio/mpeg",
-            };
-            let long = body.len();
-            let _ = caller.write_all(
-                format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {long}\r\nConnection: close\r\n\r\n")
-                    .as_bytes(),
-            );
-            let _ = caller.write_all(body);
-        }
-    });
+    let n = songs.len() as u8;
+    songs.push(std::fs::read(&here).unwrap());
+    let _ = SONGS.set(songs);
     let song = |n: u8| {
         remote::music_root(&[1; 16]).join(remote::song_rel("Sea", "Waves", &[n; 16], "a.mp3"))
     };

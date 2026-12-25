@@ -13,7 +13,7 @@ pub mod video_view;
 pub use engine::{AudioOptions, Event, PlaybackEngine, ReplayGain};
 pub use queue::{Advance, Queue, Repeat};
 pub use video::{
-    Address, FindAddress, Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
+    FindFile, Frame, Frames, Pieces, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
 };
 pub use video_view::{VideoSize, View};
 

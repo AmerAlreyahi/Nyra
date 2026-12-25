@@ -7,12 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lucidra_core::remote::{ItemId, Page, Remote, Song, Source};
 use lucidra_library::remote::{Fetched, PICTURES, Pictures, Server as Photos, Shelf, Sync, songs};
-use lucidra_player::Address;
+use lucidra_player::Pieces;
 use lucidra_player::tags::{Art, Tags};
 use lucidra_sources::immich::{Immich, Size};
 use lucidra_sources::subsonic::Subsonic;
 
 use super::*;
+use crate::video::page::Whole;
 
 /// The catalog's folder: a music server's own words for its songs are in it.
 static DATA: OnceLock<PathBuf> = OnceLock::new();
@@ -49,33 +50,30 @@ fn known(at: &Remote) -> Option<Song> {
     songs::song(DATA.get()?, at)
 }
 
-/// Where the film at `path` plays from (the film engine asks, on its own thread).
-pub fn film(path: &Path) -> Result<Address, String> {
+/// The film at `path` (the film engine asks, on its own thread).
+pub fn film(path: &Path) -> Result<Arc<dyn Pieces>, String> {
     let at = remote::parse(path).ok_or("server: no such item")?;
     let server = open::server(&at.source).ok_or("server: not connected")?;
     let server = server.photos().ok_or("server: no films there")?;
-    let (url, header) = (server.film(&at.item)).map_err(|f| format!("server: {f:?}"))?;
-    Ok(Address { url, header })
+    let film = (server.film(&at.item)).map_err(|f| format!("server: {f:?}"))?;
+    Ok(Arc::new(Whole(film)))
 }
 
 /// What [`song`]'s words begin with when it is the server, not the song.
 pub const DOWN: &str = "server down: ";
 
-/// Where the song at `path` plays from (the song engine asks, on its own thread).
-pub fn song(path: &Path) -> Result<Address, String> {
+/// The song at `path` (the song engine asks, on its own thread).
+pub fn song(path: &Path) -> Result<Arc<dyn Pieces>, String> {
     let at = remote::parse(path).ok_or("server: no such item")?;
     let server = open::server(&at.source).ok_or(format!("{DOWN}not connected"))?;
     let server = server.music().ok_or("server: no songs there")?;
     let song = known(&at).ok_or("server: no such song")?;
-    let url = server.stream(&song.id).map_err(|f| match f {
+    let song = server.song(&song.id).map_err(|f| match f {
         // (the song's own trouble: the others are tried)
         Fault::Gone | Fault::Refused(_) => format!("server: {f:?}"),
         f => format!("{DOWN}{f:?}"),
     })?;
-    Ok(Address {
-        url,
-        header: String::new(),
-    })
+    Ok(Arc::new(Whole(song)))
 }
 
 /// What the player shows of the server's song at `path`; `None`: it is a file here.

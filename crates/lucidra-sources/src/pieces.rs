@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A film's file read piece by piece: YouTube gives a request for the whole of it little more than its playing
-//! speed (0.4–0.9 MB/s, 2026-12-25), one for up to 10 MB all there is (2–10 MB/s).
+//! speed (0.4–0.9 MB/s, 2026-12-25), one for up to 10 MB all there is (2–10 MB/s). A server's films and large
+//! files come the same way: a line that breaks costs a piece, not the file.
 use std::io::{self, Read};
+use std::sync::Arc;
 use std::time::Duration;
 
-const PIECE: u64 = 10 << 20;
+pub(crate) const PIECE: u64 = 10 << 20;
 /// How often in a row a piece may fail before the film does.
 const TRIES: u32 = 4;
 
+type Piece = Box<dyn Read + Send>;
+/// Asks for the bytes from one number to another, both in.
+type Ask = dyn Fn(u64, u64) -> io::Result<Piece> + Send + Sync;
+
 #[derive(Clone)]
 pub struct File {
-    url: String,
-    agent: String,
+    /// Whose it is: two of the same name are the same.
+    name: String,
     pub size: u64,
-    web: ureq::Agent,
+    ask: Arc<Ask>,
 }
 
 impl std::fmt::Debug for File {
@@ -22,10 +28,9 @@ impl std::fmt::Debug for File {
     }
 }
 
-/// Two of the same address are the same.
 impl PartialEq for File {
     fn eq(&self, other: &File) -> bool {
-        self.url == other.url
+        self.name == other.name
     }
 }
 
@@ -34,12 +39,33 @@ impl File {
     pub(super) fn at(url: &str, agent: &str) -> Option<File> {
         let (_, asked) = url.split_once('?')?;
         let size = asked.split('&').find_map(|p| p.strip_prefix("clen="))?;
-        Some(File {
-            size: size.parse().ok().filter(|n| *n > 0)?,
-            url: url.into(),
-            agent: agent.into(),
-            web: crate::web::agent(),
-        })
+        let size = size.parse().ok().filter(|n| *n > 0)?;
+        let (at, agent, web) = (url.to_string(), agent.to_string(), crate::web::agent());
+        let ask = move |from, to| {
+            let r = (web.get(&at))
+                .config()
+                .max_redirects(5)
+                .build()
+                .header("User-Agent", &agent)
+                .header("Range", format!("bytes={from}-{to}"))
+                .call()
+                .map_err(io::Error::other)?;
+            answered(r)
+        };
+        Some(File::of(url, size, ask))
+    }
+
+    /// A file of `size` bytes that `ask` reads a part of ([`answered`] tells what came of asking).
+    pub(crate) fn of(
+        name: &str,
+        size: u64,
+        ask: impl Fn(u64, u64) -> io::Result<Piece> + Send + Sync + 'static,
+    ) -> File {
+        File {
+            name: name.into(),
+            size,
+            ask: Arc::new(ask),
+        }
     }
 
     /// Its bytes from `at` on. Reading blocks.
@@ -52,25 +78,21 @@ impl File {
         }
     }
 
-    fn piece(&self, at: u64) -> io::Result<Box<dyn Read + Send>> {
-        let last = (at + PIECE).min(self.size) - 1;
-        let r = (self.web.get(&self.url))
-            .config()
-            .max_redirects(5)
-            .build()
-            .header("User-Agent", &self.agent)
-            .header("Range", format!("bytes={at}-{last}"))
-            .call()
-            .map_err(io::Error::other)?;
-        match r.status().as_u16() {
-            206 => Ok(Box::new(r.into_body().into_reader())),
-            // (not this file, not any more: asking again changes nothing)
-            n @ 400..500 => Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("answered {n}"),
-            )),
-            n => Err(io::Error::other(format!("answered {n}"))),
-        }
+    fn piece(&self, at: u64) -> io::Result<Piece> {
+        (self.ask)(at, (at + PIECE).min(self.size) - 1)
+    }
+}
+
+/// The part of a file in the answer `r`.
+pub(crate) fn answered(r: ureq::http::Response<ureq::Body>) -> io::Result<Piece> {
+    match r.status().as_u16() {
+        206 => Ok(Box::new(r.into_body().into_reader())),
+        // (not this file, not any more: asking again changes nothing)
+        n @ (200 | 400..500) => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("answered {n}"),
+        )),
+        n => Err(io::Error::other(format!("answered {n}"))),
     }
 }
 
@@ -78,7 +100,7 @@ struct Body {
     file: File,
     at: u64,
     /// The rest of the piece that is read.
-    piece: Option<Box<dyn Read + Send>>,
+    piece: Option<Piece>,
     tries: u32,
 }
 

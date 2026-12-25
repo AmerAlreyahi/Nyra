@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! mpv reads a page's file through the app (stream_cb.h): the bytes come from a [`Pieces`], fetched ahead by a
-//! thread of the stream's own, so that a stop never waits for the net.
+//! mpv reads a page's file, or a server's, through the app (stream_cb.h): the bytes come from a [`Pieces`],
+//! fetched ahead by a thread of the stream's own, so that a stop never waits for the net. mpv is told no
+//! address and no key, and the app's own client looks at the server's certificate (ADR 0033 §5).
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::*;
+use super::{Client, cstring, ffi};
 use crate::video::Pieces;
 
 /// The kind of address mpv is given ("nyra://3"): only what [`offer`] handed out is behind one.
@@ -16,8 +20,19 @@ const AHEAD: usize = 16;
 
 type Block = std::io::Result<Vec<u8>>;
 
+/// Files offered and not taken back, at most (the song that plays, the next, one asked for meanwhile).
+const KEPT: usize = 8;
+
+/// The files the app reads for one mpv. It must outlive mpv's handle.
 #[derive(Default)]
 pub(super) struct Feeds {
+    /// mpv takes them.
+    on: AtomicBool,
+    list: Mutex<List>,
+}
+
+#[derive(Default)]
+struct List {
     last: u64,
     offered: Vec<(u64, Arc<dyn Pieces>)>,
 }
@@ -38,51 +53,56 @@ struct Place {
     used: usize,
 }
 
-/// Lets mpv ask for "nyra://" files. Without the call (a very old libmpv) none are offered.
-pub(super) fn install(core: &Core, api: &ffi::VideoApi) {
-    // (before 1.106 mpv's struct has no `cancel_fn`)
-    if let Some(add) = api.stream_cb_add_ro.filter(|_| core.lib.api >= (1, 106)) {
-        // SAFETY: `core` lives until the handle is gone (`VideoMpv::finish`), and so do its streams' opens.
-        let r = unsafe {
-            add(
-                core.handle,
-                PROTOCOL.as_ptr(),
-                std::ptr::from_ref(core) as *mut c_void,
-                open,
-            )
-        };
-        core.feeds_on.store(r >= 0, Ordering::Relaxed);
+impl Feeds {
+    /// Lets mpv ask for "nyra://" files. Without the call (a very old libmpv) none are offered.
+    ///
+    /// # Safety
+    /// `self` stays where it is until mpv's handle is destroyed.
+    pub(super) unsafe fn install(&self, mpv: &Client) {
+        let add = mpv.lib.video.as_ref().and_then(|v| v.stream_cb_add_ro);
+        // (before 1.106 mpv's struct has no `cancel_fn`)
+        if let Some(add) = add.filter(|_| mpv.lib.api >= (1, 106)) {
+            let me = std::ptr::from_ref(self) as *mut c_void;
+            // SAFETY: a live handle; `me` outlives it (the caller's word).
+            let r = unsafe { add(mpv.handle, PROTOCOL.as_ptr(), me, open) };
+            self.on.store(r >= 0, Ordering::Relaxed);
+        }
     }
-}
 
-/// The address mpv opens `file` by; the ones offered to films before are taken back at `first`.
-pub(super) fn offer(core: &Core, file: &Arc<dyn Pieces>, first: bool) -> Option<CString> {
-    if !core.feeds_on.load(Ordering::Relaxed) {
-        return None;
+    /// The address mpv opens `file` by; the ones offered before are taken back when `alone`.
+    pub(super) fn offer(&self, file: &Arc<dyn Pieces>, alone: bool) -> Option<CString> {
+        if !self.on.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        if alone {
+            list.offered.clear();
+        } else if list.offered.len() == KEPT {
+            list.offered.remove(0);
+        }
+        list.last += 1;
+        let id = list.last;
+        list.offered.push((id, file.clone()));
+        Some(cstring(&format!("nyra://{id}")))
     }
-    let mut feeds = core.feeds.lock().unwrap_or_else(|e| e.into_inner());
-    if first {
-        feeds.offered.clear();
-    }
-    feeds.last += 1;
-    let id = feeds.last;
-    feeds.offered.push((id, file.clone()));
-    Some(cstring(&format!("nyra://{id}")))
 }
 
 unsafe extern "C" fn open(
-    core: *mut c_void,
+    feeds: *mut c_void,
     uri: *mut c_char,
     info: *mut ffi::mpv_stream_cb_info,
 ) -> c_int {
-    // SAFETY: `core` is `install`'s; mpv gives a string and a struct to fill, both valid for this call.
-    let (core, uri, info) = unsafe { (&*(core as *const Core), CStr::from_ptr(uri), &mut *info) };
+    // SAFETY: `feeds` is `install`'s; mpv gives a string and a struct to fill, both valid for this call.
+    let (feeds, uri, info) = unsafe {
+        let feeds = &*(feeds as *const Feeds);
+        (feeds, CStr::from_ptr(uri), &mut *info)
+    };
     let id = uri
         .to_str()
         .ok()
         .and_then(|u| u.strip_prefix("nyra://")?.parse::<u64>().ok());
-    let feeds = core.feeds.lock().unwrap_or_else(|e| e.into_inner());
-    let Some((_, from)) = feeds.offered.iter().find(|(n, _)| Some(*n) == id) else {
+    let list = feeds.list.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((_, from)) = list.offered.iter().find(|(n, _)| Some(*n) == id) else {
         return ffi::ERROR_LOADING_FAILED;
     };
     let stream = Box::new(Stream {

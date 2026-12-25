@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use lucidra_core::film::{Equaliser, Look, Preset, Shape, SubColour, SubStyle};
 use lucidra_player::mpv::video::VideoMpv;
-use lucidra_player::video::{Page, Pieces, Source, TrackKind};
+use lucidra_player::video::{Page, Source, TrackKind};
 use lucidra_player::{VideoEngine, VideoEvent, VideoOptions};
 
 struct Play {
@@ -556,20 +556,6 @@ fn ac_yt_1_a_live_page() {
     }
 }
 
-/// A file the test holds, read slowly or not at all.
-#[derive(Debug)]
-struct Held(Vec<u8>, Duration);
-
-impl Pieces for Held {
-    fn size(&self) -> u64 {
-        self.0.len() as u64
-    }
-    fn read_from(&self, at: u64) -> Box<dyn Read + Send> {
-        std::thread::sleep(self.1);
-        Box::new(std::io::Cursor::new(self.0[at as usize..].to_vec()))
-    }
-}
-
 /// AC-YT-4, AC-YT-5: a page's files come through the app: they play with their sound, a seek lands where it
 /// should, and one that answers nothing does not keep the next film (or the Player's end) waiting.
 #[test]
@@ -592,7 +578,7 @@ fn ac_yt_4_the_app_reads_a_pages_files() {
             let slow = path.to_str()?.ends_with("aqz-KE-bpKQ");
             let wait = Duration::from_secs(if slow { 8 } else { 0 });
             let of = |i: usize| {
-                let held = Held(FILES.lock().unwrap()[i].clone(), wait);
+                let held = support::Held(FILES.lock().unwrap()[i].clone(), wait);
                 Source::Pieces(Arc::new(held), "http://127.0.0.1:9/none".into())
             };
             Some(Page {
@@ -653,63 +639,18 @@ fn ac_yt_4_the_app_reads_a_pages_files() {
     );
 }
 
-/// AC-IMM-8, AC-IMM-3: a server's film plays from its address with the key in a header; another film gets no
-/// header of it; where the server sends it elsewhere, the key does not go along.
+/// AC-IMM-8, AC-IMM-3, AC-SVC-4: a server's film is read by the app, which alone knows its key; one that is a list
+/// naming another computer leads nowhere.
 #[test]
-fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
+fn ac_imm_8_a_servers_film_plays_from_the_apps_own_hands() {
     if !support::mpv_here() {
         return;
     }
     let _one = support::serial();
     let dir = support::Dir::new("server");
     support::y4m_clip(&dir.0.join("a.y4m"), 320, 180, 25, 0.4);
-    let film = std::fs::read(dir.0.join("a.y4m")).unwrap();
-    // two servers that keep the heads of what they are asked; the first wants the key
-    static AT: Mutex<String> = Mutex::new(String::new());
-    type Answer = Arc<dyn Fn(&str) -> Vec<u8> + Send + Sync>;
-    let door = |answer: Answer| {
-        let door = TcpListener::bind("127.0.0.1:0").unwrap();
-        let at = format!("http://{}", door.local_addr().unwrap());
-        let heads = Arc::new(Mutex::new(Vec::<String>::new()));
-        let seen = heads.clone();
-        std::thread::spawn(move || {
-            for mut caller in door.incoming().flatten() {
-                let (mut head, mut buf) = (Vec::new(), [0; 2048]);
-                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match caller.read(&mut buf) {
-                        Ok(n) if n > 0 => head.extend(&buf[..n]),
-                        _ => break,
-                    }
-                }
-                let head = String::from_utf8_lossy(&head).into_owned();
-                seen.lock().unwrap().push(head.clone());
-                let _ = caller.write_all(&answer(&head));
-            }
-        });
-        (at, heads)
-    };
-    let send = move |head: &str| {
-        let ok = head.to_ascii_lowercase().contains("x-api-key: the-key");
-        let (status, body) = if ok {
-            ("200 OK", film.clone())
-        } else {
-            ("401 No", vec![])
-        };
-        let mut out = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        let mut out = std::mem::take(&mut out).into_bytes();
-        out.extend(body);
-        out
-    };
-    let (good, asked) = door(Arc::new(send.clone()));
-    let (elsewhere, leaked) = door(Arc::new(send));
-    let to = format!(
-        "HTTP/1.1 302 Found\r\nLocation: {elsewhere}/a.y4m\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    );
-    let (sends_away, _) = door(Arc::new(move |_| to.clone().into_bytes()));
-
+    static FILM: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+    *FILM.lock().unwrap() = std::fs::read(dir.0.join("a.y4m")).unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let hears = events.clone();
     let options = VideoOptions {
@@ -718,10 +659,7 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
             true => Err("server: not there".into()),
             // (the app finds the item by its path: it must come as it was given)
             false if lucidra_core::remote::parse(path).is_none() => Err(format!("{path:?}")),
-            false => Ok(lucidra_player::Address {
-                url: format!("{}/a.y4m", AT.lock().unwrap()),
-                header: "x-api-key: the-key".into(),
-            }),
+            false => Ok(Arc::new(support::Held::new(&FILM.lock().unwrap()))),
         }),
         ..VideoOptions::default()
     };
@@ -731,59 +669,40 @@ fn ac_imm_8_a_servers_film_plays_with_its_key_and_the_key_stays_there() {
         lucidra_core::remote::root(&[1; 16])
             .join(lucidra_core::remote::rel(2026, 1, &[2; 16], name))
     };
-    *AT.lock().unwrap() = good.clone();
     p.engine.load(&item("a.mp4"), 0.0, true);
     p.wait("the film, by its own name", |e| match e {
         VideoEvent::Loaded { path, .. } => (path == &item("a.mp4")).then_some(()),
         VideoEvent::Failed { message, .. } => panic!("{message}"),
         _ => None,
     });
-    assert!(!asked.lock().unwrap().is_empty());
-    // a link on the same server, opened next: no key with it
-    asked.lock().unwrap().clear();
-    p.engine
-        .load(Path::new(&format!("{good}/a.y4m")), 0.0, true);
-    assert!(!p.opened());
-    let heads = asked.lock().unwrap().join("").to_ascii_lowercase();
-    assert!(!heads.contains("the-key"), "{heads}");
     p.engine.load(&item("gone.mp4"), 0.0, true);
     p.wait("why not", |e| match e {
         VideoEvent::Failed { message, .. } => (message == "server: not there").then_some(()),
         _ => None,
     });
-    // a "film" that is a list naming another computer: not followed, so the key does not get there
-    for list in [
-        format!(
-            "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{elsewhere}/a.y4m\n#EXT-X-ENDLIST\n"
-        ),
-        format!("ffconcat version 1.0\nfile {elsewhere}/a.y4m\n"),
-        format!("#EXTM3U\n{elsewhere}/a.y4m\n"),
-        format!("# mpv EDL v0\n{elsewhere}/a.y4m\n"),
-    ] {
-        let (at, _) = door(Arc::new(move |_| {
-            format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}",
-                list.len()
-            )
-            .into_bytes()
-        }));
-        *AT.lock().unwrap() = at;
-        p.engine.load(&item("a.mp4"), 0.0, true);
-        assert!(!p.opened(), "a list was opened");
-        assert_eq!(
-            leaked.lock().unwrap().len(),
-            0,
-            "another computer was asked"
-        );
+    let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = format!("http://{}", elsewhere.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(0));
+    let count = asked.clone();
+    std::thread::spawn(move || {
+        for _ in elsewhere.incoming() {
+            *count.lock().unwrap() += 1;
+        }
+    });
+    let here = dir.0.join("a.y4m");
+    for to in [format!("{there}/a.y4m"), here.display().to_string()] {
+        for list in [
+            format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{to}\n#EXT-X-ENDLIST\n"),
+            format!("ffconcat version 1.0\nfile {to}\n"),
+            format!("#EXTM3U\n{to}\n"),
+            format!("# mpv EDL v0\n{to}\n"),
+        ] {
+            *FILM.lock().unwrap() = list.into();
+            p.engine.load(&item("a.mp4"), 0.0, true);
+            assert!(!p.opened(), "a list was opened");
+        }
     }
-    *AT.lock().unwrap() = sends_away;
-    p.engine.load(&item("a.mp4"), 0.0, true);
-    let _ = p.opened();
-    let heads = leaked.lock().unwrap().join("").to_ascii_lowercase();
-    // (an FFmpeg before 7.1 knows no such rule: the app asks the server itself first, `Immich::film`)
-    if heads.contains("the-key") {
-        eprintln!("this libmpv follows redirects with the header");
-    }
+    assert_eq!(*asked.lock().unwrap(), 0, "another computer was asked");
 }
 
 /// AC-PF-9: a link on the real net (https, a live stream's list), by hand: `LUCIDRA_TEST_LINK`.

@@ -108,14 +108,17 @@ fn ac_sub_2_songs_are_read_with_what_is_missing_missing() {
     assert_eq!(c.scan().unwrap(), None, "not while it is scanning");
 }
 
-/// Before the player gets an address, the server has shown that it gives the song there itself.
+/// The player gets a song's bytes, never its address; a server that leads elsewhere is not followed.
 #[test]
-fn ac_sub_1_a_song_that_leads_elsewhere_has_no_address() {
-    let s = Fake::new(|_| (206, vec![0]));
-    let at = Subsonic::new(&s.base, "me", "pass-word")
-        .stream("a")
-        .unwrap();
-    assert!(at.starts_with(&s.base) && !at.contains("pass-word"));
+fn ac_sub_1_a_song_is_read_here_and_never_elsewhere() {
+    let s = Fake::new(|_| (206, b"the song".to_vec()));
+    let song = Subsonic::new(&s.base, "me", "pass-word").song("a").unwrap();
+    let mut end = String::new();
+    song.read_from(4).read_to_string(&mut end).unwrap();
+    assert_eq!((song.size, &*end), (8, "song"));
+    let asked = s.asked.lock().unwrap().clone();
+    assert!(asked.iter().all(|a| a.at == "/rest/stream"), "{asked:?}");
+    assert!(!format!("{asked:?} {song:?}").contains("pass-word"));
     for (status, fault) in [
         (302, Fault::Refused(302)),
         (401, Fault::WrongKey),
@@ -123,7 +126,7 @@ fn ac_sub_1_a_song_that_leads_elsewhere_has_no_address() {
     ] {
         let s = Fake::new(move |_| (status, vec![]));
         let c = Subsonic::new(&s.base, "me", "p");
-        assert_eq!(c.stream("a"), Err(fault));
+        assert_eq!(c.song("a"), Err(fault));
         assert_eq!(s.count(), 1, "not followed");
     }
 }

@@ -76,15 +76,16 @@ fn ac_imm_3_the_key_is_in_a_header_alone_and_never_follows_a_redirect() {
     assert_eq!(
         c.film(&[1; 16]),
         Err(Fault::Refused(302)),
-        "mpv would take the key along"
+        "it would take the key along"
     );
-    let fine = Fake::new(|_| (206, vec![0]));
-    let (url, header) = Immich::new(&fine.base, "secret-key")
-        .film(&[1; 16])
-        .unwrap();
-    assert!(
-        url.starts_with(&fine.base) && !url.contains("secret") && header.ends_with("secret-key")
-    );
+    // (the engine gets the film's bytes, never the key)
+    let fine = Fake::new(|_| (206, b"the film".to_vec()));
+    let film = Immich::new(&fine.base, "secret-key").film(&[1; 16]);
+    let film = film.unwrap();
+    let mut end = String::new();
+    std::io::Read::read_to_string(&mut film.read_from(4), &mut end).unwrap();
+    assert_eq!((film.size, &*end), (8, "film"));
+    assert!(!format!("{film:?}").contains("secret"));
     assert!(!format!("{c:?}").contains("secret"));
 }
 

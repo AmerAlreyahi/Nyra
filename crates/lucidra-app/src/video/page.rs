@@ -55,9 +55,9 @@ pub fn addresses(path: &Path) -> Option<Page> {
     })
 }
 
-/// A file of YouTube's, for the engine.
+/// A file of YouTube's or of a server's, for the engines.
 #[derive(Debug)]
-struct Whole(source::File);
+pub struct Whole(pub source::File);
 
 impl Pieces for Whole {
     fn size(&self) -> u64 {

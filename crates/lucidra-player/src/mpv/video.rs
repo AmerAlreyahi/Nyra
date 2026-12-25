@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use lucidra_core::film::{self, Gains, Look, SubStyle};
 use lucidra_core::settings::Player;
 
+use super::feed::Feeds;
 use super::{Asked, Client, Error, c_path, cstring, ffi, library, path_c, to_next_second};
 use crate::video::{
     Frame, Frames, SUBTITLE_EXTENSIONS, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
@@ -87,11 +88,10 @@ struct Core {
     /// Frames stay on the graphics card ([`card`]).
     card: AtomicBool,
     /// [`VideoOptions::server`].
-    server: Option<crate::video::FindAddress>,
+    server: Option<crate::video::FindFile>,
     page: Option<fn(&Path) -> Option<crate::video::Page>>,
-    /// The files the app reads for mpv, once mpv takes them ([`feed::install`]).
-    feeds: Mutex<feed::Feeds>,
-    feeds_on: AtomicBool,
+    /// The files the app reads for mpv.
+    feeds: Feeds,
 }
 
 impl std::ops::Deref for Core {
@@ -212,8 +212,7 @@ impl VideoMpv {
             card: AtomicBool::new(false),
             server: options.server,
             page: options.page,
-            feeds: Mutex::default(),
-            feeds_on: AtomicBool::new(false),
+            feeds: Feeds::default(),
         });
         let yes_no = |on: bool| CString::from(if on { c"yes" } else { c"no" });
         let mut opts: Vec<(&CStr, CString)> = vec![
@@ -284,7 +283,8 @@ impl VideoMpv {
         if r < 0 {
             return fail(core.error_text(r));
         }
-        feed::install(&core, api);
+        // SAFETY: in `core`, which lives until the handle is gone (`VideoMpv::finish`).
+        unsafe { core.feeds.install(&core) };
         // every file passes `on_load` first (regular files only, the bounded subtitle list):
         // without the hook nothing would guard mpv's open, so no engine
         // SAFETY: a live, initialised handle; the hook's reply id is unused (0).
@@ -918,7 +918,6 @@ impl Drop for Continue<'_> {
 #[cfg(windows)]
 mod card;
 mod events;
-mod feed;
 mod files;
 mod quick;
 mod tune;

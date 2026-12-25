@@ -226,3 +226,25 @@ pub fn listener() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     });
     (url, hits)
 }
+
+/// A server's file, held here.
+#[allow(dead_code)]
+#[derive(Debug)]
+pub struct Held(pub Vec<u8>, pub std::time::Duration);
+
+#[allow(dead_code)]
+impl Held {
+    pub fn new(bytes: &[u8]) -> Held {
+        Held(bytes.to_vec(), std::time::Duration::ZERO)
+    }
+}
+
+impl lucidra_player::Pieces for Held {
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+    fn read_from(&self, at: u64) -> Box<dyn std::io::Read + Send> {
+        std::thread::sleep(self.1);
+        Box::new(std::io::Cursor::new(self.0[at as usize..].to_vec()))
+    }
+}

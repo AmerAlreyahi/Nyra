@@ -85,8 +85,10 @@ fn ac_sub_a_real_music_server_is_read_whole() {
     // (Navidrome gives a picture of its own for what it does not know: only that nothing breaks)
     let _ = c.cover("nope", 300, &to, &go);
     let _ = std::fs::remove_file(&to);
-    assert!(c.stream(&one.id).is_ok());
-    assert_eq!(c.stream("nope"), Err(Fault::Gone));
+    let mut song = Vec::new();
+    let read = std::io::Read::read_to_end(&mut c.song(&one.id).unwrap().read_from(0), &mut song);
+    assert_eq!(read.unwrap() as u64, one.size);
+    assert_eq!(c.song("nope"), Err(Fault::Gone));
     c.favorite(&[&one.id], true).unwrap();
     assert!(c.favorites().unwrap().iter().any(|s| s.id == one.id));
     c.favorite(&[&one.id], false).unwrap();
@@ -170,4 +172,61 @@ fn ac_yt_7_a_real_newer_helper() {
     let version = std::fs::read_to_string(data.join("tube/version")).unwrap();
     assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), version);
     let _ = std::fs::remove_dir_all(d);
+}
+
+/// Signs in with a name and password, and sends, finds, fetches and trashes a file (`NYRA_IMMICH_USER`,
+/// `NYRA_IMMICH_PASSWORD`: the test account of `scripts/servers/immich`).
+#[test]
+#[ignore = "needs the test server"]
+fn ac_svc_2_a_real_server_gives_a_key_and_takes_a_file() {
+    use lucidra_sources::immich::Fault;
+    use lucidra_sources::send::{Sent, There, sum};
+    let var = |n| std::env::var(n).expect(n);
+    let (base, user) = (var("NYRA_IMMICH"), var("NYRA_IMMICH_USER"));
+    let wrong = Immich::sign_in(&base, &user, "wrong", None).err();
+    assert_eq!(wrong, Some(Fault::WrongKey));
+    let signed = Immich::sign_in(&base, &user, &var("NYRA_IMMICH_PASSWORD"), None).unwrap();
+    signed.check().unwrap();
+    let key = signed.make_key("Nyra test").unwrap();
+    signed.sign_out();
+    assert_eq!(signed.check(), Err(Fault::WrongKey), "the sign-in is over");
+    let c = Immich::new(&base, &key);
+    let found = c.check().unwrap();
+    assert!(found.rights.download && found.rights.upload && found.rights.trash);
+    let dir = std::env::temp_dir().join(format!("nyra-real-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = dir.join("a b – صورة.png");
+    // (a picture no other run has sent: its size and colour are this moment's)
+    let n = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let mut png = include_bytes!("own/dot.png").to_vec();
+    png.extend(n.to_le_bytes());
+    std::fs::write(&at, &png).unwrap();
+    let go = || false;
+    let s = sum(&at, &go).unwrap();
+    assert_eq!(c.has(&[s]).unwrap(), [There::No]);
+    let sent = Sent {
+        path: &at,
+        sum: s,
+        made: 1_700_000_000_000,
+        changed: 1_700_000_000_000,
+        favorite: false,
+    };
+    let item = c.put(&sent, &go).unwrap();
+    let there = |trashed| [There::Yes { item, trashed }];
+    assert_eq!(c.has(&[s]).unwrap(), there(false));
+    assert_eq!(c.put(&sent, &go).unwrap(), item, "once more: the same one");
+    let back = dir.join("back");
+    c.original(&item, png.len() as u64, &back, &go).unwrap();
+    assert_eq!(std::fs::read(&back).unwrap(), png);
+    // (as a large file comes, piece by piece)
+    c.original(&item, u64::MAX, &back, &go).unwrap();
+    assert_eq!(std::fs::read(&back).unwrap(), png);
+    assert_eq!(c.moving(&item).unwrap(), None);
+    let album = c.album_named("Nyra test").unwrap();
+    assert_eq!(c.album_named("Nyra test").unwrap(), album);
+    c.into_album(&album, &[item]).unwrap();
+    assert!(c.album(&album).unwrap().contains(&item));
+    c.trash(&[item]).unwrap();
+    assert_eq!(c.has(&[s]).unwrap(), there(true));
+    let _ = std::fs::remove_dir_all(&dir);
 }

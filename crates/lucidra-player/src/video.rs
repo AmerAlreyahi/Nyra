@@ -75,7 +75,7 @@ pub struct VideoOptions {
     pub audio_out: Option<String>,
     /// Where a server's film (`lucidra_core::remote`) is. Asked on the engine's own thread as the film opens
     /// (it may block); its error is the failure's words.
-    pub server: Option<FindAddress>,
+    pub server: Option<FindFile>,
     /// What a page's link (`lucidra_core::tube`) plays, found before the film was asked for: this only looks
     /// it up. `None`: nothing was.
     pub page: Option<fn(&Path) -> Option<Page>>,
@@ -107,14 +107,7 @@ pub trait Pieces: Send + Sync + std::fmt::Debug {
 }
 
 /// See [`VideoOptions::server`].
-pub type FindAddress = fn(&Path) -> Result<Address, String>;
-
-/// A film's address on a server, and the header its server wants (it goes to no other).
-#[derive(Clone, PartialEq, Eq)]
-pub struct Address {
-    pub url: String,
-    pub header: String,
-}
+pub type FindFile = fn(&Path) -> Result<std::sync::Arc<dyn Pieces>, String>;
 
 impl Default for VideoOptions {
     fn default() -> Self {

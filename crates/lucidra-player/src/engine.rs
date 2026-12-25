@@ -15,8 +15,8 @@ pub struct AudioOptions {
     pub muted: bool,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-audio` use `"null"`.
     pub audio_out: Option<String>,
-    /// Where a server's song is ([`crate::FindAddress`]); asked on the engine's own thread, it may block.
-    pub server: Option<crate::FindAddress>,
+    /// Where a server's song is ([`crate::FindFile`]); asked on the engine's own thread, it may block.
+    pub server: Option<crate::FindFile>,
     /// Nothing playing this long: [`Event::IdleTimeout`] (ADR 0010 §3; 10 min; tests shorten it).
     pub idle_after: std::time::Duration,
 }

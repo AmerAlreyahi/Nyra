@@ -5,15 +5,57 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ureq::config::ConfigBuilder;
+use ureq::typestate::AgentScope;
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{Connector, TcpConnector};
+
+use crate::cert::{Pinned, Print};
+use crate::immich::Fault;
+
 // ponytail: ring has no post-quantum key exchange (rustls marks its provider deprecated for that), as in
-// lucidra-update. A server with a certificate of its own making is refused: offer to trust it when asked.
+// lucidra-update.
 #[allow(deprecated)]
 pub(crate) fn agent() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
+    config().tls_config(tls).build().into()
+}
+
+/// The same, to a server that shows the certificate the user trusted (`None`: one the web's authorities know).
+pub(crate) fn agent_for(trusted: Option<Print>) -> ureq::Agent {
+    match trusted {
+        None => agent(),
+        Some(p) => agent_with(Pinned::new(Some(p), Arc::default())),
+    }
+}
+
+pub(crate) fn agent_with(tls: Pinned) -> ureq::Agent {
+    let line = ().chain(TcpConnector::default()).chain(tls);
+    ureq::Agent::with_parts(config().build(), line, DefaultResolver::default())
+}
+
+/// Why a request had no answer: the server's certificate, or no answer at all. `at`: the server's address.
+pub(crate) fn lost(e: &ureq::Error, at: &str, trusted: bool) -> Fault {
+    let untrusted = crate::cert::is_untrusted(e);
+    match untrusted.then(|| crate::cert::shown(at)).flatten() {
+        Some(print) => Fault::Certificate {
+            print,
+            changed: trusted,
+        },
+        // (ureq's words may have the address in them)
+        None => Fault::Unreachable(e.to_string().replace(at, "")),
+    }
+}
+
+/// How long `bytes` may take on a slow line.
+pub(crate) fn patience(bytes: u64) -> Duration {
+    Duration::from_secs(60 + bytes / 50_000)
+}
+
+fn config() -> ConfigBuilder<AgentScope> {
     ureq::Agent::config_builder()
-        .tls_config(tls)
         .user_agent("Nyra")
         .http_status_as_error(false)
         // (a redirect could take the key to another host)
@@ -22,8 +64,6 @@ pub(crate) fn agent() -> ureq::Agent {
         .timeout_recv_response(Some(Duration::from_secs(20)))
         .timeout_recv_body(Some(Duration::from_secs(120)))
         .max_idle_connections_per_host(8)
-        .build()
-        .into()
 }
 
 /// Writes `body` to `to`, whole or not at all, no more than `most` bytes; `stop` ends it between two chunks.

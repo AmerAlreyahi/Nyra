@@ -7,6 +7,7 @@
 //! Shutdown: dropping [`Mpv`] asks mpv to quit; a short-lived reaper thread joins the event thread
 //! and then frees the handle (`mpv_terminate_destroy` must not race `mpv_wait_event`, and it waits
 //! for the audio output to close, which the UI thread must not).
+mod feed;
 mod ffi;
 pub mod grab;
 pub mod video;
@@ -190,7 +191,9 @@ unsafe impl Sync for Client {}
 struct Core {
     client: Client,
     shared: Mutex<Shared>,
-    server: Option<crate::FindAddress>,
+    server: Option<crate::FindFile>,
+    /// A server's songs, read by the app.
+    feeds: feed::Feeds,
 }
 
 impl std::ops::Deref for Core {
@@ -358,6 +361,7 @@ impl Mpv {
                 owed: false,
             }),
             server: options.server,
+            feeds: feed::Feeds::default(),
         });
         let mut opts: Vec<(&CStr, CString)> = vec![
             // audio only: no window, no GPU, no cover-art "video", no user config or scripts
@@ -387,10 +391,7 @@ impl Mpv {
             (c"load-stats-overlay", c"no".into()),
             (c"load-osd-console", c"no".into()),
             (c"load-auto-profiles", c"no".into()),
-            // a server's song (nothing else is opened from the net): its address has the sign-in in it and
-            // goes nowhere else
-            (c"stream-lavf-o", c"max_redirects=0".into()),
-            (c"network-timeout", c"20".into()),
+            // (a server's song: nothing else comes from the net)
             (c"demuxer-max-bytes", c"48MiB".into()),
             (c"demuxer-max-back-bytes", c"16MiB".into()),
         ];
@@ -410,6 +411,8 @@ impl Mpv {
             unsafe { (lib.terminate_destroy)(handle) };
             return Err(Error::Init(why));
         }
+        // SAFETY: in `core`, which every thread that destroys the handle holds until after it did.
+        unsafe { core.feeds.install(&core.client) };
         // SAFETY: valid names; observation ids 1–3.
         unsafe {
             (lib.observe_property)(handle, 1, c"pause".as_ptr(), ffi::FORMAT_FLAG);
@@ -565,13 +568,17 @@ impl Mpv {
     }
 }
 
-/// The options of a server's song: sound in one file, read from the net, and nothing else. A list of pieces (HLS,
+/// This libmpv cannot take a file from the app.
+const TOO_OLD: &str = "server: the player library is too old";
+
+/// The options of a server's song: sound in one file, read by the app, and nothing else. A list of pieces (HLS,
 /// a playlist, a cue sheet) may name another computer or a file here, and what is on a server need not be its
 /// owner's own.
 fn sound_alone() -> CString {
     const KINDS: &str = "mp3,flac,ogg,wav,w64,aac,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,aiff,ape,wv,asf,mpc,\
                          mpc8,tta,dsf,iff,caf,ac3,eac3,dts,amr,au,tak";
-    const WAYS: &str = "http,https,tls,tcp";
+    // (its bytes come through mpv: FFmpeg itself opens nothing)
+    const WAYS: &str = "data";
     // (`%n%`: mpv's quoting of a value with commas in it, here twice over)
     let quoted = |t: &str| format!("%{}%{t}", t.len());
     let only = format!(
@@ -611,7 +618,7 @@ fn send_waiting(core: &Core, on_event: &dyn Fn(Event)) {
             false => Ok(a.path.clone()),
             true => (core.server.ok_or("no server".into()))
                 .and_then(|find| find(&a.file))
-                .map(|at| cstring(&at.url)),
+                .and_then(|song| (core.feeds.offer(&song, false)).ok_or(TOO_OLD.into())),
         });
     let mut s = core.shared();
     s.waiting.retain(|r| *r != reply);
