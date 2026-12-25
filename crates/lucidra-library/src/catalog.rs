@@ -118,6 +118,11 @@ pub struct Catalog {
     pub item_ids: HashMap<u32, Id>,
     /// Bytes by kind and by root, summed as the catalog is built (the Storage card).
     pub sizes: Sizes,
+    /// Films and episodes (docs/specs/films.md): by title, then the season and the episode. They are not in
+    /// `timeline`, nor are the pictures beside them.
+    pub films: Vec<crate::films::Film>,
+    /// The folders the user marked as films.
+    pub film_folders: Vec<PathBuf>,
     /// Files here that are on a server too, which shows them once: the item, the server's root (an index into
     /// [`Catalog::roots`]). In order.
     pub both: Vec<(u32, u32)>,
@@ -425,6 +430,7 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
         push(&mut cat, r, id, f, dir, name)?;
     }
     finish(&mut cat);
+    crate::films::find(conn, &mut cat)?;
     cat.playlists = playlists(conn, &cat, &off)?;
     Ok(cat)
 }

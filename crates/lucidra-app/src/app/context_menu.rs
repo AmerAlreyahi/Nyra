@@ -332,6 +332,16 @@ impl State {
                     Action::AddFavorite | Action::RemoveFavorite => {
                         self.library_msg(library::Msg::Favorite(id, action == Action::AddFavorite))
                     }
+                    Action::IsFilm | Action::NotFilm | Action::Watched | Action::NotWatched => {
+                        let targets = self.tile_targets(item, key, many);
+                        self.library.say_film(&targets, action);
+                        self.select_msg(crate::select::Msg::Key(
+                            item,
+                            key,
+                            crate::library::From::Timeline,
+                            crate::select::Act::Clear,
+                        ))
+                    }
                     _ => {
                         let targets = self.tile_targets(item, key, many);
                         let Some(cat) = self.library.catalog.as_ref() else {
@@ -381,6 +391,13 @@ impl State {
                 // (a folder shows itself in its parent, selected)
                 let path = self.library.catalog.as_ref().and_then(|c| c.dir_path(dir));
                 file_job(path, false)
+            }
+            (Place::Folder { path, .. }, Action::FilmFolder) => {
+                let marks = self.library.catalog.as_ref().map(|c| &c.film_folders);
+                let on = !marks.is_some_and(|m| m.contains(&path));
+                self.library
+                    .send(lucidra_library::Cmd::FilmFolder(path, on));
+                Task::none()
             }
             (Place::Folder { dir, .. }, Action::Rescan | Action::RemoveFolder) => {
                 let root = self.library.catalog.as_ref().and_then(|c| {

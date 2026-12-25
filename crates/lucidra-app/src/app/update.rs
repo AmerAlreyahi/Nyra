@@ -50,6 +50,9 @@ impl State {
         }
         self.follow_recent();
         task = Task::batch([task, self.follow_links_page()]);
+        if self.route() == Route::Films {
+            self.library.follow_going(&self.settings.video.resume);
+        }
         self.follow_search_opened(media_before);
         // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle
         // clock: the chrome does not vanish at the next beat (AC-UXF-1)

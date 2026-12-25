@@ -180,6 +180,9 @@ impl State {
         if fx.save {
             self.remember();
         }
+        if let Some(path) = fx.seen {
+            self.library.film_seen(&path);
+        }
         Task::batch([task.map(Message::Video), self.follow_link()])
     }
 

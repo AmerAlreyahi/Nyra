@@ -19,6 +19,8 @@ pub enum Route {
     NewSmartAlbum,
     Music,
     Videos,
+    /// Films and series (docs/specs/films.md).
+    Films,
     Duplicates,
     Wallpapers,
     Trash,
@@ -44,7 +46,7 @@ pub enum Soon {
 }
 
 impl Route {
-    pub const ALL: [Route; 16] = [
+    pub const ALL: [Route; 17] = [
         Route::Timeline,
         Route::Folders,
         Route::Albums,
@@ -55,6 +57,7 @@ impl Route {
         Route::NewSmartAlbum,
         Route::Music,
         Route::Videos,
+        Route::Films,
         Route::Duplicates,
         Route::Wallpapers,
         Route::Trash,
@@ -76,6 +79,7 @@ impl Route {
             Route::NewSmartAlbum => "smart-new",
             Route::Music => "music",
             Route::Videos => "videos",
+            Route::Films => "films",
             Route::Duplicates => "duplicates",
             Route::Wallpapers => "wallpapers",
             Route::Trash => "trash",
@@ -118,6 +122,7 @@ impl Route {
             Route::NewSmartAlbum => "nav-smart-new",
             Route::Music => "nav-music",
             Route::Videos => "nav-videos",
+            Route::Films => "nav-films",
             Route::Duplicates => "nav-duplicates",
             Route::Wallpapers => "nav-wallpapers",
             Route::Trash => "nav-trash",
@@ -141,6 +146,7 @@ impl Route {
             Route::NewSmartAlbum => Icon::Plus,
             Route::Music => Icon::Music,
             Route::Videos => Icon::Film,
+            Route::Films => Icon::Clapperboard,
             Route::Duplicates => Icon::Copy,
             Route::Wallpapers => Icon::Wallpaper,
             Route::Trash => Icon::Trash,
@@ -160,6 +166,7 @@ impl Route {
             Route::NewSmartAlbum => s.new_smart_album,
             Route::Music => s.music,
             Route::Videos => s.videos,
+            Route::Films => s.fm_films,
             Route::Duplicates => s.duplicates,
             Route::Wallpapers => s.wallpapers,
             Route::Trash => s.trash,

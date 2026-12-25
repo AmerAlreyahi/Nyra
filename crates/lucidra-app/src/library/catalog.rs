@@ -125,18 +125,26 @@ impl Library {
             g(cat.timeline.len()),
             g(cat.roots.len()),
             g(cat.audio as usize),
-            g(cat.videos as usize),
             g(cat
                 .timeline
                 .iter()
-                .filter(|&&i| cat.items[i as usize].favorite)
+                .filter(|&&i| cat.items[i as usize].kind == Kind::Video)
                 .count()),
+            g(cat
+                .timeline
+                .iter()
+                .copied()
+                .chain(cat.films.iter().map(|f| f.item))
+                .filter(|&i| cat.items[i as usize].favorite)
+                .count()),
+            g(films_page::entries(&cat.films).len()),
         ];
         self.make_lists(&cat);
         self.carry_hits(&cat);
         self.carry_category(&cat);
         self.catalog = Some(cat.clone());
         self.make_music(&cat);
+        self.make_films(&cat);
         self.reorder();
         self.search_again();
         if !self.category.id.is_empty() {
@@ -148,7 +156,17 @@ impl Library {
     /// The Videos and Favorites pages' lists.
     fn make_lists(&mut self, cat: &Catalog) {
         self.videos = Ordered::of(cat, self.origin, |it| it.kind == Kind::Video);
-        self.favorites = Ordered::of(cat, self.origin, |it| it.favorite);
+        // (a film is a favourite like another, though the Timeline leaves it out)
+        let from = self.origin.keep(cat);
+        let items = cat
+            .timeline
+            .iter()
+            .copied()
+            .chain(cat.films.iter().map(|f| f.item));
+        let hearts = items.filter(|&i| cat.items[i as usize].favorite && from.has(cat, i));
+        let mut hearts: Vec<u32> = hearts.collect();
+        hearts.sort_by_key(|&i| std::cmp::Reverse(cat.items[i as usize].date));
+        self.favorites = Ordered::sectioned(cat, hearts);
     }
 
     /// Where what `shelf`'s pages show comes from.

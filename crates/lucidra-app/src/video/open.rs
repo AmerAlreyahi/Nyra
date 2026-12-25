@@ -205,6 +205,7 @@ impl Video {
                     || self
                         .duration
                         .is_some_and(|d| d > 0.0 && self.position >= d * WATCHED);
+                fx.seen = watched.then(|| path.clone());
                 (!watched && self.position >= RESUME_FROM).then_some(self.position)
             }
         };

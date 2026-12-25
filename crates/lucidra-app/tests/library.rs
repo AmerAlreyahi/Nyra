@@ -1268,6 +1268,7 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
             Play,
             Select,
             AddFavorite,
+            IsFilm,
             Copy,
             ShowInFolder,
             OpenWith,
@@ -1277,11 +1278,14 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     );
     let root = root_dir(&s, 0);
     open_folder(&mut s, root, Point::new(10.0, 10.0));
-    assert_eq!(actions(&s), [Open, Rescan, ShowInFolder, RemoveFolder]);
+    assert_eq!(
+        actions(&s),
+        [Open, Rescan, FilmFolder, ShowInFolder, RemoveFolder]
+    );
     let m = s.ctx.as_ref().unwrap();
     assert_eq!(
         m.breaks(),
-        [false, true, true, true],
+        [false, true, true, true, true],
         "a hairline between groups"
     );
     let cat = s.library.catalog.clone().unwrap();
@@ -1289,7 +1293,7 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     open_folder(&mut s, sub, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Open, ShowInFolder],
+        [Open, FilmFolder, ShowInFolder],
         "a folder that is not a root"
     );
     open_menu(
@@ -1438,16 +1442,16 @@ fn ac_ctx_5_keys_move_select_and_close() {
     let focus = |s: &State| s.ctx.as_ref().unwrap().focus;
     assert_eq!(focus(&s), Some(0), "opened by a key: the first row");
     key(&mut s, Key::Up);
-    assert_eq!(focus(&s), Some(3), "wraps");
+    assert_eq!(focus(&s), Some(4), "wraps");
     key(&mut s, Key::Down);
     assert_eq!(focus(&s), Some(0));
     key(&mut s, Key::End);
-    assert_eq!(focus(&s), Some(3));
+    assert_eq!(focus(&s), Some(4));
     key(&mut s, Key::Home);
     key(&mut s, Key::Letter('s'));
-    assert_eq!(focus(&s), Some(2), "S: Show in folder");
+    assert_eq!(focus(&s), Some(3), "S: Show in folder");
     key(&mut s, Key::Letter('x'));
-    assert_eq!(focus(&s), Some(2), "\"sx\" matches nothing: the row stays");
+    assert_eq!(focus(&s), Some(3), "\"sx\" matches nothing: the row stays");
     let _ = s.update(Message::Escape);
     assert!(s.ctx.is_none());
     assert_eq!(s.modal, Modal::None);
@@ -2179,5 +2183,136 @@ fn ac_lk_1_links_on_the_videos_page() {
         s.library.show(music_catalog());
         s.library.today = today();
         links(s);
+    });
+}
+
+/// Films, a series and their posters, as a scan of these files gives them.
+fn with_films(s: &mut State) {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("nyra-app-films-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (mut w, _) = db::open(&d, db::BUSY).unwrap();
+        let root = w.add_root(Path::new("/v")).unwrap().unwrap().id;
+        let mut rows = Vec::new();
+        let mut add = |rel: String, kind, aspect, min: u64| {
+            let n = rows.len();
+            rows.push(put(
+                root,
+                &rel,
+                kind,
+                aspect,
+                today() * 86_400 - n as i64,
+                min * 60_000,
+                n,
+            ));
+        };
+        for (name, min) in [
+            ("The Long Coast (2024)", 112),
+            ("Blue Harbour (2022)", 124),
+            ("City After Rain (2025)", 98),
+            ("Pine Hill (2021)", 105),
+            ("The House on the Sand by the Sea (2023)", 89),
+        ] {
+            add(format!("{name}/{name}.mkv"), Kind::Video, 1.78, min);
+            if !name.starts_with("Pine") {
+                add(format!("{name}/poster.jpg"), Kind::Image, 0.67, 0);
+            }
+        }
+        add("Night Shift/poster.jpg".into(), Kind::Image, 0.67, 0);
+        for (season, n) in [(1, 6), (2, 8)] {
+            for e in 1..=n {
+                let name = if e == 2 { " - The Door" } else { "" };
+                add(
+                    format!("Night Shift/Season {season}/Night Shift S0{season}E0{e}{name}.mkv"),
+                    Kind::Video,
+                    1.78,
+                    42,
+                );
+            }
+        }
+        w.apply(&rows).unwrap();
+        w.sweep(root, &Default::default()).unwrap();
+        d
+    });
+    let mut cat = catalog::load(&db::open_reader(dir).unwrap()).unwrap();
+    for f in cat
+        .films
+        .iter_mut()
+        .filter(|f| f.episode.is_some_and(|e| e < (1, 4)))
+    {
+        f.seen = true;
+    }
+    s.library.show(cat);
+    s.library.today = today();
+    let cat = s.library.catalog.clone().unwrap();
+    for (n, it) in cat.items.iter().enumerate() {
+        let frame =
+            it.name.to_string_lossy().contains("E03") || it.name.to_string_lossy().contains("Pine");
+        let t = if frame {
+            Thumb::None
+        } else {
+            thumb(n as u64, it.aspect())
+        };
+        s.library.thumbs.insert(it.id, t, 1000);
+    }
+    let at = |path: &str, min: f64| lucidra_core::settings::Resume {
+        path: format!("/v/{path}"),
+        at: min * 60.0,
+    };
+    s.settings.video.resume = vec![
+        at("The Long Coast (2024)/The Long Coast (2024).mkv", 64.0),
+        at("Night Shift/Season 1/Night Shift S01E04.mkv", 21.0),
+        at("Blue Harbour (2022)/Blue Harbour (2022).mkv", 34.0),
+    ];
+    let _ = s.update(Message::Go(Route::Films));
+}
+
+/// AC-FM-3, AC-FM-4, AC-FM-5: the Films page, a series, and a library without films.
+#[test]
+fn ac_fm_4_the_films_page() {
+    use lucidra_app::library::films_page::FilmMsg;
+    check("films", |s| {
+        with_films(s);
+        settle(s);
+    });
+    check("films-series", |s| {
+        with_films(s);
+        let _ = s.update(Message::Library(Msg::Films(FilmMsg::Open(
+            "Night Shift".into(),
+        ))));
+        settle(s);
+    });
+    check("films-none", |s| {
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Films));
+        settle(s);
+    });
+}
+
+/// AC-FM-2: the menu of a video, and of a folder.
+#[test]
+fn ac_fm_2_the_menus() {
+    check("films-menu-video", |s| {
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Videos));
+        settle(s);
+        let item = s.library.videos.order[0];
+        let it = &s.library.catalog.as_ref().unwrap().items[item as usize];
+        let place = Place::Tile {
+            item,
+            id: it.id,
+            file: it.file,
+            from: library::From::Timeline,
+        };
+        open_menu(s, place, Point::new(520.0, 260.0));
+    });
+    check("films-menu-folder", |s| {
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Folders));
+        settle(s);
+        let cat = s.library.catalog.clone().unwrap();
+        let place = Place::folder(&cat, cat.root_dirs[0]).unwrap();
+        open_menu(s, place, Point::new(430.0, 200.0));
     });
 }

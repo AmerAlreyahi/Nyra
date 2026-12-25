@@ -191,7 +191,7 @@ impl State {
     }
 
     /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
-    pub(super) fn lit_target(&self) -> [f32; 16] {
+    pub(super) fn lit_target(&self) -> [f32; Route::ALL.len()] {
         // (a person's page keeps the People row lit)
         let now = match self.route() {
             Route::Person(_) => Route::People,

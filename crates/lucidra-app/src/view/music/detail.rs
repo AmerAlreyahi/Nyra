@@ -25,17 +25,22 @@ const ALBUM_TILE: f32 = crate::library::music_page::DETAIL_TILE;
 
 /// The detail page of `d`.
 pub fn view<'a>(state: &'a State, s: &'static Strings, d: Detail) -> Element<'a, Message> {
-    column![back(s), responsive(move |size| body(state, s, d, size))]
-        .width(Fill)
-        .height(Fill)
-        .into()
+    column![
+        back(s, Message::Library(library::Msg::MusicPage(Music::Close))),
+        responsive(move |size| body(state, s, d, size))
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 /// "‹ Back" at the start.
-fn back<'a>(s: &'static Strings) -> Element<'a, Message> {
+pub fn back<'a>(s: &'static Strings, to: Message) -> Element<'a, Message> {
     let b = button(
         dir::row([
-            icon::icon(Icon::Back, 14.0).color(c().text_sub).into(),
+            icon::icon(Icon::Back.directed(), 14.0)
+                .color(c().text_sub)
+                .into(),
             text::sub(Role::CONTROL, s.mu_back).into(),
         ])
         .spacing(6)
@@ -49,11 +54,7 @@ fn back<'a>(s: &'static Strings) -> Element<'a, Message> {
         border: iced::Border::default().rounded(8),
         ..button::Style::default()
     });
-    let b = focus::press(
-        b,
-        8.0,
-        Some(Message::Library(library::Msg::MusicPage(Music::Close))),
-    );
+    let b = focus::press(b, 8.0, Some(to));
     container(b)
         .height(BACK_H)
         .align_y(Center)

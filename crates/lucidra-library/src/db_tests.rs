@@ -8,7 +8,7 @@ fn temp(name: &str) -> PathBuf {
     d
 }
 
-fn facts(id: u8) -> Box<Facts> {
+pub(crate) fn facts(id: u8) -> Box<Facts> {
     Box::new(Facts {
         id: [id; 32],
         kind: Kind::Image,

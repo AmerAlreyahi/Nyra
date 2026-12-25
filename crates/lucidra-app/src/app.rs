@@ -403,7 +403,8 @@ type Wanted = (
     // (a film's Up next frames: the playing film's place and how many are asked)
     Option<(usize, usize)>,
     Option<CoversWanted>,
-    u32,
+    // (the device scale, and what the Films page shows)
+    (u32, Vec<u32>),
 );
 
 pub struct State {
@@ -517,7 +518,7 @@ pub struct State {
     pub group_x: [lucidra_kit::anim::Expand; 4],
     /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
     /// and reaches the next).
-    pub lit_x: lucidra_kit::anim::Glide<16>,
+    pub lit_x: lucidra_kit::anim::Glide<{ Route::ALL.len() }>,
     /// The segmented controls' thumbs (`GLIDE`).
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).

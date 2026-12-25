@@ -75,7 +75,7 @@ pub fn counted(n: usize, videos: bool, s: &Strings) -> String {
 }
 
 /// Picks `[one, two, few, many]` for `n`. Few is Arabic's 3 to 10, also 103 to 110 and so on.
-fn plural(n: usize, [one, two, few, many]: [&str; 4]) -> String {
+pub fn plural(n: usize, [one, two, few, many]: [&str; 4]) -> String {
     match n {
         1 => one.to_string(),
         2 => two.to_string(),

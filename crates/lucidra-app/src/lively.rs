@@ -32,6 +32,8 @@ pub enum Pick {
     Filter,
     /// Up next | Info (the expanded player's panel).
     PlayerTab,
+    /// All | Films | Series (the Films page's chips).
+    FilmKind,
     /// Fade | None (Settings › Viewer › Slideshow transition).
     SlideshowTransition,
     /// Timeline | Last page (Settings › General › Start page).
@@ -51,7 +53,7 @@ pub enum Pick {
 }
 
 impl Pick {
-    pub const ALL: [Pick; 15] = [
+    pub const ALL: [Pick; 16] = [
         Pick::Layout,
         Pick::MusicView,
         Pick::ReplayGain,
@@ -59,6 +61,7 @@ impl Pick {
         Pick::CacheSize,
         Pick::Filter,
         Pick::PlayerTab,
+        Pick::FilmKind,
         Pick::SlideshowTransition,
         Pick::StartPage,
         Pick::CloseChoice,
@@ -96,6 +99,7 @@ impl Pick {
                 Filter::Photos => 1,
                 Filter::Videos => 2,
             },
+            Pick::FilmKind => s.library.films.kind as usize,
             Pick::PlayerTab => match s.current.tab {
                 crate::current::Tab::UpNext => 0,
                 crate::current::Tab::Info => 1,
@@ -132,7 +136,7 @@ impl Pick {
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 15]);
+pub struct Thumbs([Thumb; Pick::ALL.len()]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -142,7 +146,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 15])
+        Thumbs([Thumb::new(0, now); Pick::ALL.len()])
     }
 
     /// Points every thumb at the state's choice (call after each message).
@@ -164,7 +168,7 @@ impl Moving for Thumbs {
 }
 
 /// The option the thumb leaves and its progress, for `segmented`'s `from` and `glide`.
-fn thumb<T: Copy>(s: &State, p: Pick, options: &[(T, &str)], chosen: T) -> (T, f32) {
+pub fn thumb<T: Copy>(s: &State, p: Pick, options: &[(T, &str)], chosen: T) -> (T, f32) {
     let t = s.thumbs.get(p);
     (
         options.get(t.from()).map_or(chosen, |o| o.0),

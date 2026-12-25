@@ -147,6 +147,7 @@ pub fn end(scan: &Scan<'_>) -> identity::missing::ScanEnd {
         found: scan.tally.found.load(Ordering::Relaxed),
         volume: identity::filekey::volume(scan.root),
         unreadable: scan.counts.partial_under(scan.root),
+        notes: scan.counts.notes_under(scan.root),
     }
 }
 

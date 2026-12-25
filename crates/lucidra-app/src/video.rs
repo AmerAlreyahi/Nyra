@@ -317,10 +317,12 @@ pub enum Msg {
 }
 
 /// What an update asks of the app beyond its task.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Effects {
     /// Save the settings (volume, a resume position).
     pub save: bool,
+    /// This film was watched to its end.
+    pub seen: Option<PathBuf>,
 }
 
 pub struct Video {

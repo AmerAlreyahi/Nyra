@@ -93,6 +93,7 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::Films(m) => self.film_msg(m, &mut fx),
             Msg::Origin(Shelf::Media, o) => {
                 if self.set_origin(o) {
                     let top = |id| {

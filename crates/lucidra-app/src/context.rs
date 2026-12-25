@@ -147,6 +147,12 @@ pub enum Action {
     ShowPerson,
     UseAsPhoto,
     NotThisPerson,
+    /// The user's word on a video (docs/specs/films.md), and on what is in a folder.
+    IsFilm,
+    NotFilm,
+    Watched,
+    NotWatched,
+    FilmFolder,
     ForgetLink,
     ClearLinks,
     /// Show only what comes from there.
@@ -240,6 +246,11 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
         Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
         Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
+        Action::IsFilm => v(s.fm_is, None, Icon::Clapperboard, Organise),
+        Action::NotFilm => v(s.fm_not, None, Icon::Film, Organise),
+        Action::Watched => v(s.fm_seen, None, Icon::Check, Organise),
+        Action::NotWatched => v(s.fm_unseen, None, Icon::Refresh, Organise),
+        Action::FilmFolder => v(s.fm_folder, None, Icon::Clapperboard, Organise),
         Action::ForgetLink => v(s.lk_forget, None, Icon::Close, Destructive),
         Action::ClearLinks => v(s.lk_clear, None, Icon::Trash, Destructive),
         // (its words are the menu's: [`Menu::label`])
@@ -389,6 +400,9 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             if matches!(state.route(), Route::Person(_)) {
                 rows.push(Row::on(NotThisPerson));
             }
+            if state.route() == Route::Videos {
+                rows.push(Row::on(IsFilm));
+            }
             rows
         }
         Place::Tile { item, .. } => {
@@ -414,6 +428,16 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             if let Some(it) = (lib.catalog.as_ref()).and_then(|c| c.items.get(*item as usize)) {
                 rows.push(Row::on(favorite_action(it.favorite)));
             }
+            if kind == Some(lucidra_library::Kind::Video) {
+                let films = lib.catalog.as_ref().map_or(&[][..], |c| &c.films);
+                match films.iter().find(|f| f.item == *item) {
+                    Some(f) => {
+                        rows.push(Row::on(if f.seen { NotWatched } else { Watched }));
+                        rows.push(Row::on(NotFilm));
+                    }
+                    None => rows.push(Row::on(IsFilm)),
+                }
+            }
             // (a person's page: this photo as their picture, or not them at all)
             if matches!(state.route(), Route::Person(_)) {
                 rows.push(Row::on(UseAsPhoto));
@@ -435,6 +459,15 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             if d.parent.is_none() {
                 rows.push(Row::when(Rescan, !offline));
                 rows.push(Row::on(RemoveFolder));
+            }
+            // (in a marked folder, everything is: the mark is taken off where it was put)
+            if let Some(path) = cat.dir_path(*dir) {
+                let marked = cat.film_folders.contains(&path);
+                let inside = cat.film_folders.iter().any(|f| path.starts_with(f));
+                rows.push(Row {
+                    enabled: marked || !inside,
+                    ..Row::check(FilmFolder, inside)
+                });
             }
             rows
         }
@@ -497,6 +530,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             MoveToTrash,
             Rescan,
             RemoveFolder,
+            FilmFolder,
             UseAsPhoto,
             NotThisPerson,
         ];

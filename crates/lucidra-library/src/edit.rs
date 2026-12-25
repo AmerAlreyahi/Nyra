@@ -119,6 +119,11 @@ impl Catalog {
             remap(&mut d.items);
         }
         remap(&mut c.timeline);
+        c.films.retain(|f| at[f.item as usize] != u32::MAX);
+        for f in &mut c.films {
+            f.item = at[f.item as usize];
+            f.poster = f.poster.map(|p| at[p as usize]).filter(|p| *p != u32::MAX);
+        }
         c.both.retain(|b| at[b.0 as usize] != u32::MAX);
         c.both.iter_mut().for_each(|b| b.0 = at[b.0 as usize]);
         c.songs.retain(|s| at[s.item as usize] != u32::MAX);

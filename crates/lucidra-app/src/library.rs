@@ -25,6 +25,7 @@ pub mod categories;
 pub mod category;
 pub mod favorites;
 pub mod films;
+pub mod films_page;
 pub mod music_layout;
 pub mod music_page;
 pub mod search;
@@ -178,6 +179,8 @@ pub enum Msg {
     Filter(Filter),
     /// Where what these pages show comes from (docs/specs/source-filter.md).
     Origin(Shelf, Origin),
+    /// The Films page.
+    Films(films_page::FilmMsg),
     CategoryFilter(Filter),
     /// The People page's grid scrolled: offset and viewport height.
     PeopleScrolled(f32, f32),
@@ -360,8 +363,8 @@ pub struct Library {
     /// Bumped per catalog (the layout cache's key).
     pub generation: u64,
     /// The sidebar's counts, formatted once per catalog: Timeline, Folders, Music, Videos,
-    /// Favorites.
-    pub counts: [String; 5],
+    /// Favorites, Films.
+    pub counts: [String; 6],
     /// The catalog failed to open (its words), or was replaced (the notice shows once).
     pub notice: Option<String>,
     pub states: HashMap<i64, RootState>,
@@ -390,6 +393,8 @@ pub struct Library {
     pub scroll: HashMap<Which, (f32, f32, f32)>,
     /// The Videos page's order and day sections.
     pub videos: Ordered,
+    /// The Films page (docs/specs/films.md).
+    pub films: films_page::FilmsView,
     /// How many links the Videos page has at its top, and whether all of them show (`view::opened`).
     pub links: usize,
     pub all_links: bool,
@@ -501,6 +506,7 @@ impl Default for Library {
             today: today(),
             scroll: HashMap::new(),
             videos: Ordered::default(),
+            films: Default::default(),
             links: 0,
             all_links: false,
             favorites: Ordered::default(),

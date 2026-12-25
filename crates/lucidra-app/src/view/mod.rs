@@ -19,6 +19,7 @@ mod categories;
 mod category;
 mod drop;
 mod favorites;
+mod films;
 mod found;
 pub mod library;
 mod link;
@@ -868,6 +869,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Music => 2,
             Videos => 3,
             Favorites => 4,
+            Films => 5,
             Trash => {
                 let n = state.trash.summary.count;
                 return Item {
@@ -908,6 +910,11 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         items: routes
             .iter()
             .filter(|r| !HIDDEN.contains(r) && (**r != People || state.settings.smart.faces))
+            // (a library without films has no page of them)
+            .filter(|r| {
+                let some = |c: &std::sync::Arc<lucidra_library::Catalog>| !c.films.is_empty();
+                **r != Films || now == Films || state.library.catalog.as_ref().is_some_and(some)
+            })
             .map(|r| counted(*r, item(*r, now, s)))
             .collect(),
     };
@@ -934,7 +941,11 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     sidebar::sidebar_with(
         Sidebar {
             groups: vec![
-                group(Group::YourMedia, s.g_your_media, &[Timeline, Music, Videos]),
+                group(
+                    Group::YourMedia,
+                    s.g_your_media,
+                    &[Timeline, Music, Videos, Films],
+                ),
                 group(
                     Group::Collections,
                     s.g_collections,
@@ -1015,6 +1026,9 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    if route == Route::Films {
+        return card(state, route, films::page(state, s));
+    }
     if route == Route::Videos {
         let page = videos::page(state, s);
         let page = match library::notice(state, s) {
@@ -1093,7 +1107,8 @@ fn card<'a>(
         Route::Timeline | Route::Folders => {
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
-        Route::Videos => !lib.videos.order.is_empty(),
+        Route::Videos => !lib.videos.order.is_empty() || lib.links > 0,
+        Route::Films => lib.catalog.as_ref().is_some_and(|c| !c.films.is_empty()),
         Route::Favorites => !lib.favorites.order.is_empty(),
         Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),
         Route::Categories => !lib.categories.tiles.is_empty(),

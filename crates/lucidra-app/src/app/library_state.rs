@@ -126,6 +126,12 @@ impl State {
                 .is_some_and(|c| !c.songs.is_empty())
     }
 
+    /// The Films page is on screen, nothing over it.
+    fn films_shown(&self) -> bool {
+        let free = !self.viewer.shown && !self.expanded() && self.modal == Modal::None;
+        self.route() == Route::Films && free && !self.searching()
+    }
+
     /// The Covers or Artists view, or an album or artist opened from them, is on screen.
     pub(crate) fn covers_shown(&self) -> bool {
         self.route() == Route::Music
@@ -174,6 +180,11 @@ impl State {
             .unwrap_or((0.0, 0.0, 0.0));
         // (a film's Up next list or card is on screen: the frames round the playing film)
         let films = self.film_frames();
+        // (the Films page: its posters and frames near the screen)
+        let page = match self.films_shown() {
+            true => self.library.film_pictures(width, self.window_size.height),
+            false => Vec::new(),
+        };
         let key = (
             which,
             self.library.generation,
@@ -187,15 +198,20 @@ impl State {
             films.as_ref().map(|f| (f.0, f.1.len())),
             covers,
             // (a tile's tier follows the device scale: a move to another screen asks again)
-            (self.device_scale() * 100.0) as u32,
+            ((self.device_scale() * 100.0) as u32, page.clone()),
         );
-        if self.wanted == Some(key) {
+        if self.wanted.as_ref() == Some(&key) {
             return;
         }
         self.wanted = Some(key);
         if let Some((_, paths)) = films {
             let paths: Vec<&std::path::Path> = paths.iter().map(|p| p.as_path()).collect();
             self.library.want_films(&paths);
+            return;
+        }
+        if self.films_shown() {
+            let side = lucidra_media::image::thumb::tier_for(300.0 * self.device_scale());
+            self.library.want_pictures(page, side);
             return;
         }
         if songs.is_some() {

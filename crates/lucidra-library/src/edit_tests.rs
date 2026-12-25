@@ -52,6 +52,8 @@ fn tree() -> Catalog {
             last_scan_at: None,
         }],
         both: vec![],
+        films: vec![],
+        film_folders: vec![],
         root_dirs: vec![0],
         dirs,
         items: vec![

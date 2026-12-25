@@ -18,7 +18,7 @@ use crate::route::Route;
 
 mod artists;
 pub(in crate::view) mod covers;
-mod detail;
+pub(super) mod detail;
 mod filters;
 mod recent;
 pub(super) mod rows;

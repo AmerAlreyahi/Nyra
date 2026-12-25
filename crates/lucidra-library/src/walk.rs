@@ -55,6 +55,8 @@ pub struct Counts {
     /// The folders (absolute) not looked at in full: could not be listed, an entry of them failed,
     /// or a file's visit panicked. A sweep leaves everything under them alone (ADR 0024 §7).
     partial: Mutex<Vec<PathBuf>>,
+    /// The films' notes (`.nfo`) met, absolute, without their extension (docs/specs/films.md).
+    notes: Mutex<Vec<PathBuf>>,
 }
 
 impl Counts {
@@ -63,6 +65,14 @@ impl Counts {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(dir.to_path_buf());
+    }
+
+    /// The films' notes met, relative to `root`.
+    pub fn notes_under(&self, root: &Path) -> Vec<PathBuf> {
+        let all = self.notes.lock().unwrap_or_else(|e| e.into_inner());
+        all.iter()
+            .filter_map(|n| Some(n.strip_prefix(root).ok()?.to_path_buf()))
+            .collect()
     }
 
     /// The folders the walk did not look at in full, relative to `root` (`""`: the root itself).
@@ -237,6 +247,13 @@ fn list<S>(
             continue;
         }
         let Some(kind) = kind::by_extension(&path) else {
+            if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("nfo"))
+            {
+                let mut notes = counts.notes.lock().unwrap_or_else(|e| e.into_inner());
+                notes.push(path.with_extension(""));
+            }
             continue;
         };
         let Ok(meta) = entry.metadata() else {

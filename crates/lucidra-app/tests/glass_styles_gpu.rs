@@ -183,6 +183,7 @@ fn menu(ar: bool) -> Element<'static, ()> {
             label,
             hint,
             submenu,
+            note: None,
             checked: false,
             focused,
             on_press: Some(()),

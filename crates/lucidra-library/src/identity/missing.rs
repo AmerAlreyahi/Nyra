@@ -23,6 +23,8 @@ pub struct ScanEnd {
     /// Folders (relative to the root, `""` for the root itself) the walk could not list in full:
     /// what is under them was not looked at, so nothing under them is swept.
     pub unreadable: Vec<PathBuf>,
+    /// The paths (relative to the root, without extension) with a film's note beside them.
+    pub notes: Vec<PathBuf>,
 }
 
 /// How a sweep ended.

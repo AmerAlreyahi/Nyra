@@ -45,6 +45,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod films;
 pub use catalog::{Catalog, Dir, Item, Sizes, Song};
 pub use kind::Kind;
 
@@ -67,6 +68,12 @@ pub enum Cmd {
     Resume,
     /// Marks an asset (by id) as a favourite, or not (AC-FAV-1): written on the db thread.
     Favorite(ident::Id, bool),
+    /// The user says these are films, or are not (docs/specs/films.md).
+    Film(Vec<ident::Id>, bool),
+    /// Everything in this folder is a film or an episode, or not any more.
+    FilmFolder(PathBuf, bool),
+    /// A film was watched to its end, or is to be watched again.
+    Seen(ident::Id, bool),
     /// Holds background work for these reasons ([`gate::SAVER`], ...; replaces the earlier
     /// bits, `0` lifts every hold): walk threads stop between files and go on where they were.
     Hold(u8),
@@ -783,6 +790,15 @@ impl Core {
         tx
     }
 
+    fn film_written(&self, run: &mut Run, done: rusqlite::Result<()>) {
+        // (whatever became of it, the views show what the database holds)
+        run.dirty = true;
+        if let Err(e) = done {
+            eprintln!("nyra: film write failed: {e}");
+            self.emit(Event::WriteFailed(e.to_string()));
+        }
+    }
+
     /// Runs a write of the Trash record, then tells the app its new size.
     fn trash_write(&self, run: &mut Run, f: impl FnOnce(&mut db::Writer) -> rusqlite::Result<()>) {
         if let Err(e) = f(&mut run.writer) {
@@ -923,6 +939,18 @@ impl Core {
                     run.dirty = true;
                 }
             },
+            Cmd::Film(ids, on) => {
+                let done = ids.iter().try_for_each(|id| run.writer.set_film(id, on));
+                self.film_written(run, done);
+            }
+            Cmd::FilmFolder(path, on) => {
+                let done = run.writer.set_film_folder(&path, on);
+                self.film_written(run, done);
+            }
+            Cmd::Seen(id, on) => {
+                let done = run.writer.set_seen(&id, on);
+                self.film_written(run, done);
+            }
             Cmd::Hold(bits) => self.hold.set_reasons(bits),
             Cmd::Pause => self.hold.raise(gate::USER),
             Cmd::Resume => self.hold.lower(gate::USER),
@@ -1173,6 +1201,10 @@ impl Core {
         if !complete || removed || std::mem::take(&mut run.write_failed) {
             let _ = run.writer.forget(root);
         } else {
+            match run.writer.set_film_notes(root, end) {
+                Ok(changed) => run.dirty |= changed,
+                Err(e) => eprintln!("nyra: film notes failed: {e}"),
+            }
             match run.writer.sweep(root, end) {
                 Ok(identity::missing::Swept::Gone(n)) if n > 0 => run.dirty = true,
                 Ok(identity::missing::Swept::Gone(_)) => {}

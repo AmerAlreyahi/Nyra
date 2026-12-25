@@ -209,13 +209,27 @@ pub const MIGRATIONS: &[&str] = &[
         stamp TEXT,
         songs BLOB NOT NULL,
         PRIMARY KEY(root_id, id)) WITHOUT ROWID;",
+    // 14: films (docs/specs/films.md): the user's word on an item (NULL: none) and whether it was watched to its end,
+    // the folders marked as films (absolute paths), and the paths, without extension, that have a film's `.nfo`.
+    "CREATE TABLE film_words(
+        asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+        film INT,
+        seen INT NOT NULL DEFAULT 0) WITHOUT ROWID;
+    CREATE TABLE film_folders(path BLOB PRIMARY KEY) WITHOUT ROWID;
+    CREATE TABLE film_notes(
+        root_id INT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+        stem BLOB NOT NULL,
+        PRIMARY KEY(root_id, stem)) WITHOUT ROWID;",
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
 /// then set `user_version`; the next open migrates them forward). Newer migrations are undone
-/// first (13: playlists; 10: sort_date; 9: trash; 8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
+/// first (14: the films' tables; 13: playlists; 10: sort_date; 9: trash; 8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE film_notes;
+    DROP TABLE film_folders;
+    DROP TABLE film_words;
     DROP TABLE playlists;
     DROP TRIGGER paths_sort_del;
     DROP TRIGGER paths_sort_upd;
@@ -769,6 +783,73 @@ impl Writer {
         Ok(n > 0)
     }
 
+    /// The user's word: item `id` is a film, or is not one.
+    pub fn set_film(&self, id: &Id, on: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO film_words(asset_id, film) SELECT id, ?2 FROM assets WHERE id = ?1 \
+             ON CONFLICT(asset_id) DO UPDATE SET film = excluded.film",
+            params![ident::hex(id), on],
+        )?;
+        Ok(())
+    }
+
+    /// Item `id` was watched to its end, or not.
+    pub fn set_seen(&self, id: &Id, on: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO film_words(asset_id, seen) SELECT id, ?2 FROM assets WHERE id = ?1 \
+             ON CONFLICT(asset_id) DO UPDATE SET seen = excluded.seen",
+            params![ident::hex(id), on],
+        )?;
+        Ok(())
+    }
+
+    /// What is in the folder `path` is films, or is what it is.
+    pub fn set_film_folder(&self, path: &Path, on: bool) -> rusqlite::Result<()> {
+        let path = pathbytes::to_bytes(path);
+        let sql = match on {
+            true => "INSERT OR IGNORE INTO film_folders(path) VALUES(?1)",
+            false => "DELETE FROM film_folders WHERE path = ?1",
+        };
+        self.conn.execute(sql, [path])?;
+        Ok(())
+    }
+
+    /// The films' notes a whole scan of `root` met; whether they are others than before. What it could not look at
+    /// keeps its own.
+    pub fn set_film_notes(
+        &self,
+        root: i64,
+        end: &identity::missing::ScanEnd,
+    ) -> rusqlite::Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        let known: std::collections::HashSet<Vec<u8>> = tx
+            .prepare("SELECT stem FROM film_notes WHERE root_id = ?1")?
+            .query_map([root], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let now: std::collections::HashSet<Vec<u8>> =
+            end.notes.iter().map(|p| pathbytes::to_bytes(p)).collect();
+        let unseen = |b: &Vec<u8>| {
+            let path = pathbytes::from_bytes(b);
+            end.unreadable.iter().any(|u| path.starts_with(u))
+        };
+        let gone: Vec<&Vec<u8>> = known.difference(&now).filter(|b| !unseen(b)).collect();
+        let new: Vec<&Vec<u8>> = now.difference(&known).collect();
+        for b in &gone {
+            tx.execute(
+                "DELETE FROM film_notes WHERE root_id = ?1 AND stem = ?2",
+                params![root, b],
+            )?;
+        }
+        for b in &new {
+            tx.execute(
+                "INSERT INTO film_notes(root_id, stem) VALUES(?1, ?2)",
+                params![root, b],
+            )?;
+        }
+        tx.commit()?;
+        Ok(!gone.is_empty() || !new.is_empty())
+    }
+
     /// Writes `rows` of a scan in one transaction (every row's path is noted as seen).
     pub fn apply(&mut self, rows: &[Row]) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
@@ -1004,4 +1085,4 @@ pub fn integrity_ok(conn: &Connection) -> rusqlite::Result<bool> {
 
 #[cfg(test)]
 #[path = "db_tests.rs"]
-mod tests;
+pub(crate) mod tests;
