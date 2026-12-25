@@ -490,6 +490,9 @@ fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message
     let (hint, detail) = match f {
         Failure::Missing(tried) => (s.p_missing_hint, tried.clone()),
         Failure::Start(why) => (s.p_start_hint, why.clone()),
+        Failure::Unplayable(why) if let Some(hint) = crate::video::page::hint(why, s) => {
+            (hint, why.clone())
+        }
         Failure::Unplayable(why) => (
             match v.online() {
                 _ if why.contains("WrongKey") && why.starts_with("server:") => s.srv_wrong_key,

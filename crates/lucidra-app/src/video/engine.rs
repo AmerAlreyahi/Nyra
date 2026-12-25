@@ -45,6 +45,12 @@ impl Video {
                 self.chapters = (list.into_iter())
                     .map(|(at, title)| (at as f32, title))
                     .collect();
+                // (a page's chapters are beside its video, not in it)
+                if self.chapters.is_empty()
+                    && let Some(p) = &self.path
+                {
+                    self.chapters = page::chapters(p);
+                }
             }
             VideoEvent::Waiting(on) => {
                 self.waiting = on.then(|| self.waiting.unwrap_or_else(Instant::now));
@@ -103,6 +109,7 @@ impl Video {
                 }
             }
             VideoEvent::Failed { path, message } => {
+                page::forget(&path);
                 if self.path.as_deref() == Some(path.as_path()) {
                     self.loaded = false;
                     self.failure = Some(Failure::Unplayable(message));

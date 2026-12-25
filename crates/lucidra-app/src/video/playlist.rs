@@ -108,6 +108,9 @@ impl Playlist {
 
 /// A film's name without its extension (the title everywhere: the card, the list).
 pub fn title_of(path: &Path) -> String {
+    if lucidra_core::tube::of(path).is_some() {
+        return super::page::title(path).unwrap_or_else(|| "YouTube".into());
+    }
     if lucidra_core::film::is_link(path) {
         return lucidra_core::film::link_name(&path.to_string_lossy());
     }

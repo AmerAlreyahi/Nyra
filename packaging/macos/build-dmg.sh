@@ -36,6 +36,12 @@ if [ "${BUNDLE_LIBMPV:-0}" = 1 ]; then
   sed "s|@BUILD@|$built|" "$root/packaging/NOTICE-libmpv.txt" > "$stage/NOTICE-libmpv.txt"
   cp "$stage/NOTICE-libmpv.txt" "$app/Contents/Resources/"
 fi
+# the helpers of YouTube links (packaging/tube/fetch.sh, each signed there)
+if [ -n "${TUBE_DIR:-}" ]; then
+  cp -R "$TUBE_DIR" "$app/Contents/Resources/tube"
+else
+  echo "warning: no TUBE_DIR: this bundle cannot play YouTube links" >&2
+fi
 # ad hoc signature over the whole bundle (the bundled dylibs were rewritten)
 codesign --force --deep -s - "$app"
 cp "$root/LICENSE" "$stage/LICENSE.txt"

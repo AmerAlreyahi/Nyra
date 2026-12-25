@@ -103,7 +103,15 @@ impl Video {
                 }
             }
             Msg::Engine(VideoEvent::PictureSaved(r)) => return self.picture_saved(r),
-            Msg::Engine(e) => self.engine_event(e, settings, fx),
+            Msg::Engine(e) => {
+                let opened = matches!(e, VideoEvent::Loaded { .. });
+                self.engine_event(e, settings, fx);
+                if opened {
+                    return self.look_ahead(settings);
+                }
+            }
+            Msg::Found(path, r) => self.found(&path, r),
+            Msg::Listed(path, r) => return self.listed(&path, r, settings, fx),
             Msg::Key(k) => return self.key(k, settings, fx),
             Msg::PlayPause => self.play_pause(),
             Msg::Seek(t) => {

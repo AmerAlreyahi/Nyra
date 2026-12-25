@@ -9,6 +9,8 @@ import json, subprocess, sys, pathlib
 BUNDLED = [
     ("mpv", "Video and audio playback", "GPL-2.0-or-later"),
     ("FFmpeg", "Decoders inside mpv", "LGPL-2.1-or-later"),
+    ("yt-dlp", "Finds what a YouTube link plays", "Unlicense"),
+    ("QuickJS-ng", "Runs the scripts YouTube wants answered", "MIT"),
     ("OpenCircle kit", "Components and themes", "MIT"),
     ("Lucide icons", "Icons", "ISC"),
     ("Inter, JetBrains Mono, Noto Sans Arabic", "Fonts", "OFL-1.1"),

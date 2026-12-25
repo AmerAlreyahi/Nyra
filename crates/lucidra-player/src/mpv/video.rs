@@ -88,6 +88,10 @@ struct Core {
     card: AtomicBool,
     /// [`VideoOptions::server`].
     server: Option<crate::video::FindAddress>,
+    page: Option<fn(&Path) -> Option<crate::video::Page>>,
+    /// The files the app reads for mpv, once mpv takes them ([`feed::install`]).
+    feeds: Mutex<feed::Feeds>,
+    feeds_on: AtomicBool,
 }
 
 impl std::ops::Deref for Core {
@@ -207,6 +211,9 @@ impl VideoMpv {
             frames: frames.clone(),
             card: AtomicBool::new(false),
             server: options.server,
+            page: options.page,
+            feeds: Mutex::default(),
+            feeds_on: AtomicBool::new(false),
         });
         let yes_no = |on: bool| CString::from(if on { c"yes" } else { c"no" });
         let mut opts: Vec<(&CStr, CString)> = vec![
@@ -277,6 +284,7 @@ impl VideoMpv {
         if r < 0 {
             return fail(core.error_text(r));
         }
+        feed::install(&core, api);
         // every file passes `on_load` first (regular files only, the bounded subtitle list):
         // without the hook nothing would guard mpv's open, so no engine
         // SAFETY: a live, initialised handle; the hook's reply id is unused (0).
@@ -910,6 +918,7 @@ impl Drop for Continue<'_> {
 #[cfg(windows)]
 mod card;
 mod events;
+mod feed;
 mod files;
 mod quick;
 mod tune;

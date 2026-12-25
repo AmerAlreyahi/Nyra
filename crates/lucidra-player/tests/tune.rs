@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use lucidra_core::film::{Equaliser, Look, Preset, Shape, SubColour, SubStyle};
 use lucidra_player::mpv::video::VideoMpv;
+use lucidra_player::video::{Page, Pieces, Source, TrackKind};
 use lucidra_player::{VideoEngine, VideoEvent, VideoOptions};
 
 struct Play {
@@ -414,6 +415,242 @@ fn ac_pf_9_a_streams_pieces_are_never_files() {
         p.engine.load(Path::new(&stream(name, &piece)), 0.0, true);
         assert!(!p.opened(), "{piece} was read");
     }
+}
+
+/// AC-YT-1, AC-YT-8: a page's film plays from the addresses found for it, its sound beside its picture, asked for
+/// by the name they were found with; the next link has no sound of it, and a page not found is not opened.
+#[test]
+fn ac_yt_1_a_pages_picture_and_its_sound() {
+    if !support::mpv_here() {
+        return;
+    }
+    let _one = support::serial();
+    let dir = support::Dir::new("page");
+    support::y4m_clip(&dir.0.join("a.y4m"), 320, 180, 25, 1.0);
+    support::wav_tone(&dir.0.join("a.wav"), 1.0, 440.0);
+    static AT: Mutex<String> = Mutex::new(String::new());
+    static HEADS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", door.local_addr().unwrap());
+    let files = dir.0.clone();
+    std::thread::spawn(move || {
+        for mut caller in door.incoming().flatten() {
+            let files = files.clone();
+            // (the picture and the sound are read side by side)
+            std::thread::spawn(move || {
+                let mut buf = [0; 4096];
+                let n = caller.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let name = head.split(' ').nth(1).unwrap_or("/").to_string();
+                HEADS.lock().unwrap().push(head);
+                let body = std::fs::read(files.join(&name[1..])).unwrap_or_default();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = caller.write_all(head.as_bytes());
+                let _ = caller.write_all(&body);
+            });
+        }
+    });
+    *AT.lock().unwrap() = at.clone();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let hears = events.clone();
+    let options = VideoOptions {
+        audio_out: Some("null".into()),
+        page: Some(|path| {
+            let at = AT.lock().unwrap().clone();
+            path.to_str()?.ends_with("DEu5EJ18wP8").then(|| Page {
+                picture: Source::Address(format!("{at}/a.y4m")),
+                sound: Some(Source::Address(format!("{at}/a.wav"))),
+                agent: "The Finder/1.0".into(),
+            })
+        }),
+        ..VideoOptions::default()
+    };
+    let engine = VideoMpv::new(&options, move |e| hears.lock().unwrap().push(e)).unwrap();
+    let p = Play { engine, events };
+    let page = Path::new("https://www.youtube.com/watch?v=DEu5EJ18wP8");
+    p.engine.load(page, 0.0, true);
+    let (mut opened, mut sound) = (false, false);
+    p.wait("the film, by the page's name, and its sound", |e| {
+        match e {
+            VideoEvent::Loaded { path, .. } => opened = path == page,
+            VideoEvent::Failed { message, .. } => panic!("{message}"),
+            VideoEvent::Tracks(t) => {
+                sound = t.iter().any(|t| t.kind == TrackKind::Audio && t.selected);
+            }
+            _ => {}
+        }
+        (opened && sound).then_some(())
+    });
+    let heads = std::mem::take(&mut *HEADS.lock().unwrap());
+    assert!(
+        heads.len() >= 2 && heads.iter().all(|h| h.contains("The Finder/1.0")),
+        "{heads:?}"
+    );
+    p.engine.load(Path::new(&format!("{at}/a.y4m")), 0.0, true);
+    assert!(p.opened());
+    let heads = std::mem::take(&mut *HEADS.lock().unwrap()).concat();
+    assert!(
+        !heads.contains("a.wav") && !heads.contains("The Finder"),
+        "{heads}"
+    );
+    p.engine.load(
+        Path::new("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
+        0.0,
+        true,
+    );
+    p.wait("not found yet", |e| match e {
+        VideoEvent::Failed { message, .. } => message.starts_with("youtube: ").then_some(()),
+        _ => None,
+    });
+}
+
+/// AC-YT-1, AC-YT-8: a live video is a list of pieces: they play, and one that is a file here is not read.
+#[test]
+fn ac_yt_1_a_live_page() {
+    if !support::mpv_here() || !support::need_ffmpeg() {
+        return;
+    }
+    let _one = support::serial();
+    let dir = support::Dir::new("live-page");
+    let ts = dir.0.join("a.ts");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "testsrc=s=320x180:r=25:d=2", "-c:v", "mpeg2video"])
+        .arg(&ts)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    static LIVE: Mutex<String> = Mutex::new(String::new());
+    let (at, _) = serve(&dir.0);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let hears = events.clone();
+    let options = VideoOptions {
+        audio_out: Some("null".into()),
+        page: Some(|_| {
+            Some(Page {
+                picture: Source::Address(LIVE.lock().unwrap().clone()),
+                sound: None,
+                agent: "UA".into(),
+            })
+        }),
+        ..VideoOptions::default()
+    };
+    let engine = VideoMpv::new(&options, move |e| hears.lock().unwrap().push(e)).unwrap();
+    let p = Play { engine, events };
+    for (name, piece, plays) in [
+        ("good.m3u8", "a.ts".to_string(), true),
+        ("bad.m3u8", format!("file://{}", ts.display()), false),
+    ] {
+        let list = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n\
+             #EXTINF:2.0,\n{piece}\n#EXT-X-ENDLIST\n"
+        );
+        std::fs::write(dir.0.join(name), list).unwrap();
+        *LIVE.lock().unwrap() = format!("{at}/{name}");
+        let page = Path::new("https://www.youtube.com/watch?v=DEu5EJ18wP8");
+        p.engine.load(page, 0.0, true);
+        assert_eq!(p.opened(), plays, "{name}");
+    }
+}
+
+/// A file the test holds, read slowly or not at all.
+#[derive(Debug)]
+struct Held(Vec<u8>, Duration);
+
+impl Pieces for Held {
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+    fn read_from(&self, at: u64) -> Box<dyn Read + Send> {
+        std::thread::sleep(self.1);
+        Box::new(std::io::Cursor::new(self.0[at as usize..].to_vec()))
+    }
+}
+
+/// AC-YT-4, AC-YT-5: a page's files come through the app: they play with their sound, a seek lands where it
+/// should, and one that answers nothing does not keep the next film (or the Player's end) waiting.
+#[test]
+fn ac_yt_4_the_app_reads_a_pages_files() {
+    if !support::mpv_here() {
+        return;
+    }
+    let _one = support::serial();
+    let dir = support::Dir::new("pieces-of-a-page");
+    let (film, wav) = (dir.0.join("a.y4m"), dir.0.join("a.wav"));
+    support::y4m_clip(&film, 320, 180, 25, 4.0);
+    support::wav_tone(&wav, 4.0, 440.0);
+    static FILES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+    *FILES.lock().unwrap() = vec![std::fs::read(&film).unwrap(), std::fs::read(&wav).unwrap()];
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let hears = events.clone();
+    let options = VideoOptions {
+        audio_out: Some("null".into()),
+        page: Some(|path| {
+            let slow = path.to_str()?.ends_with("aqz-KE-bpKQ");
+            let wait = Duration::from_secs(if slow { 8 } else { 0 });
+            let of = |i: usize| {
+                let held = Held(FILES.lock().unwrap()[i].clone(), wait);
+                Source::Pieces(Arc::new(held), "http://127.0.0.1:9/none".into())
+            };
+            Some(Page {
+                picture: of(0),
+                sound: Some(of(1)),
+                agent: String::new(),
+            })
+        }),
+        ..VideoOptions::default()
+    };
+    let engine = VideoMpv::new(&options, move |e| hears.lock().unwrap().push(e)).unwrap();
+    let p = Play { engine, events };
+    let watch =
+        |id: &str| std::path::PathBuf::from(format!("https://www.youtube.com/watch?v={id}"));
+    let opens = |what: &str| {
+        let (mut opened, mut sound) = (false, false);
+        p.wait(what, |e| {
+            match e {
+                VideoEvent::Loaded { duration, .. } => {
+                    opened = duration.is_some_and(|d| (d - 4.0).abs() < 0.2);
+                }
+                VideoEvent::Failed { message, .. } => panic!("{message}"),
+                VideoEvent::Tracks(t) => {
+                    sound = t.iter().any(|t| t.kind == TrackKind::Audio && t.selected);
+                }
+                _ => {}
+            }
+            (opened && sound).then_some(())
+        });
+    };
+    p.engine.load(&watch("DEu5EJ18wP8"), 0.0, true);
+    opens("the film and its sound");
+    p.engine.want_position(true);
+    p.engine.seek(3.0, true);
+    p.wait("the place asked for", |e| match e {
+        VideoEvent::Position(t) => ((t - 3.0).abs() < 0.2).then_some(()),
+        _ => None,
+    });
+    // one that says nothing for 8 s is left at once
+    p.engine.load(&watch("aqz-KE-bpKQ"), 0.0, true);
+    std::thread::sleep(Duration::from_millis(300));
+    let began = Instant::now();
+    p.engine.load(&watch("DEu5EJ18wP8"), 0.0, true);
+    opens("the film after the silent one");
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
+    p.engine.load(&watch("aqz-KE-bpKQ"), 0.0, true);
+    std::thread::sleep(Duration::from_millis(300));
+    let began = Instant::now();
+    p.engine.shutdown();
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
 }
 
 /// AC-IMM-8, AC-IMM-3: a server's film plays from its address with the key in a header; another film gets no

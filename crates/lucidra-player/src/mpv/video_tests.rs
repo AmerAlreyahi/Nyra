@@ -152,5 +152,10 @@ fn ac_pf_9_nothing_but_what_was_asked_for_is_looked_at() {
             assert!(refused(asked, next), "{asked:?} -> {next:?}");
         }
     }
+    // AC-YT-8: a page is opened only by its own address, and leads nowhere by itself
+    let page = c"https://www.youtube.com/watch?v=DEu5EJ18wP8";
+    let asked = (Path::new(page.to_str().unwrap()), page);
+    assert_eq!(way(Some(asked), page), Way::Page);
+    assert!(refused(Some(asked), c"https://a.org/2") && refused(None, page));
     assert!(refused(None, c"https://a.org/2") && refused(Some(file), c"https://a.org/2"));
 }

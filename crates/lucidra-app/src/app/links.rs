@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::video::{m3u, playlist::Playlist};
-use lucidra_core::film;
+use lucidra_core::{film, tube};
 use std::path::PathBuf;
 
 /// The link field's id (it has the keyboard when the dialog opens).
@@ -41,6 +41,11 @@ pub enum LinkMsg {
     ListSaved(bool),
 }
 
+/// The address the Player keeps for a link: YouTube's without what says who shared it.
+fn plain(link: PathBuf) -> PathBuf {
+    tube::of(&link).map_or(link, |p| p.address().into())
+}
+
 fn link(m: LinkMsg) -> Message {
     Message::Link(m)
 }
@@ -60,9 +65,9 @@ impl State {
                     let list = self.link.list.take();
                     self.link = Form::default();
                     let closed = self.close_modal();
-                    let path = PathBuf::from(link);
+                    let path = plain(link.clone().into());
                     let list = list.filter(|l| l.entries.first().is_some_and(|e| e.path == path));
-                    let opened = self.open_video_in(path, list.unwrap_or_default());
+                    let opened = self.play_link(&link, list.unwrap_or_default());
                     return Task::batch([closed, opened]);
                 }
                 _ => self.link.bad = true,
@@ -85,7 +90,7 @@ impl State {
                     self.end_search();
                     self.ctx = None;
                     self.modal = Modal::None;
-                    return self.open_video(PathBuf::from(link));
+                    return self.play_link(&link, Playlist::default());
                 }
             }
             LinkMsg::PickList => {
@@ -140,6 +145,22 @@ impl State {
         Task::none()
     }
 
+    /// Plays `link`, in `list`. YouTube's says which video and from where; with no list of ours, its own is
+    /// fetched beside it.
+    fn play_link(&mut self, link: &str, list: Playlist) -> Task<Message> {
+        let path = plain(link.into());
+        let Some(page) = tube::page(link) else {
+            return self.open_video_in(path, list);
+        };
+        let own = list.is_empty();
+        let opened = self.open_video_at(path, list, page.at.map(f64::from));
+        if !own {
+            return opened;
+        }
+        let listed = self.video.list_with(page, &self.settings);
+        Task::batch([opened, listed.map(Message::Video)])
+    }
+
     /// The app itself, not a test or a golden: it has a library of its own.
     pub(crate) fn real_run(&self) -> bool {
         self.real
@@ -189,7 +210,7 @@ impl State {
         if !paths.iter().any(plays) && !paths.is_empty() {
             return self.open_paths(paths, true, false);
         }
-        let films = paths.into_iter().filter(plays).collect();
+        let films = paths.into_iter().filter(plays).map(plain).collect();
         let list = Playlist::listed(self.library.catalog.as_deref(), films);
         let Some(first) = list.entries.first().map(|e| e.path.clone()) else {
             match self.video.covers() {

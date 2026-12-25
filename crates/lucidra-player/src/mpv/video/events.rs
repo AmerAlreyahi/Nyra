@@ -2,8 +2,8 @@
 //! The event thread: file loading, tracks, mpv events.
 
 use super::*;
-use crate::video::Address;
-use lucidra_core::remote;
+use crate::video::{Address, Page, Source};
+use lucidra_core::{remote, tube};
 
 /// How mpv may open what it is about to.
 #[derive(Debug, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub(super) enum Way {
     Link,
     /// A server's film: its address is asked for.
     Server,
+    /// A page's film: its addresses were found.
+    Page,
     /// A file, once it was looked at ([`refuse`]).
     File,
     Refused(&'static str),
@@ -21,6 +23,10 @@ pub(super) enum Way {
 /// it, on Windows, so nothing refused here may be looked at.
 pub(super) fn way(asked: Option<(&Path, &CStr)>, next: &CStr) -> Way {
     match asked {
+        Some((file, given)) if tube::of(file).is_some() => match given == next {
+            true => Way::Page,
+            false => Way::Refused("a page that leads elsewhere"),
+        },
         Some((file, _)) if film::is_link(file) => match film::is_link(&c_path(next)) {
             true => Way::Link,
             false => Way::Refused("a link that leads to a file"),
@@ -49,6 +55,10 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
             Some(Ok(at)) => return server(core, api, &at),
             Some(Err(why)) => Some(why),
             None => Some("no server".into()),
+        },
+        Way::Page => match (core.page.zip(asked.as_ref())).and_then(|(find, l)| find(&l.file)) {
+            Some(p) => return page(core, api, &p),
+            None => Some("youtube: not found yet".into()),
         },
         Way::File => refuse(&path).map(String::from),
         Way::Refused(why) => Some(why.into()),
@@ -84,6 +94,11 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
         return;
     }
     let names: Vec<CString> = subs.iter().map(|p| path_c(p)).collect();
+    set_list(core, api, c"file-local-options/sub-files", &names);
+}
+
+/// Sets a per-file option that is a list of names (during `on_load`).
+fn set_list(core: &Core, api: &ffi::VideoApi, option: &CStr, names: &[CString]) {
     let mut values: Vec<ffi::mpv_node> = names
         .iter()
         .map(|n| ffi::mpv_node {
@@ -109,7 +124,7 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
     unsafe {
         (api.set_property)(
             core.handle,
-            c"file-local-options/sub-files".as_ptr(),
+            option.as_ptr(),
             ffi::FORMAT_NODE,
             (&raw mut node).cast::<c_void>(),
         )
@@ -169,6 +184,32 @@ fn server(core: &Core, api: &ffi::VideoApi, at: &Address) {
     ));
     quick::set(core, api, c"file-local-options/demuxer", c"lavf");
     quick::set(core, api, c"file-local-options/demuxer-lavf-o", &only);
+}
+
+/// A page's film: its picture, and its sound beside it, each read by itself.
+fn page(core: &Core, api: &ffi::VideoApi, at: &Page) {
+    for (name, value) in [
+        (c"file-local-options/network-timeout", c"20"),
+        (c"file-local-options/demuxer-max-bytes", c"48MiB"),
+        (c"file-local-options/demuxer-max-back-bytes", c"16MiB"),
+        // (a live stream is a list of its pieces: `net_alone` keeps them on the net)
+        (c"file-local-options/access-references", c"yes"),
+    ] {
+        quick::set(core, api, name, value);
+    }
+    let agent = cstring(&at.agent);
+    quick::set(core, api, c"file-local-options/user-agent", &agent);
+    let open = |from: &Source, first: bool| match from {
+        Source::Address(url) => cstring(url),
+        Source::Pieces(file, url) => feed::offer(core, file, first).unwrap_or_else(|| cstring(url)),
+    };
+    let picture = open(&at.picture, true);
+    if let Some(sound) = &at.sound {
+        let sound = open(sound, false);
+        set_list(core, api, c"file-local-options/audio-files", &[sound]);
+    }
+    net_alone(core, api);
+    quick::set(core, api, c"stream-open-filename", &picture);
 }
 
 /// What is read from the net leads to nothing but the net.

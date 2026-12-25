@@ -2968,11 +2968,13 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "keyring",
+ "libc",
  "lucidra-core",
  "md5",
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "ureq",
 ]
 

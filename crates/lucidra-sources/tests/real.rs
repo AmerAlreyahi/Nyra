@@ -104,3 +104,40 @@ fn ac_sub_a_real_music_server_is_read_whole() {
     c.played(&one.id, false).unwrap();
     c.played(&one.id, true).unwrap();
 }
+
+/// docs/specs/youtube.md with YouTube itself: NYRA_TUBE a folder `packaging/tube/fetch.sh` made. The film's own
+/// speed is what says the pieces work.
+#[test]
+#[ignore = "goes online"]
+fn ac_yt_a_real_video_and_list() {
+    use lucidra_sources::tube::{self, Tool};
+    use std::io::Read;
+    let dir = std::path::PathBuf::from(std::env::var("NYRA_TUBE").expect("NYRA_TUBE"));
+    let exe = dir.parent().unwrap().join("nyra");
+    let tool = Tool::find(&exe, &std::env::temp_dir().join("nyra-no-data")).expect("the helpers");
+    let go = std::sync::atomic::AtomicBool::new(false);
+    let at = std::time::Instant::now();
+    let film = tube::film(&tool, "aqz-KE-bpKQ", &go).unwrap();
+    eprintln!("{:?} after {:?}", film.title, at.elapsed());
+    let file = film.file(&film.url).expect("a file with its size");
+    let (at, mut got) = (std::time::Instant::now(), 0);
+    let mut read = file.read_from(file.size / 2).take(20 << 20);
+    let mut buf = vec![0; 128 << 10];
+    loop {
+        match read.read(&mut buf).expect("the film's bytes") {
+            0 => break,
+            n => got += n,
+        }
+    }
+    let speed = got as f64 / at.elapsed().as_secs_f64() / 1e6;
+    eprintln!("{got} bytes at {speed:.1} MB/s");
+    assert_eq!(got, 20 << 20);
+    let rows = tube::list(&tool, "RDfOT0BUpITw8", Some("fOT0BUpITw8"), &go).unwrap();
+    eprintln!("{} in the mix", rows.len());
+    assert!(rows.len() >= 20 && rows[0].id == "fOT0BUpITw8");
+    // (asked for twice, the second time with the script engine)
+    let at = std::time::Instant::now();
+    let gone = tube::film(&tool, "aaaaaaaaaaa", &go).unwrap_err();
+    eprintln!("{gone:?} after {:?}", at.elapsed());
+    assert!(matches!(gone, tube::Trouble::Gone(_)));
+}

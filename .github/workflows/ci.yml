@@ -300,6 +300,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
+      - name: The helpers of YouTube links (pinned, checksum-verified, started once)
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in Windows) s=windows ;; macOS) s=macos ;; *) s=linux ;; esac
+          packaging/tube/fetch.sh "$s" "$PWD/dist/tube"
+          echo "TUBE_DIR=$PWD/dist/tube" >> "$GITHUB_ENV"
       - name: A 1-second test tone (the audio smoke's input)
         shell: bash
         run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
@@ -368,6 +374,8 @@ jobs:
             build="libmpv-2.dll: shinchiro/mpv-winbuild-cmake release $MPV_WIN_TAG, asset $MPV_ASSET (sha256 $MPV_WIN_SHA256)"
             sed "s|@BUILD@|$build|" packaging/NOTICE-libmpv.txt | sed 's/$/\r/' > "$d/NOTICE-libmpv.txt"
           fi
+          # (after check-dlls: yt-dlp brings its own Windows runtime)
+          [ "${{ runner.os }}" = macOS ] || cp -R "$TUBE_DIR" "$d/tube"
           sha=$(git rev-parse --short HEAD)
           {
             echo "Nyra ${{ steps.version.outputs.version }} test build ${{ matrix.name }}, commit $sha (branch ${{ github.ref_name }}), built $(date -u +%Y-%m-%d)."
@@ -455,6 +463,7 @@ jobs:
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
           if (-not (Test-Path "$dir\nyra-tag.exe")) { throw 'Setup did not install nyra-tag.exe' }
           if (-not (Test-Path "$dir\compat\vulkan-1.dll")) { throw 'Setup did not install compat\vulkan-1.dll' }
+          if ((& "$dir\tube\yt-dlp.exe" --version) -ne (Get-Content "$dir\tube\version") -or -not (Test-Path "$dir\tube\qjs.exe")) { throw 'Setup did not install the YouTube helpers' }
           if (-not ((Test-Path "$dir\libEGL.dll") -and (Test-Path "$dir\libGLESv2.dll"))) { throw 'Setup did not install ANGLE' }
           # the upgrade: no /DIR, as the updater runs it
           $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
@@ -508,6 +517,7 @@ jobs:
           Copy-Item dist\nyra-windows-x64\libmpv-2.dll, dist\nyra-windows-x64\NOTICE-libmpv.txt $layout
           Copy-Item dist\nyra-windows-x64\LICENSES\* "$layout\LICENSES"
           Copy-Item dist\nyra-windows-x64\compat $layout -Recurse
+          Copy-Item dist\nyra-windows-x64\tube $layout -Recurse
           Copy-Item dist\nyra-windows-x64\libEGL.dll, dist\nyra-windows-x64\libGLESv2.dll $layout
           Copy-Item -Recurse packaging\msix\Assets $layout
           # how Nyra was installed: the updater hands a new MSIX to Windows (ADR 0026)
@@ -540,6 +550,7 @@ jobs:
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra.exe'))) { throw 'no nyra.exe' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra-tag.exe'))) { throw 'no nyra-tag.exe in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'compat\vulkan-1.dll'))) { throw 'no compat\vulkan-1.dll in the MSIX' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'tube\yt-dlp.exe'))) { throw 'no YouTube helpers in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'libGLESv2.dll'))) { throw 'no ANGLE in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
           Remove-AppxPackage $p.PackageFullName
@@ -555,6 +566,7 @@ jobs:
           # every package carries the tagging helper
           if (-not ((& 7z l dist\upload\nyra-windows-x64.zip) -match 'nyra-tag\.exe')) { throw 'no nyra-tag.exe in the zip' }
           if (-not ((& tar -tzf dist\upload\nyra-windows-x64.tar.gz) -match 'nyra-tag\.exe')) { throw 'no nyra-tag.exe in the tar.gz' }
+          if (-not ((& tar -tzf dist\upload\nyra-windows-x64.tar.gz) -match 'tube/yt-dlp\.exe')) { throw 'no YouTube helpers in the tar.gz' }
           Get-ChildItem dist\upload
       # AC-AUDIO-10: the shipped copies play a tone with the libmpv they carry (no other on the runner)
       - name: Smoke (audio, from the unzipped zip and the installed Setup.exe)
@@ -607,8 +619,9 @@ jobs:
           tar -C dist -czf dist/upload/nyra-linux-x64.tar.gz nyra-linux-x64
           # every package carries the tagging helper (the AppImage's own tree, and the tarball)
           tar -tzf dist/upload/nyra-linux-x64.tar.gz | grep -q '/nyra-tag$'
+          tar -tzf dist/upload/nyra-linux-x64.tar.gz | grep -q '/tube/qjs$'
           ai="$PWD/dist/upload/nyra-x86_64.AppImage"
-          (cd "$RUNNER_TEMP" && rm -rf squashfs-root && "$ai" --appimage-extract usr/bin/nyra-tag >/dev/null && test -x squashfs-root/usr/bin/nyra-tag)
+          (cd "$RUNNER_TEMP" && rm -rf squashfs-root && "$ai" --appimage-extract 'usr/bin/*' >/dev/null && test -x squashfs-root/usr/bin/nyra-tag && squashfs-root/usr/bin/tube/yt-dlp --version)
           ls -l dist/upload
 
       # ---- macOS: Nyra.app in a .dmg ----
@@ -621,6 +634,7 @@ jobs:
           /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --version
           # every package carries the tagging helper
           test -x /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra-tag
+          /tmp/nyra-dmg/Nyra.app/Contents/Resources/tube/yt-dlp --version
           # AC-AUDIO-10: the bundled libmpv, not Homebrew's
           out=$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
             /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-audio "$PWD/tone.wav")

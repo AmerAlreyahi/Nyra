@@ -28,6 +28,8 @@ pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
 pub const FORMAT_NODE: c_int = 6;
 pub const FORMAT_NODE_ARRAY: c_int = 7;
+pub const ERROR_LOADING_FAILED: c_int = -13;
+pub const ERROR_GENERIC: c_int = -20;
 pub const FORMAT_NODE_MAP: c_int = 8;
 
 /// `mpv_render_param_type` values (render.h).
@@ -302,6 +304,21 @@ pub struct Lib {
     _lib: Library,
 }
 
+/// A stream the app reads for mpv (stream_cb.h, client API 1.106).
+#[repr(C)]
+pub struct mpv_stream_cb_info {
+    pub cookie: *mut c_void,
+    pub read_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    pub seek_fn: Option<unsafe extern "C" fn(*mut c_void, i64) -> i64>,
+    pub size_fn: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
+    pub close_fn: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub cancel_fn: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+pub type StreamOpen =
+    unsafe extern "C" fn(*mut c_void, *mut c_char, *mut mpv_stream_cb_info) -> c_int;
+type StreamCbAddRo =
+    unsafe extern "C" fn(*mut mpv_handle, *const c_char, *mut c_void, StreamOpen) -> c_int;
+
 /// The render API and the calls only the video engine makes.
 pub struct VideoApi {
     pub set_property: SetProperty,
@@ -312,6 +329,8 @@ pub struct VideoApi {
     pub render_update: RenderUpdate,
     pub render: RenderRender,
     pub render_free: RenderFree,
+    /// Not in every build of libmpv.
+    pub stream_cb_add_ro: Option<StreamCbAddRo>,
 }
 
 // SAFETY: the struct holds plain function pointers into a library that stays loaded as long as
@@ -375,6 +394,7 @@ fn video_api(lib: &Library) -> Option<VideoApi> {
             render_update: *lib.get(b"mpv_render_context_update\0").ok()?,
             render: *lib.get(b"mpv_render_context_render\0").ok()?,
             render_free: *lib.get(b"mpv_render_context_free\0").ok()?,
+            stream_cb_add_ro: lib.get(b"mpv_stream_cb_add_ro\0").ok().map(|f| *f),
         })
     }
 }

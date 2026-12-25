@@ -131,12 +131,22 @@ impl State {
         path: std::path::PathBuf,
         list: video::playlist::Playlist,
     ) -> Task<Message> {
+        self.open_video_at(path, list, None)
+    }
+
+    /// [`Self::open_video_in`], from `at` where that is given.
+    pub(super) fn open_video_at(
+        &mut self,
+        path: std::path::PathBuf,
+        list: video::playlist::Playlist,
+        at: Option<f64>,
+    ) -> Task<Message> {
         let mut tasks = vec![self.stop_music()];
         self.current.toast = None;
         tasks.push(self.close_viewer());
         self.video.viewport = self.window_size;
         self.video.list = list;
-        let (task, fx) = self.video.open(path, &mut self.settings);
+        let (task, fx) = self.video.open_at(path, at, &mut self.settings);
         if fx.save {
             self.remember();
         }

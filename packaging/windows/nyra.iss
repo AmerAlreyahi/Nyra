@@ -57,6 +57,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
+; the YouTube helpers of the version before: their files change names from one to the next
+Type: filesandordirs; Name: "{app}\tube"
 ; Upgrading a Lucidra install (same AppId): the old program folder (only the program: no user data lives
 ; here, it is in %APPDATA%\lucidra and %LOCALAPPDATA%\lucidra, which Nyra moves itself) and the old shortcuts.
 Type: filesandordirs; Name: "{autopf}\Lucidra"
@@ -75,6 +77,8 @@ Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; ANGLE: films stay on the graphics card (ADR 0029)
 Source: "{#Source}\libEGL.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\libGLESv2.dll"; DestDir: "{app}"; Flags: ignoreversion
+; the helpers of YouTube links (ADR 0032)
+Source: "{#Source}\tube\*"; DestDir: "{app}\tube"; Flags: ignoreversion recursesubdirs
 ; for the PCs whose graphics driver brings no Vulkan: libmpv does not load without one
 Source: "{#Source}\compat\vulkan-1.dll"; DestDir: "{app}\compat"; Flags: ignoreversion
 

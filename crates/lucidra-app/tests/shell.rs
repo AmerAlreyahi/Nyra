@@ -1474,7 +1474,7 @@ fn ac_pf_14_the_ways_in_without_a_film() {
         s.modal = lucidra_app::app::Modal::Search;
         let _ = s.update(Message::Search("https://radio.example.com/live.mp3".into()));
     });
-    let page = "https://youtu.be/DEu5EJ18wP8";
+    let page = "https://www.youtube.com/@somebody";
     check_cases("search-page", &cases, &[1.0], |s| {
         s.window_size = SIZE;
         s.modal = lucidra_app::app::Modal::Search;

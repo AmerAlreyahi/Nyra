@@ -20,9 +20,16 @@ blake3 = { version = "1", default-features = false }
 # OpenSubsonic's sign-in is an MD5 of the password and a salt: its rule, not our choice. In the tree already
 # (one small file, no dependencies). Apache-2.0 OR MIT.
 md5 = { version = "0.8", default-features = false }
+# A newer yt-dlp is checked against its release's own list (docs/specs/youtube.md); in the tree through
+# lucidra-update. MIT OR Apache-2.0.
+sha2 = { version = "0.10", default-features = false }
 # The keys, in the system's own keyring: Credential Manager, the macOS keychain, the Secret Service (over the
 # zbus the media keys use; `v1`: that one store per system). MIT OR Apache-2.0.
 keyring = { version = "4", default-features = false, features = ["v1"] }
+
+[target.'cfg(unix)'.dependencies]
+# Stopping a helper with what it started (its process group); in the tree through lucidra-core. MIT OR Apache-2.0.
+libc = "0.2"
 
 [features]
 # The fake server, for the tests of the crates that use this one.

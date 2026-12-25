@@ -238,6 +238,12 @@ pub mod region {
 pub enum Msg {
     /// The engine was made for `generation` (or why not).
     Started(u64, Result<Engine, mpv::Error>),
+    /// A page's video was found, or a playlist's videos (or why not).
+    Found(PathBuf, Result<(), lucidra_sources::tube::Trouble>),
+    Listed(
+        PathBuf,
+        Result<Vec<lucidra_sources::tube::Row>, lucidra_sources::tube::Trouble>,
+    ),
     Engine(VideoEvent),
     Key(Key),
     PlayPause,
@@ -338,6 +344,10 @@ pub struct Video {
     generation: u64,
     /// A load waiting for the engine: (start, paused).
     pending: Option<(f64, bool)>,
+    /// A page's video is looked for: the playing one's, the next one's, and the list it is in (`page`).
+    finding: Option<page::Looking>,
+    ahead: Option<page::Looking>,
+    listing: Option<page::Looking>,
     /// The film is open in the engine (from `Loaded` to a failure or the close).
     pub loaded: bool,
     pub paused: bool,
@@ -453,6 +463,9 @@ impl Default for Video {
             starting: false,
             generation: 0,
             pending: None,
+            finding: None,
+            ahead: None,
+            listing: None,
             loaded: false,
             paused: false,
             ended: false,
@@ -535,6 +548,7 @@ pub fn options(s: &Settings) -> VideoOptions {
             .map(|d| lucidra_library::thumbs::film_shaders(&d)),
         audio_out: None,
         server: Some(crate::servers::film),
+        page: Some(page::addresses),
     }
 }
 
@@ -563,6 +577,7 @@ mod info;
 mod keys;
 pub mod m3u;
 mod open;
+pub mod page;
 pub mod playlist;
 mod seek;
 mod step;

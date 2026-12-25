@@ -48,7 +48,9 @@ fn ac_rename_a_4_inno_upgrades_lucidra_in_place_as_nyra() {
         .lines()
         .filter(|l| l.starts_with("Type:"))
         .collect();
-    assert_eq!(delete.len(), 3, "{delete:?}");
+    assert_eq!(delete.len(), 4, "{delete:?}");
+    // (and the YouTube helpers of the version before, inside the program's own folder)
+    assert!(delete.iter().any(|l| l.ends_with(r#"Name: "{app}\tube""#)));
     assert!(delete.iter().any(|l| l.contains(r#"{autopf}\Lucidra""#)));
     assert!(
         delete

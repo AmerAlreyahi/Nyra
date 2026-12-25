@@ -130,29 +130,57 @@ fn ac_pf_14_the_open_buttons_menu() {
     assert!(s.ctx.is_none(), "it went with its page");
 }
 
-/// AC-PF-16: a YouTube address is never opened (nothing goes online): the search stays with its words, a
-/// drop and the dialog say why.
+/// AC-PF-16, AC-YT-6: a page of YouTube with nothing to play is never opened (nothing goes online): the search
+/// stays with its words, a drop and the dialog say why.
 #[test]
-fn ac_pf_16_youtube_says_why_at_once() {
-    for page in [
-        "https://youtu.be/DEu5EJ18wP8?si=x",
-        "https://youtube.com/playlist?list=RDDEu5EJ18wP8&playnext=1&si=x",
-    ] {
-        let mut s = state();
-        let _ = s.update(Message::Search(page.into()));
-        let _ = s.update(Message::SearchSubmit);
-        assert!(!s.video.shown && s.search == page);
-        assert!(s.settings.general.recent_searches.is_empty());
-        let mut s = state();
-        send(&mut s, LinkMsg::Play(page.into()));
-        assert!(!s.video.shown && s.modal == Modal::OpenLink);
-        assert!(s.link.bad && s.link.text == page);
-        send(&mut s, LinkMsg::Open);
-        assert!(!s.video.shown && s.link.bad);
-        send(&mut s, LinkMsg::Typed("https://a.org/live.m3u8".into()));
-        send(&mut s, LinkMsg::Open);
-        assert!(s.video.online());
-    }
+fn ac_pf_16_a_page_with_nothing_to_play_says_so_at_once() {
+    let page = "https://www.youtube.com/@somebody";
+    let mut s = state();
+    let _ = s.update(Message::Search(page.into()));
+    let _ = s.update(Message::SearchSubmit);
+    assert!(!s.video.shown && s.search == page);
+    assert!(s.settings.general.recent_searches.is_empty());
+    let mut s = state();
+    send(&mut s, LinkMsg::Play(page.into()));
+    assert!(!s.video.shown && s.modal == Modal::OpenLink);
+    assert!(s.link.bad && s.link.text == page);
+    send(&mut s, LinkMsg::Open);
+    assert!(!s.video.shown && s.link.bad);
+    send(&mut s, LinkMsg::Typed("https://a.org/live.m3u8".into()));
+    send(&mut s, LinkMsg::Open);
+    assert!(s.video.online());
+}
+
+/// AC-YT-1, AC-YT-8: a YouTube link pasted in the search, the dialog, dropped, or in a playlist file opens the
+/// Player on the plain address; it is not among the recent searches, and nothing of it is saved.
+#[test]
+fn ac_yt_1_a_link_opens_from_everywhere() {
+    let link = "https://youtu.be/DEu5EJ18wP8?si=who-shared-it&t=30";
+    let plain = std::path::Path::new("https://www.youtube.com/watch?v=DEu5EJ18wP8");
+    let mut s = state();
+    let _ = s.update(Message::Search(link.into()));
+    let _ = s.update(Message::SearchSubmit);
+    assert_eq!(s.video.path.as_deref(), Some(plain));
+    assert!(s.settings.general.recent_searches.is_empty());
+    let mut s = state();
+    send(&mut s, LinkMsg::Play(link.into()));
+    assert_eq!(s.video.path.as_deref(), Some(plain));
+    let mut s = state();
+    send(&mut s, LinkMsg::Ask);
+    send(&mut s, LinkMsg::Typed(link.into()));
+    send(&mut s, LinkMsg::Open);
+    assert!(s.modal == Modal::None && s.video.path.as_deref() == Some(plain));
+    let _ = s.video_msg(crate::video::Msg::Close);
+    let kept = serde_json::to_string(&s.settings).unwrap();
+    assert!(!kept.contains("DEu5EJ18wP8"), "{kept}");
+    // from a file: asked first, as any link; its list stays round it
+    let mut s = state();
+    let two = [link, "https://youtu.be/aqz-KE-bpKQ"].map(PathBuf::from);
+    send(&mut s, LinkMsg::ListRead(two.to_vec()));
+    assert!(!s.video.shown && s.link.text == plain.to_str().unwrap());
+    send(&mut s, LinkMsg::Open);
+    assert_eq!(s.video.path.as_deref(), Some(plain));
+    assert_eq!(s.video.list.entries.len(), 2);
 }
 
 /// AC-PF-9: the floating player says where a link comes from (never the name or password in it).

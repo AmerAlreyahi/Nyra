@@ -76,6 +76,34 @@ pub struct VideoOptions {
     /// Where a server's film (`lucidra_core::remote`) is. Asked on the engine's own thread as the film opens
     /// (it may block); its error is the failure's words.
     pub server: Option<FindAddress>,
+    /// What a page's link (`lucidra_core::tube`) plays, found before the film was asked for: this only looks
+    /// it up. `None`: nothing was.
+    pub page: Option<fn(&Path) -> Option<Page>>,
+}
+
+/// What a page's link plays: the picture's address, the sound's where it is apart, and who asks for them.
+#[derive(Debug, Clone)]
+pub struct Page {
+    pub picture: Source,
+    pub sound: Option<Source>,
+    pub agent: String,
+}
+
+/// Where a page's picture or sound is read from.
+#[derive(Debug, Clone)]
+pub enum Source {
+    /// mpv reads the address itself.
+    Address(String),
+    /// The app reads it, where asking for the whole file is answered slowly. The address is for a libmpv that
+    /// cannot take the app's bytes.
+    Pieces(std::sync::Arc<dyn Pieces>, String),
+}
+
+/// A file of a known size the app reads for the engine.
+pub trait Pieces: Send + Sync + std::fmt::Debug {
+    fn size(&self) -> u64;
+    /// Its bytes from `at` on. Called and read on a thread of the engine's own: it may block.
+    fn read_from(&self, at: u64) -> Box<dyn std::io::Read + Send>;
 }
 
 /// See [`VideoOptions::server`].
@@ -100,6 +128,7 @@ impl Default for VideoOptions {
             shaders: None,
             audio_out: None,
             server: None,
+            page: None,
         }
     }
 }

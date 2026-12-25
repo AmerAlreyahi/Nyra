@@ -45,6 +45,12 @@ if [ -n "$deploy" ]; then
   sed "s|@BUILD@|$build|" "$root/packaging/NOTICE-libmpv.txt" \
     > "$app/usr/share/licenses/nyra/NOTICE-libmpv.txt"
 fi
+# the helpers of YouTube links (packaging/tube/fetch.sh); after linuxdeploy, which would collect their libraries
+if [ -n "${TUBE_DIR:-}" ]; then
+  cp -R "$TUBE_DIR" "$app/usr/bin/tube"
+else
+  echo "warning: no TUBE_DIR: this AppImage cannot play YouTube links" >&2
+fi
 # (linuxdeploy leaves an AppRun symlink to the binary: replace the link, never write through it)
 rm -f "$app/AppRun"
 cat > "$app/AppRun" <<'RUN'

@@ -23,6 +23,9 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 - **Shift+S saves the picture** on screen, whole, in Pictures › Nyra.
 - **Open a link (Ctrl+N)** and play a video, a radio station or a live stream. Nyra goes online only for a
   link you open, never for one inside a file or a playlist.
+- **YouTube links play** (`docs/specs/youtube.md`): paste one in the search box or in Open a link. A playlist or a mix
+  fills Up next, a link's start time counts, live streams play. Everything needed comes with Nyra (yt-dlp and QuickJS,
+  about 19 MB more to download); they run only while a link is opened.
 - **Play without opening a film first:** an Open button on the Videos and Music pages, a link pasted in the
   search box, a link dragged from the browser (Windows).
 - **Settings › Player** has the subtitles' look, the equaliser and the sound output, with a preview to see and

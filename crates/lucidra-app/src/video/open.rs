@@ -39,6 +39,7 @@ impl Video {
             engine: self.engine.take(),
             frames: self.frames.take(),
             starting: self.starting,
+            ahead: self.ahead.take(),
             generation: self.generation,
             fullscreen: self.fullscreen,
             // (the size preset stays for the session; the zoom starts again at 100 %, AC-VZ-4)
@@ -85,6 +86,9 @@ impl Video {
         self.stalled = None;
         self.prefs_done = false;
         self.failure = None;
+        if let Some(task) = self.look_for(start, paused, settings) {
+            return task;
+        }
         match (&self.engine, &self.path) {
             (Some(e), Some(p)) => {
                 e.load(p, start, paused);
@@ -116,7 +120,9 @@ impl Video {
         #[cfg(test)]
         use crate::jobs::blocking as job;
         // (it loads the film itself: at the app's start the answer waits until the window is up)
-        let film = (self.path.clone().zip(self.pending)).map(|(path, (start, paused))| Asked {
+        // (a page's video that is still looked for: `found` loads it)
+        let ready = self.pending.filter(|_| self.finding.is_none());
+        let film = (self.path.clone().zip(ready)).map(|(path, (start, paused))| Asked {
             path,
             start,
             paused,
@@ -160,9 +166,11 @@ impl Video {
         self.frames = Some(engine.frames());
         self.engine = Some(engine);
         self.starting = false;
-        if let (Some((start, paused)), Some(e), Some(p)) =
-            (self.pending.take(), &self.engine, &self.path)
-        {
+        let ready = match self.finding {
+            None => self.pending.take(),
+            Some(_) => None,
+        };
+        if let (Some((start, paused)), Some(e), Some(p)) = (ready, &self.engine, &self.path) {
             let wanted = Asked {
                 path: p.clone(),
                 start,
@@ -308,6 +316,8 @@ impl Video {
         if !matches!(
             msg,
             Msg::Started(..)
+                | Msg::Found(..)
+                | Msg::Listed(..)
                 | Msg::Engine(_)
                 | Msg::Beat(_)
                 | Msg::Moved(_)

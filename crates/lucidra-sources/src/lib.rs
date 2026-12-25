@@ -8,4 +8,5 @@ pub mod immich;
 pub mod keys;
 pub mod open;
 pub mod subsonic;
+pub mod tube;
 mod web;

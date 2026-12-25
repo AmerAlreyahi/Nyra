@@ -54,22 +54,22 @@ fn ac_pf_5_a_moved_band_makes_the_curve_the_users_own() {
     assert_eq!(e.gains(), [-GAIN_MAX; 10]);
 }
 
-/// AC-PF-16: YouTube's addresses are pages, however they are written; one that only looks like it is not.
+/// AC-PF-16, AC-YT-6: a page of YouTube that is neither a video nor a playlist has nothing to play; its videos
+/// and playlists do, and so may anything elsewhere.
 #[test]
-fn ac_pf_16_youtube_is_a_web_page() {
+fn ac_pf_16_a_page_with_nothing_to_play() {
     for page in [
-        "https://youtu.be/DEu5EJ18wP8?si=x",
-        "https://youtube.com/playlist?list=RDDEu5EJ18wP8&playnext=1",
-        "https://www.YouTube.com/watch?v=x",
-        "http://m.youtube.com:443/shorts/x",
-        "https://music.youtube.com/watch?v=x",
+        "https://www.YouTube.com/@name",
+        "http://m.youtube.com:443/results?search_query=x",
+        "https://youtu.be/",
     ] {
         assert!(is_web_page(page), "{page}");
     }
     for other in [
+        "https://youtu.be/DEu5EJ18wP8?si=x",
+        "https://youtube.com/playlist?list=PLab",
         "https://notyoutube.com/a.mp4",
         "https://youtube.com.a.org/a.mp4",
-        "https://a.org/youtube.com/a.mp4",
         "https://youtube.com@a.org/a.mp4",
     ] {
         assert!(!is_web_page(other), "{other}");
