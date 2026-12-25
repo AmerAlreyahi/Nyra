@@ -97,7 +97,7 @@ fn open_or_reuse_decoder<'a>(
     if guard.is_none() {
         let opened = match shared {
             Some(src) => AnimDecoder::from_shared(src)?,
-            None => AnimDecoder::open(path)?,
+            None => AnimDecoder::open(&crate::viewer::remote::moving(path)?)?,
         };
         *guard = opened;
     }

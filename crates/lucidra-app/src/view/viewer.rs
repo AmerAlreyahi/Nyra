@@ -299,15 +299,23 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let turn = vw.turn();
     // rotate, flip and the heart (AC-FAV-1: on = a favourite, drawn filled in the accent colour;
     // none for a photo outside the library, which has no asset to mark: AC-UXF-7)
-    let mut edit = vec![
-        bar::action(Action::new(
+    let theirs = vw
+        .current()
+        .is_some_and(|p| lucidra_core::remote::is_remote(p));
+    // (neither rotate nor trash for a server's photo: Nyra does not change its file, AC-IMM-11)
+    let mut edit = vec![];
+    if !theirs {
+        let turn = when(Msg::Rotate(true));
+        edit.push(bar::action(Action::new(
             Icon::RotateCw,
             s.v_rotate,
             "R",
-            when(Msg::Rotate(true)),
-        )),
-        bar::action(Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip)),
-    ];
+            turn,
+        )));
+    }
+    edit.push(bar::action(
+        Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip),
+    ));
     if let Some((_, on)) = vw.current().and_then(|p| state.library.favorite_at(p)) {
         let label = match on {
             true => s.m_remove_favorite,
@@ -354,12 +362,15 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             // hidden until they are built (AC-UXF-7); a group with no button is not drawn.
         ]),
         // (trash is built, TR; the design's [trash more] group has ⋯ hidden until it is built)
-        bar::segment(vec![bar::action(Action::new(
-            Icon::Trash,
-            s.v_trash,
-            "Del",
-            Some(vm(Msg::Files(Act::Ask))),
-        ))]),
+        bar::segment(match theirs {
+            true => vec![],
+            false => vec![bar::action(Action::new(
+                Icon::Trash,
+                s.v_trash,
+                "Del",
+                Some(vm(Msg::Files(Act::Ask))),
+            ))],
+        }),
         // (last, as in the Player and the Windows Photos app: owner 2026-12-23)
         bar::segment(vec![bar::action(Action::new(
             full.0,

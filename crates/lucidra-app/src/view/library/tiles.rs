@@ -5,6 +5,9 @@ use super::*;
 use crate::select::Key;
 use iced::widget::{column, row};
 
+/// The room the server sign takes at its end of a tile, with a gap beside it.
+const SERVER_SIGN: f32 = 36.0;
+
 /// `virtual_rows` while the tiles glide (`Reflow`): each tile near the screen, in the old layout or
 /// the new, is pinned at its place between the two; the headings too. The box is as wide as the
 /// new layout and as tall as the glide's height. A zoom step (`Reflow::zoomed`) glides between
@@ -263,9 +266,12 @@ pub(super) fn tile<'a>(
     // (every level but Tiny; the pill fits its tile by its own width: `pill::Pill`)
     let len =
         (pill && it.kind == Kind::Video && it.duration_ms > 0).then(|| duration(it.duration_ms));
+    // (beside the server sign, which stands at the other end of the same line)
+    let sign = pill && cat.is_remote(item);
+    let room = if sign { w - SERVER_SIGN } else { w };
     let form = len
         .as_ref()
-        .map_or(Pill::None, |l| Pill::fit(w, pic_h, l.chars().count()));
+        .map_or(Pill::None, |l| Pill::fit(room, pic_h, l.chars().count()));
     let pic: Element<'a, Message> = match len {
         Some(len) if form != Pill::None => {
             let label = text::text(Role::META_STRONG, len).color(m::ON_GLASS);
@@ -290,7 +296,7 @@ pub(super) fn tile<'a>(
         _ => pic,
     };
     // (a server's item wears a small server sign at the bottom start; the design's "source badge")
-    let pic: Element<'a, Message> = match pill && cat.is_remote(item) {
+    let pic: Element<'a, Message> = match sign {
         true => stack![
             pic,
             container(media::glass_pill(icon::icon(Icon::Server, 11.0)))

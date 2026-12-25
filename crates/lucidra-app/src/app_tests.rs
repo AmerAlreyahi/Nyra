@@ -1517,7 +1517,9 @@ fn ac_ml_6_the_search_hit_mark_fades_in_and_back() {
         "held"
     );
     // at MARK it starts to fade out and the mark stays until it has
-    let start = t + settings_search::MARK + Duration::from_millis(50);
+    // (from the mark's own clock: a slow machine sets it later than `t`)
+    let from = s.mark.expect("set above").1;
+    let start = from.max(t) + settings_search::MARK + Duration::from_millis(50);
     let _ = s.update(Message::MarkTick(start));
     assert!(s.mark.is_some(), "still there while it fades");
     let mid = s.mark_fade.alpha(start + Duration::from_millis(100));

@@ -18,6 +18,13 @@ impl Library {
         }
     }
 
+    /// The pictures server `source` had not made yet (a photo it just got) are asked for again.
+    pub fn look_again(&mut self, source: &lucidra_core::remote::Source) {
+        self.failed.retain(|id| !id.starts_with(source));
+        self.thumbs.retry(|id| id.starts_with(source));
+        self.rows.retry(|id| id.starts_with(source));
+    }
+
     /// Whether `id` is a server's item: its first half is a connected server's number (ADR 0031 §2).
     fn of_server(&self, id: &Id) -> bool {
         let roots = self.catalog.iter().flat_map(|c| &c.roots);

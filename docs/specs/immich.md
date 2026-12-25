@@ -12,7 +12,7 @@ Decision: ADR 0031. Immich 2.0 or newer. Test server: `scripts/servers/immich/`.
 | AC-IMM-5 | First sync: items come in pages, newest first, on their own thread; the Timeline fills as they come; the title bar shows progress and it can be stopped. |
 | AC-IMM-6 | Later syncs ask only for what changed; what is gone, archived or in the server's trash leaves the views. |
 | AC-IMM-7 | Thumbnails are the server's own, only for what is on screen, kept on disk; a second visit asks for nothing. |
-| AC-IMM-8 | A photo opens with the server's preview, the original comes when zoomed past it; a film streams, the key in a header. |
+| AC-IMM-8 | A photo opens with the server's preview, the original comes when zoomed past it, or at once when the server has no preview (a file it can't read) or the picture moves; a film streams, the key in a header. |
 | AC-IMM-9 | The heart is sent to the server and changes here once the server agrees; a failure says so and changes nothing. |
 | AC-IMM-10 | Server not reachable: its items stay, a photo already seen opens, another says the server can't be reached; nothing retries by itself. |
 | AC-IMM-11 | Nothing else is written: rename, delete, rotate, tags and face search are not offered for server items. |

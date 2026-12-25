@@ -36,6 +36,12 @@ impl Thumbs {
         self.map.get(id).map(|e| &e.0)
     }
 
+    /// Forgets that `ids` had no picture: they are asked for again.
+    pub fn retry(&mut self, ids: impl Fn(&Id) -> bool) {
+        self.map
+            .retain(|id, (t, ..)| !(matches!(t, Thumb::None) && ids(id)));
+    }
+
     /// The thumbnail of `id`, marked as just used.
     pub fn get_mut(&mut self, id: &Id) -> Option<&mut Thumb> {
         self.clock += 1;

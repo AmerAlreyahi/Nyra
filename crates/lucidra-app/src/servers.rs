@@ -331,6 +331,7 @@ impl State {
             Msg::Told => {}
             Msg::Sync(source) => {
                 open::wake(&source);
+                self.library.look_again(&source);
                 return self.sync_server(source);
             }
             Msg::Stop(source) => self.stop_sync(&source),

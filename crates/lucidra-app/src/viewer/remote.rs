@@ -67,7 +67,11 @@ pub fn of(
         && matches!(format, Some(Format::Jpeg | Format::Png | Format::WebP));
     let preview = match moves {
         true => copy(path, Size::Original, ticket),
-        false => copy(path, Size::Preview, ticket),
+        // (the server has no preview of a file it can't read, a new camera's: Nyra may)
+        false => match copy(path, Size::Preview, ticket) {
+            Err(Error::Missing) => copy(path, Size::Original, ticket),
+            got => got,
+        },
     };
     let mut shown = match preview {
         Ok(copy) => copy,
@@ -101,6 +105,11 @@ pub fn original(path: &Path, ticket: &Ticket) -> Option<Result<PathBuf, Error>> 
     remote::is_remote(path).then(|| copy(path, Size::Original, ticket))
 }
 
+/// The file an animation's pictures are read from: `path`, or its copy here.
+pub fn moving(path: &Path) -> Result<PathBuf, Error> {
+    copy(path, Size::Original, &Ticket::new())
+}
+
 fn copy(path: &Path, size: Size, ticket: &Ticket) -> Result<PathBuf, Error> {
     match open::local(path, size, &|| ticket.cancelled()) {
         Ok(copy) => Ok(copy.into_owned()),
@@ -111,3 +120,7 @@ fn copy(path: &Path, size: Size, ticket: &Ticket) -> Result<PathBuf, Error> {
         }),
     }
 }
+
+#[cfg(test)]
+#[path = "remote_tests.rs"]
+mod tests;

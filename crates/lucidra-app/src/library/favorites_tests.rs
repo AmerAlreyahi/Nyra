@@ -446,3 +446,18 @@ fn ac_sh_3_the_favorites_chip_follows_the_hearts() {
     )));
     assert!(s.library.music.filter.is_empty());
 }
+
+/// AC-IMM-7: "Sync now" asks again for the pictures a server had not made yet, and for no other's.
+#[test]
+fn ac_imm_7_a_sync_asks_again_for_a_picture_that_was_not_there() {
+    let mut l = Library::default();
+    let (mut theirs, other) = ([7; 32], [9; 32]);
+    theirs[20] = 1;
+    for id in [theirs, other] {
+        l.failed.insert(id);
+        l.thumbs.insert(id, Thumb::None, 64);
+    }
+    l.look_again(&[7; 16]);
+    assert!(l.thumbs.peek(&theirs).is_none() && !l.failed.contains(&theirs));
+    assert!(l.thumbs.peek(&other).is_some() && l.failed.contains(&other));
+}
