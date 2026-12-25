@@ -225,6 +225,11 @@ const KEY: f32 = 18.0;
 /// The whole track's height: a setting row's single button is this tall too.
 pub const TRACK_H: f32 = PILL + 2.0 * space::TRACK_PAD;
 
+/// The track's height as drawn at the size being built: a button beside it is this tall.
+pub fn track_height() -> f32 {
+    len(PILL) + 2.0 * len(space::TRACK_PAD)
+}
+
 #[allow(clippy::too_many_arguments)] // one private builder for the four track shapes
 fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     options: &[(T, &'a str)],

@@ -19,6 +19,9 @@ use super::tokens::{fixed, radius, size, widget_e};
 pub enum Kind {
     /// `.oc-btn`: `--ui-elevated-bg`, lighter under the cursor.
     Elevated,
+    /// `Elevated` with the outline a `segmented` track has, to stand beside one: without it the button looks 1 px
+    /// larger on every side.
+    Beside,
     /// The call to action in the theme's accent.
     Accent,
     /// The call to action in `SUCCESS` (done: Launch).
@@ -33,8 +36,9 @@ pub enum Kind {
 
 impl Kind {
     #[cfg(test)]
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Elevated,
+        Kind::Beside,
         Kind::Accent,
         Kind::Success,
         Kind::Danger,
@@ -48,7 +52,7 @@ impl Kind {
             Kind::Accent => Some(c().accent),
             Kind::Success => Some(fixed::SUCCESS),
             Kind::Danger => Some(fixed::DANGER),
-            Kind::Elevated | Kind::Quiet | Kind::Remove => None,
+            Kind::Elevated | Kind::Beside | Kind::Quiet | Kind::Remove => None,
         }
     }
 }
@@ -101,19 +105,20 @@ fn button_stop<'a, Message: Clone + 'a>(
                     .color(c().bg),
                 ..iced_button::Style::default()
             }),
-        None if kind == Kind::Elevated => {
-            iced_button(content)
-                .padding([4.0, 8.0])
-                .style(move |_, status| {
-                    let (bg, fg) = elevated_colours(hot(status), enabled);
-                    iced_button::Style {
-                        background: Some(bg.into()),
-                        text_color: fg,
-                        border: Border::default().rounded(radius::CONTROL),
-                        ..iced_button::Style::default()
-                    }
-                })
-        }
+        None if matches!(kind, Kind::Elevated | Kind::Beside) => iced_button(content)
+            .padding([4.0, 8.0])
+            .style(move |_, status| {
+                let (bg, fg) = elevated_colours(hot(status), enabled);
+                iced_button::Style {
+                    background: Some(bg.into()),
+                    text_color: fg,
+                    border: Border::default()
+                        .rounded(radius::CONTROL)
+                        .width(if kind == Kind::Beside { 1 } else { 0 })
+                        .color(super::themes::edge()),
+                    ..iced_button::Style::default()
+                }
+            }),
         None => iced_button(content)
             .padding(0)
             .style(move |_, status| iced_button::Style {

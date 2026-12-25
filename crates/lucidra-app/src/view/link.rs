@@ -7,7 +7,7 @@ use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, space};
-use lucidra_kit::{button, dir, field, focus, keycap, media, modal, text};
+use lucidra_kit::{button, dir, field, focus, keycap, media, modal, segmented, text};
 
 use crate::app::links::{FIELD, LinkMsg, OPEN_BUTTON};
 use crate::app::{Message, State};
@@ -84,21 +84,21 @@ pub fn over<'a>(
     }
 }
 
-/// The Open button's height (the drawing's).
-const OPEN_H: f32 = 36.0;
-
 /// The Open button of the Videos and Music pages (AC-PF-14): its menu holds a file, a link, a playlist.
+/// As tall as the switch it stands beside, its words the same size.
 pub fn open_button<'a>(s: &'static Strings) -> Element<'a, Message> {
     let face = dir::row(vec![
-        text::text(Role::ROW_TITLE, s.m_open).into(),
+        text::text(Role::CONTROL, s.m_open).into(),
         icon::icon(Icon::ChevronDown, 14.0)
             .color(c().text_sub)
             .into(),
     ])
     .spacing(6)
     .align_y(iced::Center);
-    let face = container(face).padding([0.0, 6.0]).center_y(OPEN_H - 8.0);
-    let b = button::button(face, button::Kind::Elevated, Some(Message::OpenMenu));
+    // (the button's own room above and below its face is 4 each)
+    let tall = segmented::track_height() - 8.0;
+    let face = container(face).padding([0.0, 6.0]).center_y(tall);
+    let b = button::button(face, button::Kind::Beside, Some(Message::OpenMenu));
     container(b).id(OPEN_BUTTON).into()
 }
 
@@ -162,3 +162,7 @@ pub fn beside<'a>(switch: Element<'a, Message>, s: &'static Strings) -> Element<
         .align_y(iced::Center)
         .into()
 }
+
+#[cfg(test)]
+#[path = "link_tests.rs"]
+mod tests;

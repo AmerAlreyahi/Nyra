@@ -226,7 +226,7 @@ fn button_sheet() {
             Kind::Accent => cta_label(s(ar, "Install", "تثبيت"), Some(" · 19 MB".into())),
             Kind::Success => cta_label(s(ar, "Launch", "تشغيل"), None),
             Kind::Danger => cta_label(s(ar, "Uninstall", "إزالة التثبيت"), None),
-            Kind::Elevated => label(s(ar, "Browse…", "استعراض…")).into(),
+            Kind::Elevated | Kind::Beside => label(s(ar, "Browse…", "استعراض…")).into(),
             Kind::Quiet => text(s(ar, "Customize install ▾", "تخصيص التثبيت"))
                 .size(11.5)
                 .into(),
@@ -237,6 +237,7 @@ fn button_sheet() {
     for kind in Kind::ALL {
         let name = match kind {
             Kind::Elevated => ["elevated", "  hover", "  pressed", "  disabled"],
+            Kind::Beside => ["beside a track", "  hover", "  pressed", "  disabled"],
             Kind::Accent => ["accent", "  hover", "  pressed", "  disabled"],
             Kind::Success => ["success", "  hover", "  pressed", "  disabled"],
             Kind::Danger => ["danger", "  hover", "  pressed", "  disabled"],
