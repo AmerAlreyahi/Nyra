@@ -42,6 +42,7 @@ fn catalog(songs: &[Spec]) -> Catalog {
             date: *date,
             duration_ms: *ms,
             favorite: false,
+            file: 0,
         });
         cat.songs.push(Song {
             item: i as u32,
@@ -156,4 +157,41 @@ fn ac_mv_3_sort_orders() {
 #[test]
 fn ac_mv_6_an_empty_catalog_has_no_groups() {
     assert_eq!(MusicIndex::of(&Catalog::default()), MusicIndex::default());
+}
+
+/// Owner's library, 2026-12-23: songs with no album tag are one album per folder, and every artist
+/// of the folder showed the picture of its first song. An artist's picture is a song of theirs.
+#[test]
+fn owner_2026_12_23_an_artists_picture_is_their_own() {
+    let cat = catalog(&[
+        ("a", "One", Some("Amal"), None, 1, 1),
+        ("a", "Two", Some("Nour"), None, 1, 1),
+        ("b", "Three", Some("Sami"), Some("Zed"), 1, 1),
+        ("b", "Four", Some("Rami"), Some("Zed"), 1, 1),
+    ]);
+    let idx = MusicIndex::of(&cat);
+    let untagged = |n: &str| n == "Amal" || n == "Nour";
+    for (a, ar) in (idx.artists.iter().enumerate()).filter(|(_, ar)| untagged(&ar.name)) {
+        let item = idx.artist_cover(&cat, a as u32).expect("a picture");
+        let song = cat.songs.iter().find(|s| s.item == item).expect("a song");
+        assert_eq!(song.artist.as_deref(), Some(&*ar.name));
+    }
+    // in a list: the album's cover where there is an album, else the song's own
+    let of = |title: &str| {
+        let i = (cat.songs.iter()).position(|s| s.title.as_deref() == Some(title));
+        i.expect("the song") as u32
+    };
+    let album = |song: u32| {
+        (idx.albums.iter())
+            .position(|a| a.songs.contains(&song))
+            .unwrap() as u32
+    };
+    let two = of("Two");
+    let own = cat.songs[two as usize].item;
+    assert_eq!(idx.song_cover(&cat, album(two), two), Some(own));
+    let four = of("Four");
+    assert_eq!(
+        idx.song_cover(&cat, album(four), four),
+        idx.cover(&cat, album(four))
+    );
 }

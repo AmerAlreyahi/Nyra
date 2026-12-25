@@ -4,22 +4,35 @@
 use super::*;
 
 impl State {
-    /// Saves what is pending (at most a second), then closes the window and exits.
-    pub(super) fn close(&mut self, id: window::Id) -> Task<Message> {
-        // first: a launch from here on is not told "OK" and lost (it starts on its own)
+    /// First: a launch from here on is not told "OK" and lost (it starts on its own); then the tray
+    /// and the OS media session go.
+    pub(super) fn wind_down(&mut self) {
         if let Some(primary) = &self.primary {
             primary.stop();
         }
-        // where the queue and the film are, then everything pending, saved
         self.bg.drop_tray();
         self.os_media.shutdown();
+    }
+
+    /// Where the queue and the film are, then everything pending, saved (at most a second).
+    pub(super) fn save_state(&mut self) {
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);
         self.remember();
         if let Some(saver) = &self.saver {
             saver.flush(Duration::from_secs(1));
         }
-        window::close(id).chain(iced::exit())
+    }
+
+    /// Saves what is pending (at most a second), then closes the window and exits.
+    pub(super) fn close(&mut self, id: window::Id) -> Task<Message> {
+        self.wind_down();
+        self.save_state();
+        // an update staged for this quit installs now, once the window is gone (ADR 0026 §7)
+        let install = self.updates.on_quit(&self.settings);
+        window::close(id)
+            .chain(install.unwrap_or_else(Task::none))
+            .chain(iced::exit())
     }
 
     /// The title bar and the resize edges (ADR 0009). A press on the bar's free space drags the
@@ -69,20 +82,25 @@ impl State {
     /// A search hit: its page, the row marked for a moment, scrolled to it; the query stays
     /// (AC-UXF-7: only the clear button, Esc or closing the dialog wipe it).
     pub(super) fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
-        self.modal = Modal::Settings(e.page);
-        self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
+        self.open_spot(e.page, e.spot)
+    }
+
+    /// Settings at `spot` of `page`, the row marked.
+    pub(super) fn open_spot(&mut self, page: SettingsPage, spot: Spot) -> Task<Message> {
+        self.modal = Modal::Settings(page);
+        self.mark = (spot != Spot::Page).then(|| (spot, Instant::now()));
         self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(
             SETTINGS_PAGE_ID,
             iced::widget::operation::RelativeOffset {
                 x: 0.0,
-                y: e.spot.at(),
+                y: spot.at(),
             },
         )
     }
 
     /// Notes what has the keyboard focus (a dialog opened over it).
-    pub(super) fn remember_focus(&mut self) -> Task<Message> {
+    pub(crate) fn remember_focus(&mut self) -> Task<Message> {
         self.focus_before = None;
         iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::find_focused())
             .map(Message::FocusedBefore)

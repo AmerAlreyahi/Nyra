@@ -1223,11 +1223,25 @@ Linux, libmpv 0.37 software decoding, release. Budget: first preview <= 250 ms.
 | 1080p H.264 ultrafast, 120 s (ffmpeg testsrc2, GOP 250) | 64 ms | 17 ms | 0.2 ms |
 | **1080p H.264 medium crf 22, 130 s, 784 MB (ffmpeg mandelbrot: a heavy, high-bitrate worst case), GOP 240**, 3 runs | **162-165 ms** | **127-136 ms** | **0.24-0.26 ms** |
 
-Both are inside the 250 ms budget; the cold figure includes starting the helper and loading libmpv (~70 ms of it). The seek
-goes to the nearest keyframe (one decoded frame, not a GOP). Hovering costs the UI thread a message, a <= 11-slot queue
+Both are inside the 250 ms budget; the cold figure includes starting the helper and loading libmpv (~70 ms of it). (Then: a keyframe seek; see below.) Hovering costs the UI thread a message, a <= 11-slot queue
 rebuild and a texture upload of 160 x 90 px; at most 64 textures (about 3.7 MB) are kept; no hover, no work (nothing is
 started, no timer). The grab helper's idle exit (30 s) frees libmpv as for thumbnails. Not measured here: a real
 GPU / Windows / macOS machine (the owner's runs: set `LUCIDRA_SEEK_FILM=<a film of 2 min or more>`).
+
+### Exact seek previews (2026-12-22)
+
+The seek is now exact (decoded from the keyframe before, one decoder thread per core for previews). Warm helper, one
+grab by `frame_at` (median of 5), release, libmpv 0.37 software, 20 threads with other builds running (load ~12);
+`testsrc2` H.264 veryfast. "+n s" is the distance from the keyframe.
+
+| Film | Before (keyframe) | After +0.1 s | +5 s | +9.9 s | Cold first grab, before -> after |
+|---|---|---|---|---|---|
+| 1080p, GOP 10 s | 34-43 ms | 33 ms | 75 ms | 107 ms | 148 -> 172 ms |
+| 4K, GOP 10 s | 128-157 ms | 102 ms | 219 ms | 334 ms | 212 -> 456 ms |
+| 3840x1080, GOP 2 s (OpenCircle's shape) | 56-72 ms | 58-75 ms over the whole GOP | | | 133 -> 232 ms |
+
+With one decoder thread (the thumbnails' setting) the 1080p / 4K worst cases were 507 / 1895 ms. `vd-lavc-skiploopfilter`,
+`vd-lavc-fast` and a `scale` filter (thumbfast's options) gave no gain here. A preview has 3 s in all.
 
 ## Music page views over 10,000 songs (AC-MV-6, branch `claude/music-views`, 2026-12-15)
 
@@ -1315,3 +1329,152 @@ Notes:
 - Frames decode off the UI thread on the existing `Viewer::pool()` decode pool and are downscaled to the screen size (`decode::halve_to`) before entering the ring; `AnimState::max_frames()` caps memory at `min(8 frames, 64 MiB / frame_bytes)` (0 → stays still if one screen-sized frame exceeds 64 MiB).
 - `iced` 0.14 allocates a fresh `Handle` id per frame (marked `ponytail:` in `viewer/anim/update.rs`); dropping evicted `FrameEntry`s releases their `Allocation` immediately so GPU texture count stays bounded by the ring.
 - Real-GPU playback smoothness and VRAM read-back on Windows/Ubuntu: pending owner manual test.
+
+## Selection (docs/specs/selection.md, AC-SEL-8)
+
+Command: `cargo test --release -p lucidra-app --lib ac_sel_8 -- --nocapture` (release build, Linux container, a generated 100,000-photo catalog; `select::tests::ac_sel_8_budgets_at_100k`). The same test runs in CI in a debug build with the ceilings ×10, as `grid_tests.rs:112`.
+
+| Metric | Measured | Budget |
+|---|---|---|
+| Select all, 100k items | 6 ms (first draft 18 ms: the set grew while filling, now sized once) | ≤ 50 ms |
+| Shift-range across the whole grid (item 0 → 99,999; item 10 → 90,000 in `ac_sel_2_range_crosses_unbuilt_rows`) | 3 ms | ≤ 50 ms |
+| `reconcile` (a new catalog, a filter chip or a new search with all 100k selected) | **207 ms → 5 ms** (−97.6 %, 41× faster: one lookup per shown item, the set is rebuilt only when something dropped out) | ≤ 50 ms |
+| Day counts and the bar's "N selected" | counted once per change (the cache is keyed by the selection's revision, the catalog generation, the filter and the search), formatted when the selection or the language changes: a frame counts and formats nothing (`day_counts` returns the same `Rc` twice in the test) | no per-frame allocation |
+| Idle while selecting | no timer and no frame clock: `animating()` is false with a selection open (`ac_sel_8_selecting_asks_for_no_clock`); the frame clock runs only while a rectangle is held near the grid's edge | idle CPU ~0 % |
+| Trashing 1,000 files | one worker thread, one catalog copy (`Catalog::without_many`, one pass) and one rescan per root, one OS-trash listing for Undo all (`restore_many`) | no per-file copy or listing |
+
+Not measured here: the frame time of a real GPU window while 100k tiles' worth of rows scroll with a selection open (a built tile asks one hash lookup, only while selecting), Windows and macOS.
+## Stable item identity (ADR 0024, 2026-12-17)
+
+`cargo run --release -p lucidra-library --example index_bench -- 10000 <dir>`, three runs each, same box, before = `origin/main` a1c10cbb.
+
+| Measure | Before | After | Delta | Verdict |
+|---|---|---|---|---|
+| First index, 10,000 files | 17,067 / 18,614 / 21,932 files/s (0.46-0.59 s) | 10,790 / 12,649 / 13,719 files/s (0.73-0.93 s) | about -35 % (file key read per file, rejoin lookups) | ✅ ≥ 2,000 files/s (PLAN §2) by 5×; slower, accepted for identity, noted for review |
+| Rescan, nothing changed, 10,000 files | 214,723 / 215,635 / 277,412 files/s | 146,561 / 201,543 / 406,889 files/s | within noise | ✅ |
+| Catalog load, 10,000 items | 8.3-22.6 ms median | 12.7-34.6 ms median | within noise (box load varied) | ✅ |
+| Migration 4 → 5, 100,000 assets (`tests/identity_migration.rs`, opt-level 3) | n/a | 0.62 s (1.02 s unoptimised) | one-time, at first start after update | ✅ |
+
+## Tagging helper (ADR 0022, TAG-HELPER, 2026-12-18)
+
+Reference machine: Intel Core Ultra 7 265KF, Linux x86-64, 1 thread, release. Real model, real
+`nyra-tag`, real thumbnails (`crates/lucidra-app/tests/tag_10k.rs`, `tag_helper.rs`). The
+box was also running other builds during the 10k run, so the figures are an upper bound.
+
+| Measure | Result | Budget |
+|---|---|---|
+| 10,000 photos, categories only: wall time, whole pipeline (320 px thumbnail from a 640 x 480 JPEG, phash, PE-Core, write) | 1,471.9 s = 24.5 min, **147.2 ms per photo** | <= 25 min, <= 150 ms median (met, with little room) |
+| PE-Core embedding alone, median of 10 | 121.4 ms (tract, release) | <= 150 ms |
+| tract vs ONNX Runtime embedding, the export's reference input | cosine 1.00000000 | >= 0.9999 |
+| Helper peak RSS | 84.5 MiB (categories only) | <= 256 MiB with both packs |
+| App process RSS growth during the 10k run (test process: library, catalog, thumbnails decoded in it) | +9.2 MiB | <= +5 MB (**over**; includes the test's own catalog and decode buffers, see the PR) |
+| Index 10,000 files (small files, tagging off) | 585 ms | unchanged by this PR (the tagger starts after the scan's Idle) |
+| Unchanged rescan of 10,000 files while the helper runs vs idle | 17 ms vs 92 ms | no slowdown |
+| Helper gone after the queue ends | yes, within 1 s | <= 1 s |
+| Stripped `nyra`, release, x86-64 Linux (the helper is its own executable, `nyra-tag`) | 36,340,248 B on `origin/main` -> **38,642,328 B** (+2.30 MB: the model download's `ureq`/`rustls`, the tag client, the tag-rules and identity code); `nyra-tag` 16,746,120 B (tract's cold crates at opt-level "s"; 53.5 MB / 60.5 MB if tract were linked into `nyra`) | <= +8 MB (met) |
+| Cold start, `--measure-startup --tiny-skia`, 6 runs each | 18.6-20.1 ms on `origin/main`, 18.6-20.1 ms now | unchanged |
+
+### Categories quality (AC-TAG-9)
+
+Not met as specified: the evaluation set was the 41 CC0 photos the research gathered, each with one
+acceptable category list, not the >= 400 labelled photos the spec asks for (no network to
+build it here). At the JSON thresholds, 33 of 41 photos got at least one acceptable tag and 50 % of
+all tags were acceptable; no category has 10 samples, so the rule (>= 10 samples and precision
+< 0.70 hides a category) hides none. `cats::DISABLED` is empty. The measuring tool is
+`ac_tag_9_category_precision_on_an_evaluation_set` (`NYRA_EVAL_CSV`); the owner's 500-photo run
+decides.
+
+## Nyra's Trash at 10,000 rows (docs/specs/trash.md, AC-TRASH-8)
+
+Commands: `cargo test --release -p lucidra-library --test trash_events -- --nocapture` and `cargo test --release -p lucidra-app --lib ac_trash_8 -- --nocapture` (release build, Linux container, generated rows). CI runs the same tests in debug with the ceilings ×10.
+
+| Metric | Measured | Budget |
+|---|---|---|
+| `Cmd::ListTrash` → `Event::TrashRows`, 10k rows, answered on the reader thread | 3-4 ms | ≤ 30 ms |
+| Reconcile (`files::sweep`) over 10k rows whose trash is unreachable (two stats per row), on a worker | 5 ms | ≤ 150 ms |
+| Select all / full Shift-range, 10k | < 1 ms each | ≤ 5 ms |
+| Memory per row (`Row` + path + handle bytes) | 190 B (1.8 MB at 10k), over the spec's 160 B by the path and handle bytes; dropped when the page closes | ≤ 160 B |
+| Idle | no timer, no watcher (`ac_trash_2_no_timer`) | ~0 % |
+
+Not measured: reconcile with 10k items really present in an OS trash (a stat per item on a real disk), Windows, macOS; restore of 1,000 files (the OS calls dominate).
+
+Update 2026-12-21 (800-photo set, 10 per category, `docs/research/2026-12-18-category-eval.md`):
+`cats::Table::score` now applies `recommended_gating` (softmax at temperature 100, a category needs
+`probability >= min_prob`). Run on the real model (320 px tier), before and after:
+
+| Gate | tags | precision | photos with a right tag | categories failing (n >= 10, < 0.70) |
+|---|---:|---:|---:|---:|
+| threshold only (before) | 1840 | 0.564 | 718 | 57 |
+| + softmax 0.05 | 1320 | 0.664 | 705 | 46 |
+| + softmax 0.10 (chosen, `HIGH_PRECISION`) | 1148 | 0.713 | 693 | 34 |
+| 0.10 + the 34 in `cats::DISABLED` | 597 | 0.839 | 435 | 0 |
+
+The 34 disabled: animal architecture art baby beach bike bridge butterfly castle child church
+cooking couple crowd desert dessert family fish fruit group_photo landscape laptop office party rain
+receipt restaurant selfie shopping snow sport swimming train wedding. Fewer photos get a model tag
+(435 of 800 have a right one): the rest are for the rules and the user's own tags; a better prompt
+table or a `cats.2` threshold can bring categories back.
+Update 2026-12-22, `cats.2` (1,960 photos: the 800, 1,036 more labelled ones and 124 pictures of
+no category such as abstract art, logos, illustrations and app windows): background rows compete in
+the softmax and a picture that looks most like one gets no category; one that looks most like a
+screenshot gets only `screenshot`; each category has its own probability floor, fitted on half of
+the set (target 0.85) and measured on the other half (975 photos):
+
+| | tags | precision | photos with a right tag | categories on | "no category" pictures given a scene |
+|---|---:|---:|---:|---:|---:|
+| `cats.1` as shipped | 731 | 0.765 | 494 | 46 | 28 of 63 |
+| `cats.2` | 788 | 0.864 | 607 | 62 | 3 of 63 |
+
+A category is off below 0.70 on the held-out half (with fewer than 5 answers there it keeps its old
+state: `people` on at 2 of 3, `office` off). Off: animal beach castle city cooking couple crowd
+dessert family group_photo museum office party sea selfie snow sport street. On with fewer than 10
+held-out positives: camping (8), receipt (6), rain (8), mosque (9). The new id re-sorts every item:
+embeddings are not stored, so the cost is a first run again (about 0.14 s an item on the dev PC,
+in the background). The softmax over 87 rows costs what the one over 80 did.
+
+## Faces (People, 2026-12-22)
+
+Measured on an Intel Core Ultra 7 265KF, Linux x86-64, release build, one thread, models YuNet static
+320 and SFace fp32 (tract 0.23.11), a public-domain 320 px portrait (`crates/lucidra-tag/tests/faces_real.rs`).
+
+| Measure | Budget | Measured |
+|---|---|---|
+| YuNet detect, 320 thumbnail, no face | <= 6 ms / image | 4.9 ms |
+| Align + SFace per face | <= 28 ms / face | 22.8 ms |
+| One image with one face, end to end in the helper (without the JPEG decode of the app side) | - | 27.8 ms, about 2,100 images a minute on one thread |
+| Helper peak RSS with both models loaded | - | 117 MB (`VmHWM`, 119,660 kB) |
+| Grouping pass: 1,000 new faces against 100,000 stored | <= 2 s | 1.61 s (`people_perf`, reader thread; the writer applies in batches of 256) |
+| People page, 1,000 people: the whole frame (layout and draw) in the offscreen software renderer: open / scrolling p50 / p99 | <= 16 ms | 10.2 ms / 3.4 ms / 7.4 ms (`ac_people_budget_page_open_and_scroll_with_1000_people`; the element tree alone is 0.06 ms) |
+
+The detector reads the 320 thumbnail; with a cached 640 or 1280 rendition the face is aligned and embedded from
+that one (no extra detection). Calibration values still to measure on LFW and on family photos: the match margin
+(0.03) and the seed size (64 px), see `docs/specs/people.md`.
+
+### Faces calibration (2026-12-22)
+
+Labeled Faces in the Wild (research use, downloaded for this run, never committed), the 423 people with
+5 or more pictures (5,985 pictures). Embeddings made offline with the same models (ONNX Runtime, YuNet 320, SFace
+fp32, 70 % score); each picture is kept at one of four sizes (250, 120, 80 and 60 px square, put in the 320 canvas
+without scaling up, so the face is 125, 60, 40 and 30 px: median 39 px, p90 98 px). The grouping rule is the
+library's own `assign_with` (`tests/people_calibrate.rs`, `LFW_EMB=<file> cargo test --release -p lucidra-library
+--test people_calibrate -- --ignored --nocapture`).
+
+Seed size (nothing named; pairwise precision / recall over the faces grouped, people made, faces grouped):
+
+| SEED_PX | precision | recall | people | faces grouped |
+|---|---|---|---|---|
+| 24 | 0.9999 | 0.9296 | 502 | 5,260 |
+| 32 | 0.9999 | 0.9934 | 457 | 5,239 |
+| 48 | 0.9990 | 0.9954 | 399 | 5,037 |
+| **64 (kept)** | 0.9990 | 0.9961 | 370 | 4,899 |
+| 80 | 0.9990 | 0.9962 | 368 | 4,894 |
+| 96 | 0.9686 | 0.9986 | 288 | 4,375 |
+
+423 real people: below 48 px a person is cut in pieces (502 people at 24 px), 64 px gives the fewest wrong
+joins with 93 % of the faces grouped; 96 px starts to lose people and precision. 64 stays.
+
+Match margin (127 people with 12 or more pictures are named from their first 4 pictures; the other 5,477 faces
+are placed): 3,111 are put with the right person and 2 with a wrong one (0.06 %) at every margin from 0 to
+0.12, and the same 441 stay unassigned. LFW holds no two different people close enough for the margin to
+matter, so it cannot be calibrated on it: 0.03 costs nothing here and stays as the safety net; look-alike
+relatives are the family-photo manual test.

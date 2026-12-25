@@ -13,7 +13,7 @@ use super::{Direction, ThemeId};
 
 /// A future polled to its end on this thread (wgpu's native adapter and device requests are
 /// ready at once; the loop only guards against one that is not).
-fn block_on<F: std::future::Future>(f: F) -> F::Output {
+pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
     let mut f = std::pin::pin!(f);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     loop {

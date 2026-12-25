@@ -37,7 +37,7 @@ impl Viewer {
 
     /// F2: the field opens on the shown photo's name.
     pub(super) fn begin_rename(&mut self) -> Task<Msg> {
-        if self.edits.busy || self.edits.renaming.is_some() {
+        if self.at_work() || self.edits.renaming.is_some() {
             return Task::none();
         }
         let Some(text) = self.shown_name() else {
@@ -70,7 +70,7 @@ impl Viewer {
     /// Enter: the same name closes the field; a name the OS refuses says why; else the rename
     /// runs on a thread of its own and the field closes when it is done.
     pub(super) fn commit_rename(&mut self) -> Task<Msg> {
-        if self.edits.busy {
+        if self.at_work() {
             return Task::none();
         }
         let (path, was) = (self.current().cloned(), self.shown_name());
@@ -124,6 +124,7 @@ impl Viewer {
         if let Some(turn) = self.turns.remove(&from) {
             self.turns.insert(to.clone(), turn);
         }
+        self.turns_follow(&from, Some(&to));
         // Review item 15 & round-2 item 2: keep active animation and flip intact across rename
         // without stalling an in-flight decode batch.
         self.anim_on_rename(&from, to.clone());

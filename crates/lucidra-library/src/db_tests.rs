@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::identity::missing::Swept;
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("lucidra-db-{name}-{}", std::process::id()));
@@ -18,8 +19,12 @@ fn facts(id: u8) -> Box<Facts> {
         orientation: Some(1),
         duration_ms: None,
         taken_at: Some(100),
+        taken_sub_ms: None,
         modified_at: 5,
         camera: None,
+        lens: None,
+        is_screenshot: false,
+        is_selfie: false,
         title: None,
         artist: None,
         album: None,
@@ -74,12 +79,14 @@ fn ac_lib_2_every_mutation_is_logged() {
             rel: "a.jpg".into(),
             mtime: 1,
             facts: facts(1),
+            key: None,
         },
         Row::Put {
             root: root.id,
             rel: "b/c.jpg".into(),
             mtime: 1,
             facts: facts(2),
+            key: None,
         },
     ];
     w.apply(&rows).unwrap();
@@ -102,23 +109,48 @@ fn ac_lib_2_every_mutation_is_logged() {
         2
     );
     // the first scan saw both: nothing goes
-    assert_eq!(w.sweep(root.id).unwrap(), 0);
-    // a second scan sees only a.jpg: b/c.jpg is swept, its asset dropped, both logged
+    assert_eq!(
+        w.sweep(root.id, &Default::default()).unwrap(),
+        Swept::Gone(0)
+    );
+    // a second scan sees only a.jpg: b/c.jpg is swept (its path kept as gone) and its item is
+    // missing, not deleted; both logged
     w.apply(&[Row::Seen {
         root: root.id,
         rel: "a.jpg".into(),
     }])
     .unwrap();
-    assert_eq!(w.sweep(root.id).unwrap(), 1);
-    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 1);
+    assert_eq!(
+        w.sweep(root.id, &Default::default()).unwrap(),
+        Swept::Gone(1)
+    );
+    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 2);
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM assets WHERE missing_since IS NOT NULL"
+        ),
+        1
+    );
     assert_eq!(
         count(&w, "SELECT count(*) FROM change_log WHERE op = 'delete'"),
-        2
+        1
+    );
+    assert_eq!(
+        count(&w, "SELECT count(*) FROM change_log WHERE op = 'missing'"),
+        1
     );
     assert!(count(&w, "SELECT last_scan_at FROM roots") > 0);
-    // removing the root removes its paths and assets, logged
+    // removing the root removes its paths and marks what only it kept as missing, logged
     w.remove_root(root.id).unwrap();
-    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 0);
+    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 2);
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM assets WHERE missing_since IS NOT NULL"
+        ),
+        2
+    );
     assert_eq!(count(&w, "SELECT count(*) FROM asset_paths"), 0);
     assert_eq!(
         count(
@@ -303,4 +335,90 @@ fn review_a_second_writer_on_the_same_catalog_is_refused() {
 #[test]
 fn js_escapes() {
     assert_eq!(js("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
+}
+
+/// AC-TAG-14 (tag edit after the first write): `mark_tags_changed` makes the item's written
+/// sidecar stale so the next pass rewrites it; another item's stays.
+#[test]
+fn ac_tag_14_a_tag_change_marks_the_items_sidecar_for_rewrite() {
+    let dir = temp("tagstale");
+    let (mut w, _) = open(&dir, Duration::from_millis(100)).unwrap();
+    let c = w.conn();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    for (asset, rel) in [("a", b"a.jpg"), ("b", b"b.jpg")] {
+        c.execute(
+            "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) VALUES(?1, 1, ?2, 0, 0)",
+            params![asset, rel.as_slice()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO sidecars(root_id, rel_path, name, size, mtime, written_hash) VALUES(1, ?1, 0, 100, 200, x'00')",
+            params![rel.as_slice()],
+        )
+        .unwrap();
+    }
+    w.mark_tags_changed(&["a".to_string()]).unwrap();
+    let stat = |rel: &[u8]| -> (i64, i64) {
+        w.conn()
+            .query_row(
+                "SELECT size, mtime FROM sidecars WHERE rel_path = ?1",
+                params![rel],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(stat(b"a.jpg"), (-1, -1));
+    assert_eq!(stat(b"b.jpg"), (100, 200));
+    let hash: Vec<u8> = w
+        .conn()
+        .query_row(
+            "SELECT written_hash FROM sidecars WHERE rel_path = x'612e6a7067'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hash, vec![0], "written_hash is kept");
+}
+
+/// AC-TAG-14 on the release candidate: the tag store itself marks the sidecar stale when an item's
+/// tags change (model results via `replace_tags`, a fork's copy via `copy_user_tags`), so no writer
+/// can forget to call `mark_tags_changed`.
+#[test]
+fn ac_tag_14_the_tag_store_marks_the_sidecar_when_tags_change() {
+    let dir = temp("tagstore-stale");
+    let (w, _) = open(&dir, Duration::from_millis(100)).unwrap();
+    let c = w.conn();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    for (asset, rel) in [("a", b"a.jpg"), ("b", b"b.jpg")] {
+        c.execute(
+            "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) VALUES(?1, 1, ?2, 0, 0)",
+            params![asset, rel.as_slice()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO sidecars(root_id, rel_path, name, size, mtime, written_hash) VALUES(1, ?1, 0, 100, 200, x'00')",
+            params![rel.as_slice()],
+        )
+        .unwrap();
+    }
+    c.execute(
+        "INSERT INTO tags(asset_id, tag, source, rejected) VALUES('a', 'kw:sea', 3, 0)",
+        [],
+    )
+    .unwrap();
+    crate::tagging::store::copy_user_tags(c, "a", "b").unwrap();
+    let size = |rel: &[u8]| -> i64 {
+        c.query_row(
+            "SELECT size FROM sidecars WHERE rel_path = ?1",
+            params![rel],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(size(b"b.jpg"), -1, "the item that got tags is rewritten");
+    assert_eq!(
+        size(b"a.jpg"),
+        100,
+        "the source item's sidecar is untouched"
+    );
 }

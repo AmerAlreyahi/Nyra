@@ -47,11 +47,6 @@ impl Hsv {
         [self.h, self.s, self.v]
     }
 
-    /// From `[h, s, v]`.
-    pub fn from_array([h, s, v]: [f32; 3]) -> Hsv {
-        Hsv { h, s, v }
-    }
-
     /// The hue, saturation and brightness of an RGB colour (hue 0 for a grey).
     pub fn of([r, g, b]: [u8; 3]) -> Hsv {
         let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
@@ -469,7 +464,7 @@ impl<Message: Clone> canvas::Program<Message> for Strip<'_, Message> {
 
     fn mouse_interaction(&self, _: &Drag, bounds: Rectangle, cursor: Cursor) -> mouse::Interaction {
         match cursor.is_over(bounds) {
-            true => mouse::Interaction::Grab,
+            true => super::drag::grab(),
             false => mouse::Interaction::None,
         }
     }

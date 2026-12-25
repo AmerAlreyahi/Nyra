@@ -8,6 +8,7 @@
 //! `view::music::filters` (the chip row and its panels).
 //!
 //! Not remembered across restarts (AC-MF-3): the state lives in memory only.
+mod drop;
 mod facet;
 #[cfg(test)]
 pub(crate) mod fixture;
@@ -22,8 +23,6 @@ pub use state::{Msg, State, Suggest};
 pub use token::{Typed, parse_draft};
 pub use years::Span;
 
-/// The page's search box and the open checklist's own search (their widget ids).
-pub const INPUT_ID: &str = "music-filter-input";
 pub const PANEL_ID: &str = "music-filter-panel";
 
 /// What a chip filters on.

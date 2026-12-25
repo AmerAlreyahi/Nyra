@@ -11,11 +11,21 @@ stage=$(mktemp -d)/Nyra
 app="$stage/Nyra.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin" "$app/Contents/MacOS/nyra"
+# The tagging helper (ADR 0022): its own executable beside nyra, built with
+# `cargo build --release -p lucidra-tag-helper` (it sits next to <nyra binary>).
+helper="$(dirname "$bin")/nyra-tag"
+if [ -f "$helper" ]; then
+  install -m 755 "$helper" "$app/Contents/MacOS/nyra-tag"
+else
+  echo "warning: no nyra-tag beside $bin: this bundle cannot tag photos" >&2
+fi
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" "$root/packaging/macos/Info.plist" \
   > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 install -m 644 "$root/packaging/icons/nyra.icns" "$app/Contents/Resources/nyra.icns"
 printf 'APPL????' > "$app/Contents/PkgInfo"
+# how Nyra was installed: the updater swaps the whole bundle (ADR 0026); before the signature below
+echo dmg > "$app/Contents/Resources/channel"
 mkdir -p "$app/Contents/Resources/LICENSES" "$stage/LICENSES"
 cp "$root"/LICENSES/* "$app/Contents/Resources/LICENSES/"
 cp "$root"/LICENSES/* "$stage/LICENSES/"

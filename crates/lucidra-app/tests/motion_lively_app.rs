@@ -131,6 +131,8 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             |s| {
                 let _ = s.update(Message::OpenSettings);
                 let _ = s.update(Message::SettingsPage(SettingsPage::Appearance));
+                // (a frame is drawn between the presses, or there is nothing to fade out)
+                let _ = s.update(Message::Tick(s.now + Duration::from_millis(16)));
                 let _ = s.update(Message::CloseModal);
             },
         ),
@@ -185,7 +187,7 @@ fn scenarios() -> Vec<(&'static str, Act)> {
         ("video speed menu (MENU)", |s| {
             use lucidra_app::video::{Menu, Msg};
             open_video(s);
-            let _ = s.update(Message::Video(Msg::Menu(Menu::Speed)));
+            let _ = s.update(Message::Video(Msg::Menu(Menu::More)));
         }),
         ("video subtitle menu, then closed (MENU)", |s| {
             use lucidra_app::video::{Menu, Msg};
@@ -271,7 +273,9 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
         }),
         ("drop target (APPEAR)", |s| {
-            let _ = s.update(Message::DropOver(true));
+            let _ = s.update(Message::DropOver(Some(
+                lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+            )));
         }),
     ]
 }

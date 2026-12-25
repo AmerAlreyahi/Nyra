@@ -5,7 +5,7 @@
 //! highlighted, its watched share drawn along the frame's foot; a click plays it. The card at the
 //! end of a film shows the next film's frame the same way. Pure: a function of `State`. Nothing
 //! here moves: the card fades in and out with the `next` fader, a row has no hover motion.
-use iced::widget::{Space, column, container, image, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Length, Padding, mouse};
 use lucidra_kit::icon::Icon;
 use lucidra_kit::scale::{half, len};
@@ -14,6 +14,7 @@ use lucidra_kit::tokens::Role;
 use lucidra_kit::{button, chrome, dir, text};
 use lucidra_library::ident::Id;
 
+use crate::app::links::LinkMsg;
 use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
 use crate::library::Thumb;
@@ -46,7 +47,7 @@ fn frame<'a>(
     let (w, h) = (len(w), len(h));
     let radius = half(6.0);
     let picture: Element<'a, Message> = match id.and_then(|id| state.library.thumbs.peek(id)) {
-        Some(Thumb::Picture { handle, .. }) => image(handle.clone())
+        Some(Thumb::Picture { handle, .. }) => lucidra_kit::fade::picture(handle.clone())
             .width(w)
             .height(h)
             .content_fit(iced::ContentFit::Cover)
@@ -177,7 +178,7 @@ fn row<'a>(
 
 /// The Up next tab for a film: its folder's films, the playing one highlighted. A film the
 /// library does not hold is the one row.
-pub fn up_next<'a>(state: &'a State) -> Element<'a, Message> {
+pub fn up_next<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let rows: Vec<Element<'a, Message>> = match v.list.is_empty() {
         true => {
@@ -200,14 +201,23 @@ pub fn up_next<'a>(state: &'a State) -> Element<'a, Message> {
             })
             .collect(),
     };
-    lucidra_kit::scroll::scroll(
+    let list = lucidra_kit::scroll::scroll(
         column(rows)
             .spacing(2)
             .padding(Padding::from(8.0))
             .width(Fill),
     )
-    .height(Fill)
-    .into()
+    .height(Fill);
+    // (playlist files: AC-PF-10)
+    let file = |words, m| {
+        lucidra_kit::option_list::floating_item(words, false, None, false, false, Message::Link(m))
+    };
+    let files = column![
+        lucidra_kit::option_list::floating_separator(),
+        file(s.p_open_list, LinkMsg::PickList),
+        file(s.p_save_list, LinkMsg::SaveList),
+    ];
+    column![list, container(files).padding(8)].into()
 }
 
 /// The card at the end of a film, bottom end above the bar (AC-NV-2): the next film's frame and

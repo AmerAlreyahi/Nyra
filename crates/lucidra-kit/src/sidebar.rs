@@ -2,7 +2,8 @@
 //! The library window's sidebar (sidebar G2, owner 2026-12-15, `design/canvas/Sidebar-Approved-G2.dc.html`):
 //! one floating nav card, a Collapse row on top (a normal row: icon and label), then titled groups
 //! of icon + label rows, each group folding under its title, and Trash and Settings at the bottom.
-//! Collapsed it is a 64 px icon rail built from the SAME rows: one tile per row, and each group
+//! Collapsed it is a 64 px icon rail built from the SAME rows (`sidebar_with`: one view at every
+//! width): one tile per row, and each group
 //! title is a hairline of exactly the title's height, so every icon sits at the same y in both
 //! modes (`TOP`, `ROW_H`, `ROW_SPACE` and `HEAD_H` are the one vertical grid).
 //!
@@ -16,10 +17,10 @@
 use std::time::Instant;
 
 use iced::widget::tooltip::Position;
-use iced::widget::{Space, button, column, container};
+use iced::widget::{Space, button, column, container, stack};
 use iced::{Border, Center, Element, Fill, Padding};
 
-use super::anim::{Expand, Look, Moving};
+use super::anim::{Expand, Look, Moving, between, over};
 use super::divider::{self, divider};
 use super::fade::{self, Shift};
 use super::focus;
@@ -28,8 +29,8 @@ use super::scroll::scroll;
 use super::text;
 use super::themes::{self, c};
 use super::tokens::{Role, radius};
-use super::tooltip::{Why, hint};
-use super::{dir, floating_card};
+use super::tooltip::{Why, hint_if};
+use super::{dir, floating_card, motion};
 
 /// The card's width, expanded and as the icon rail.
 pub const WIDTH: f32 = 256.0;
@@ -80,6 +81,14 @@ const HEAD: Role = Role {
     mono: false,
 };
 const HEAD_PAD: f32 = 8.0;
+/// The meter row's height, its bar's and its label.
+const METER_H: f32 = 46.0;
+const BAR_H: f32 = 3.0;
+const META_LABEL: Role = Role {
+    size: 11.5,
+    weight: iced::font::Weight::Medium,
+    mono: false,
+};
 const CHEVRON: f32 = 14.0;
 
 /// One destination.
@@ -100,6 +109,23 @@ pub struct Item<'a, M> {
     pub on_menu: Option<Box<dyn Fn(iced::Point, bool) -> M + 'a>>,
 }
 
+/// The footer's meter row above Trash (the Storage row: its name and figure over a thin bar). In
+/// the rail it is a bare glyph tile like the rows.
+pub struct Meter<'a, M> {
+    pub icon: Icon,
+    pub label: &'a str,
+    /// At the label's end ("412 GB library").
+    pub figure: String,
+    /// The bar's fill (0..=1).
+    pub share: f32,
+    /// Its card is open: the row keeps its pressed tone.
+    pub open: bool,
+    pub on_press: M,
+    pub id: &'static str,
+    /// The rail's tooltip and the screen-reader name.
+    pub tip: String,
+}
+
 /// A titled group of rows. A group without rows is not drawn at all.
 pub struct Group<'a, M> {
     pub label: &'a str,
@@ -115,6 +141,8 @@ pub struct Sidebar<'a, M> {
     pub groups: Vec<Group<'a, M>>,
     pub trash: Item<'a, M>,
     pub settings: Item<'a, M>,
+    /// A meter row above Trash (none: no row).
+    pub meter: Option<Meter<'a, M>>,
     /// The icon rail instead of the card.
     pub collapsed: bool,
     /// The top row's name ("Collapse" / "Expand": its label in the card, its tooltip in the
@@ -136,29 +164,56 @@ pub type Motion = (Expand, Instant);
 /// it, the layout beside it moves), `groups` (one per group, in order, drawn or not) fold and
 /// unfold the rows of a group by their height and opacity. A motion that is not moving changes
 /// nothing.
+///
+/// Card, rail and every frame between are ONE view, at `k` of its openness (0 = rail, 1 = card),
+/// so the last moving frame is the resting one and nothing is swapped: the card is laid out at
+/// its animated width (whole corners, whole pills, nothing clipped), words and counts fade
+/// before the width reaches them (`motion::SIDE_*`), and no tooltip shows while it moves.
 pub fn sidebar_with<'a, M: Clone + 'a>(
     s: Sidebar<'a, M>,
     side: Option<Motion>,
     groups: &[Option<Motion>],
 ) -> Element<'a, M> {
-    match side.filter(|(e, now)| e.moving(*now)) {
-        Some((e, now)) => {
-            // the card while it is wider than the rail, the rail at its width
-            let card = e.at(now) > 0.003;
-            let inner = match card {
-                true => expanded(s, groups),
-                false => rail(s),
-            };
-            e.width_from(now, RAIL, WIDTH, inner)
-        }
-        None => match s.collapsed {
-            false => expanded(s, groups),
-            true => rail(s),
-        },
+    let (k, moving) = match side.filter(|(e, now)| e.moving(*now)) {
+        Some((e, now)) => (e.at(now).min(1.0), true),
+        None => (f32::from(u8::from(!s.collapsed)), false),
+    };
+    let at = At {
+        k,
+        words: over(k, motion::SIDE_WORDS),
+        counts: over(k, motion::SIDE_COUNTS),
+        rail: 1.0 - over(k, motion::SIDE_RAIL),
+        moving,
+    };
+    view(s, groups, at)
+}
+
+/// Where the sidebar is between rail and card, and how much of each part shows.
+#[derive(Clone, Copy)]
+struct At {
+    k: f32,
+    words: f32,
+    counts: f32,
+    rail: f32,
+    moving: bool,
+}
+
+impl At {
+    /// A rail tile's tooltip: the rail at rest (in the card the row says its name).
+    fn tips(self) -> bool {
+        self.k <= 0.0 && !self.moving
     }
 }
 
-/// The top row: the Collapse / Expand toggle as an `Item` (the card draws it as a row).
+/// `build` at `alpha`; nothing is built at 0.
+fn part<'a, M: 'a>(alpha: f32, build: impl FnOnce() -> Element<'a, M>) -> Element<'a, M> {
+    match alpha > 0.0 {
+        true => fade::fade(alpha, Shift::NONE, build),
+        false => Space::new().into(),
+    }
+}
+
+/// The top row: the Collapse / Expand toggle as an `Item` (drawn as a row).
 fn toggle_item<'a, M>(label: &'a str, on: M) -> Item<'a, M> {
     Item {
         icon: Icon::PanelLeft,
@@ -172,26 +227,32 @@ fn toggle_item<'a, M>(label: &'a str, on: M) -> Item<'a, M> {
     }
 }
 
-fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) -> Element<'a, M> {
-    let toggle = hint(
-        row(toggle_item(s.toggle_label, s.on_toggle)),
-        s.toggle_label,
+fn view<'a, M: Clone + 'a>(
+    s: Sidebar<'a, M>,
+    motions: &[Option<Motion>],
+    at: At,
+) -> Element<'a, M> {
+    let toggle = row(
+        toggle_item(s.toggle_label, s.on_toggle),
         Why::Keys(s.toggle_keys),
-        side(),
+        !at.moving,
+        at,
     );
-    let mut list = column![toggle, Space::new().height(TOGGLE_GAP)].spacing(0);
+    let mut list = column![toggle, Space::new().height(TOGGLE_GAP)]
+        .spacing(0)
+        .width(Fill);
     for (i, g) in s.groups.into_iter().enumerate() {
         if g.items.is_empty() {
             continue;
         }
         let motion = motions.get(i).copied().flatten();
         let open = motion.map_or(g.open, |(e, _)| e.is_open());
-        list = list.push(title(g.label, open, g.on_toggle));
+        list = list.push(head(g.label, open, g.on_toggle, at));
         let full = g.items.len() as f32 * (ROW_H + ROW_SPACE);
         let rows = move |items: Vec<Item<'a, M>>| {
             let mut rows = column![].spacing(0);
             for it in items {
-                rows = rows.push(row(it));
+                rows = rows.push(row(it, Why::Icon, at.tips(), at));
                 rows = rows.push(Space::new().height(ROW_SPACE));
             }
             Element::from(rows)
@@ -207,63 +268,22 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) ->
             _ => {}
         }
     }
-    let foot = column![
-        row(s.trash),
-        Space::new().height(ROW_SPACE),
-        row(s.settings)
-    ];
-    card(
-        column![scroll(list).height(Fill), foot].into(),
-        Padding {
-            top: TOP,
-            right: 0.0,
-            bottom: BOTTOM,
-            left: 0.0,
-        },
-        WIDTH,
-    )
-}
-
-fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
-    let mut list = column![
-        railed(
-            toggle_item(s.toggle_label, s.on_toggle),
-            Why::Keys(s.toggle_keys)
-        ),
-        Space::new().height(TOGGLE_GAP)
-    ]
-    .spacing(0)
-    .width(Fill);
-    for g in s.groups.into_iter().filter(|g| !g.items.is_empty()) {
-        list = list.push(rule());
-        if g.open {
-            for it in g.items {
-                list = list.push(railed(it, Why::Icon));
-                list = list.push(Space::new().height(ROW_SPACE));
-            }
-        }
+    let mut foot = column![];
+    if let Some(m) = s.meter {
+        foot = foot.push(meter(m, at)).push(Space::new().height(ROW_SPACE));
     }
-    let foot = column![
-        railed(s.trash, Why::Icon),
-        Space::new().height(ROW_SPACE),
-        railed(s.settings, Why::Icon)
-    ];
-    card(
-        column![scroll(list).height(Fill), foot].into(),
-        Padding {
+    let foot = foot
+        .push(row(s.trash, Why::Icon, at.tips(), at))
+        .push(Space::new().height(ROW_SPACE))
+        .push(row(s.settings, Why::Icon, at.tips(), at));
+    floating_card::floating_card(column![scroll(list).height(Fill), foot])
+        .padding(Padding {
             top: TOP,
             right: 0.0,
             bottom: BOTTOM,
             left: 0.0,
-        },
-        RAIL,
-    )
-}
-
-fn card<'a, M: 'a>(inner: Element<'a, M>, pad: Padding, width: f32) -> Element<'a, M> {
-    floating_card::floating_card(inner)
-        .padding(pad)
-        .width(width)
+        })
+        .width(between(RAIL, WIDTH, at.k))
         .height(Fill)
         .into()
 }
@@ -283,7 +303,23 @@ fn lined<'a, M: 'a>(bar: Element<'a, M>, tile: Element<'a, M>) -> Element<'a, M>
     .into()
 }
 
-/// A group title (28 high): the upper-case label and, at the line's end, the chevron (down while
+/// A group's title line (28 high), which in the rail is a hairline of the same height.
+fn head<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M, at: At) -> Element<'a, M> {
+    stack![
+        container(part(at.words, || title(label, open, on)))
+            .width(Fill)
+            .height(HEAD_H),
+        container(part(at.rail, rule))
+            .width(Fill)
+            .height(HEAD_H)
+            .align_x(dir::start()),
+    ]
+    .width(Fill)
+    .height(HEAD_H)
+    .into()
+}
+
+/// A group title: the upper-case label and, at the line's end, the chevron (down while
 /// open, toward the reading direction while folded). The whole line is the button.
 fn title<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M> {
     let chevron = match open {
@@ -310,8 +346,10 @@ fn title<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M>
     )
 }
 
-/// An expanded row (36 high): the glyph in its cell, the label, the count.
-fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
+/// A row (36 high): the glyph in its cell, the label, the count. In the rail only the glyph is
+/// left, in a tile whose padding and cell put it where the card has it, with its name (`why`) as
+/// a tooltip while `tip`.
+fn row<'a, M: Clone + 'a>(it: Item<'a, M>, why: Why<'a>, tip: bool, at: At) -> Element<'a, M> {
     let lit = lit_of(&it);
     let active = lit >= 0.5;
     let (role, ink) = match active {
@@ -320,10 +358,19 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
     };
     // (the label takes the row's room and is cut with "…" before it reaches the count or the
     // card's edge: a long name, or a long Arabic one, never touches the edge)
-    let mut parts: Vec<Element<'a, M>> =
-        vec![glyph_cell(&it, active), text::line(role, it.label, ink)];
-    if let Some(count) = it.count {
-        parts.push(figure(count));
+    let mut parts: Vec<Element<'a, M>> = vec![glyph_cell(&it, active)];
+    // (the words leave the row altogether once faded: in the rail's tile there is no room for
+    // them or for the space before them)
+    if at.words > 0.0 {
+        let label = it.label;
+        parts.push(
+            container(part(at.words, || text::line(role, label, ink)))
+                .width(Fill)
+                .into(),
+        );
+        if let (Some(count), true) = (it.count, at.counts > 0.0) {
+            parts.push(part(at.counts, || figure(count)));
+        }
     }
     let b = button(
         dir::row(parts)
@@ -335,10 +382,122 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
     .height(ROW_H)
     .padding(dir::pad(Padding::ZERO.left(ROW_PAD).right(ROW_PAD)))
     .style(move |_, status| quiet_with(lit, status));
-    lined(
-        bar_lit(lit),
-        with_menu(stop(b, it.on_press, it.id), it.on_menu, true),
+    let pill = with_menu(stop(b, it.on_press, it.id), it.on_menu, at.k > 0.0);
+    lined(bar_lit(lit), hint_if(tip, pill, it.label, why, side()))
+}
+
+/// The meter row (the board's footer F2): name and figure on one line, a 3 px bar under them, in
+/// a tinted box (46 high) that takes the row's hover and pressed tones. In the rail it is a glyph
+/// tile like the rows', its tooltip the figure's words; between, the box's height and what is in
+/// it cross over.
+fn meter<'a, M: Clone + 'a>(m: Meter<'a, M>, at: At) -> Element<'a, M> {
+    let lit = f32::from(u8::from(m.open));
+    let (label, figure, share) = (m.label, m.figure, m.share.clamp(0.0, 1.0));
+    let words = part(at.counts, || meter_words(label, figure, share));
+    let glyph = m.icon;
+    let tint = move || match lit > 0.5 {
+        true => c().accent,
+        false => c().text_sub,
+    };
+    let glyph = part(1.0 - over(at.k, motion::SIDE_GLYPH), move || {
+        container(icon::icon(glyph, GLYPH).color(tint()))
+            .center_x(RAIL_TILE)
+            .center_y(ROW_H)
+            .into()
+    });
+    let k = at.k;
+    let b = button(
+        stack![
+            container(words).width(Fill).height(Fill),
+            container(glyph)
+                .width(Fill)
+                .height(Fill)
+                .align_x(dir::start()),
+        ]
+        .width(Fill)
+        .height(Fill),
     )
+    .width(Fill)
+    .height(between(ROW_H, METER_H, k))
+    .padding(0)
+    .style(move |_, status| meter_style(lit, status, k));
+    // (the open card's mark is the rail's; in the card the box's tint says it)
+    lined(
+        part(at.rail, || bar_lit(lit)),
+        super::tooltip::pilled(
+            stop(b, m.on_press, Some(m.id)),
+            at.tips().then_some(m.tip),
+            side(),
+        ),
+    )
+}
+
+/// What the meter's box says in the card.
+fn meter_words<'a, M: 'a>(label: &'a str, figure: String, share: f32) -> Element<'a, M> {
+    let line = dir::row([
+        text::line(META_LABEL, label, themes::nav_ink()),
+        text::own(Role::ROW_DESC, figure).color(c().text_sub).into(),
+    ])
+    .align_y(Center);
+    let portion = |v: f32| iced::Length::FillPortion((v * 1000.0).round().max(1.0) as u16);
+    let mut parts: Vec<Element<'a, M>> = Vec::new();
+    if share > 0.001 {
+        parts.push(
+            container(Space::new().height(BAR_H))
+                .width(portion(share))
+                .style(|_| {
+                    container::Style::default()
+                        .background(c().accent)
+                        .border(Border::default().rounded(radius::FULL))
+                })
+                .into(),
+        );
+    }
+    if share < 0.999 {
+        parts.push(Space::new().width(portion(1.0 - share)).into());
+    }
+    let bar = container(dir::row(parts).height(BAR_H))
+        .width(Fill)
+        .style(|_| {
+            container::Style::default()
+                .background(c().hover)
+                .border(Border::default().rounded(radius::FULL))
+        });
+    container(
+        column![line, Space::new().height(7), bar]
+            .align_x(dir::start())
+            .width(Fill),
+    )
+    .width(Fill)
+    .padding(Padding {
+        top: 9.0,
+        right: 12.0,
+        bottom: 0.0,
+        left: 12.0,
+    })
+    .into()
+}
+
+/// The meter's box: a faint tint at rest (gone with the card, `k`), the row's tones under the
+/// cursor and while open.
+fn meter_style(lit: f32, status: button::Status, k: f32) -> button::Style {
+    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let tint = themes::selected();
+    button::Style {
+        background: Some(match (lit > 0.5, hot) {
+            (true, _) => tint.into(),
+            (false, true) => c().hover.into(),
+            // (OLED: black on black, no fill at rest; AC-OLED-4)
+            _ if themes::oled() => iced::Color::TRANSPARENT.into(),
+            _ => iced::Color {
+                a: c().hover.a * 0.5 * k,
+                ..c().hover
+            }
+            .into(),
+        }),
+        border: Border::default().rounded(ROW_RADIUS),
+        ..button::Style::default()
+    }
 }
 
 /// The glyph, centred in its cell (the same cell in the card's row and the rail's tile).
@@ -390,32 +549,6 @@ pub fn bar_lit<'a, M: 'a>(lit: f32) -> Element<'a, M> {
         .into()
 }
 
-/// A rail tile: a row's pill at the rail's width, its glyph centred, the active bar at the card's
-/// start edge, its name as a tooltip (`why`: its keys, or just the name).
-fn railed<'a, M: Clone + 'a>(it: Item<'a, M>, why: Why<'a>) -> Element<'a, M> {
-    let lit = lit_of(&it);
-    let active = lit >= 0.5;
-    let b = button(
-        container(icon::icon(it.icon, GLYPH).color(match active {
-            true => c().accent,
-            false => c().text_sub,
-        }))
-        .center(Fill),
-    )
-    .width(RAIL_TILE)
-    .height(ROW_H)
-    .padding(0)
-    .style(move |_, status| quiet_with(lit, status));
-    let label = it.label;
-    let tile = hint(
-        with_menu(stop(b, it.on_press, it.id), it.on_menu, false),
-        label,
-        why,
-        side(),
-    );
-    lined(bar_lit(lit), tile)
-}
-
 /// A count ("12,480"): `text_sub`, in its own (left to right) direction in both languages (spec
 /// §6.2: numbers never mirror).
 fn figure<'a, M: 'a>(s: &'a str) -> Element<'a, M> {
@@ -430,7 +563,7 @@ fn rule<'a, M: 'a>() -> Element<'a, M> {
         Space::new().height(HEAD_H - RULE_AT - divider::WIDTH),
     ]
     .align_x(Center)
-    .width(Fill)
+    .width(RAIL)
     .into()
 }
 
@@ -483,3 +616,11 @@ fn quiet_with(lit: f32, status: button::Status) -> button::Style {
 #[cfg(test)]
 #[path = "sidebar_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sidebar_meter_tests.rs"]
+mod meter_tests;
+
+#[cfg(test)]
+#[path = "sidebar_motion_tests.rs"]
+mod motion_tests;

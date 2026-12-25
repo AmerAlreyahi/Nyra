@@ -25,6 +25,11 @@ pub fn cache_dir() -> Option<PathBuf> {
     })
 }
 
+/// The user's Pictures folder (where a film's saved pictures go).
+pub fn pictures_dir() -> Option<PathBuf> {
+    dirs::picture_dir()
+}
+
 /// Where the single-instance lock and socket live (ADR 0015), a per-user folder: Linux
 /// `$XDG_RUNTIME_DIR` (0700, per login), else the cache folder; Windows the data folder (the pipe
 /// itself is named, not a file); macOS the cache folder (`~/Library/Caches/nyra`).

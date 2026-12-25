@@ -120,7 +120,7 @@ fn subtitles_menu(s: &mut State) {
 
 fn speed_menu(s: &mut State) {
     s.video.over.set(0, true);
-    s.video.menu = Some(Menu::Speed);
+    s.video.menu = Some(Menu::More);
 }
 
 /// The 8 s resume countdown with 3 s gone (the design's moment).
@@ -355,9 +355,71 @@ fn ac_video_7_audio_menu() {
     });
 }
 
+/// AC-PF-11: the pages behind the menus' rows (`design/canvas/player-v04`).
 #[test]
-fn ac_video_6_speed_menu() {
-    check("speed-menu", REVIEW, |s, _| speed_menu(s));
+fn ac_pf_11_the_pages_of_the_picture_and_the_sound() {
+    use lucidra_app::video::{Knob, Msg, Tune};
+    let tune = |s: &mut State, t: Tune| {
+        let _ = s.update(Message::Video(Msg::Tune(t)));
+    };
+    check("page-picture", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Picture);
+        tune(s, Tune::Knob(Knob::Brightness, 30));
+        tune(s, Tune::Knob(Knob::Contrast, -40));
+        tune(s, Tune::Knob(Knob::Colour, 80));
+    });
+    check("page-equaliser", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Equaliser);
+        tune(s, Tune::Preset(lucidra_core::film::Preset::Night));
+    });
+    check("page-output", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Output);
+        s.video.outputs = ["Speakers (Realtek Audio)", "Headphones (USB)"]
+            .map(|w| (w.to_string(), w.to_string()))
+            .to_vec();
+    });
+}
+
+#[test]
+fn ac_pf_11_the_pages_of_the_subtitles() {
+    check("page-second", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Second);
+    });
+    check("page-sub-style", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::SubStyle);
+        s.settings.video.sub_style.colour = lucidra_core::film::SubColour::Yellow;
+        s.settings.video.sub_style.boxed = true;
+    });
+}
+
+/// AC-PF-7, AC-PF-8, AC-PF-9: louder than the film, a picture saved, a link asked for.
+#[test]
+fn ac_pf_11_the_notes_and_the_link() {
+    check("volume-boost", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.settings.player.volume = 130;
+        s.video.volume_note = Some(Instant::now());
+    });
+    check("picture-saved", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        let still = s.video.still.clone().unwrap();
+        s.video.test_saved(still);
+    });
+    check("open-link", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.modal = lucidra_app::app::Modal::OpenLink;
+        s.link.text = "https://example.com/live/coast.m3u8".into();
+    });
+}
+
+#[test]
+fn design_a_the_settings_menu() {
+    check("settings-menu", REVIEW, |s, _| speed_menu(s));
 }
 
 #[test]
@@ -461,12 +523,20 @@ fn ac_ctx_1_video_stage_rows() {
     assert_eq!(
         rows,
         [
-            Pause, Speed, Audio, Subtitles, VideoSize, FullScreen, OpenFile
+            Pause,
+            Speed,
+            Audio,
+            Subtitles,
+            VideoSize,
+            FullScreen,
+            HideControls,
+            OpenFile,
+            OpenLink
         ]
     );
     assert_eq!(
         s.ctx.as_ref().unwrap().breaks(),
-        [false, true, false, false, false, false, true]
+        [false, true, false, false, false, false, false, true, false]
     );
     s.video.paused = true;
     s.video.tracks.retain(|t| t.kind != TrackKind::Audio);
@@ -481,7 +551,16 @@ fn ac_ctx_1_video_stage_rows() {
         .collect();
     assert_eq!(
         rows,
-        [Play, Speed, Subtitles, VideoSize, FullScreen, OpenFile]
+        [
+            Play,
+            Speed,
+            Subtitles,
+            VideoSize,
+            FullScreen,
+            HideControls,
+            OpenFile,
+            OpenLink
+        ]
     );
 }
 
@@ -673,6 +752,22 @@ fn ac_nv_4_up_next_wide() {
     check_all("nv-list-wide", Size::new(1440.0, 900.0), list_open);
 }
 
+/// Owner 2026-12-23 ("motions arent smooth"): the panel 80 ms into its entrance: the pictures are
+/// as faint as the words and the card, all of it the same way from its place.
+#[test]
+fn owner_2026_12_23_up_next_coming_in() {
+    use lucidra_app::app::Message;
+    check("nv-list-coming", Size::new(1440.0, 900.0), |s, dir| {
+        folder(s, dir);
+        settle(s);
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let _ = s.update(Message::Current(lucidra_app::current::Msg::Panel));
+        let _ = s.update(Message::Tick(s.now + std::time::Duration::from_millis(80)));
+        assert!((0.2..0.9).contains(&s.fades.panel.alpha()));
+    });
+}
+
 /// AC-NV-6: a medium window (1000 px): the panel floats over the picture's end, above the bar.
 #[test]
 fn ac_nv_6_up_next_1000() {
@@ -826,14 +921,15 @@ fn ac_vz_6_video_size_menu_in_more() {
     });
 }
 
-/// The wide bar's `⋯` opens the same menu as the narrow bar's: a click somewhere on the bar's end
-/// sends `Menu::More`, and the menu it opens lists Video size and speed.
+/// The bar's playback settings button: a click somewhere on the bar's end sends `Menu::More`, and
+/// the menu it opens lists Video size and speed.
 fn more_clicks(s: &State, size: Size) -> usize {
     use lucidra_app::app::Message;
     use lucidra_app::video::Msg;
-    // (the card is centred, 24 px off each side, at most 1200: its end edge; `⋯` is the second
-    // button from it)
-    let end = (size.width + (size.width - 48.0).min(1200.0)) / 2.0;
+    // (the card is centred, 24 px off each side, at most 1040 or 62 % of a wide window: its end
+    // edge; the settings are the third button from it)
+    let card = (size.width - 48.0).min((size.width * 0.62).clamp(1040.0, 1600.0));
+    let end = (size.width + card) / 2.0;
     let points: Vec<iced::Point> = (0..9)
         .flat_map(|r| (0..14).map(move |c| (r, c)))
         .map(|(r, c)| {
@@ -849,7 +945,7 @@ fn more_clicks(s: &State, size: Size) -> usize {
         .count()
 }
 
-/// AC-MORE-1: the wide bar has `⋯` at its end (1280 and 1920 wide), and its menu is the narrow
+/// AC-MORE-1: the bar has the playback settings at its end (1280 and 1920 wide), and the menu is the narrow
 /// bar's own: Video size and speed rows.
 #[test]
 fn ac_more_1_the_wide_bar_has_more() {
@@ -857,13 +953,17 @@ fn ac_more_1_the_wide_bar_has_more() {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr, size);
         s.video.over.set(0, true);
         assert!(!s.video.narrow());
-        assert!(more_clicks(&s, size) > 0, "{size:?}: no ⋯ on the bar");
+        assert!(
+            more_clicks(&s, size) > 0,
+            "{size:?}: no settings on the bar"
+        );
         s.video.menu = Some(Menu::More);
         let words = lucidra_kit::testing::shot::texts(lucidra_app::view::view(&s));
         let t = lucidra_app::i18n::s();
         for w in [t.p_video_size, t.p_speed, t.p_ab_loop] {
             assert!(
-                words.iter().any(|x| x == w),
+                // (speed is a heading there, in capitals)
+                words.iter().any(|x| x.to_lowercase() == w.to_lowercase()),
                 "{size:?}: {w} not in {words:?}"
             );
         }
@@ -898,4 +998,85 @@ fn ac_vz_6_video_size_submenu_of_the_picture_menu() {
     };
     check("ctx-stage-size", REVIEW, prepare);
     check_oled("ctx-stage-size", prepare);
+}
+
+/// Player review 7: a dialog over the film has one set of window buttons (its own, over the
+/// dim), not a second one under them. Seen as the glyphs in the top corner, over the film's
+/// black letterbox: one glyph's height, not two sets' offset ones.
+#[test]
+fn review_one_set_of_window_buttons_under_a_dialog() {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    let settings = Modal::Settings(lucidra_app::app::SettingsPage::Player);
+    for (modal, theme) in [
+        (Modal::Shortcuts, ThemeId::Sapphire),
+        (settings, ThemeId::Sapphire),
+        // (a light app theme too: the glyphs stay light over the film)
+        (Modal::Shortcuts, ThemeId::Daylight),
+        (settings, ThemeId::Daylight),
+    ] {
+        let mut s = state(theme, Direction::Ltr, REVIEW);
+        s.modal = modal;
+        let (w, _, px) = testing::render_rgba(
+            || lucidra_app::view::view(&s),
+            REVIEW,
+            1.0,
+            theme,
+            Direction::Ltr,
+        );
+        let rows: Vec<u32> = (4..40)
+            .filter(|y| {
+                (w - 116..w - 6).any(|x| {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i..i + 3].iter().any(|c| *c > 60)
+                })
+            })
+            .collect();
+        let tall = rows.last().zip(rows.first()).map_or(0, |(l, f)| l - f + 1);
+        assert!(
+            (1..=14).contains(&tall),
+            "{modal:?} {}: {rows:?}",
+            theme.id()
+        );
+    }
+}
+
+/// Six chapters, the last start past the played part (the seek bar's segments).
+fn chapters(s: &mut State) {
+    let share = |f: f32| (DURATION as f32 * f, None);
+    s.video.chapters = [0.0, 0.17, 0.31, 0.52, 0.74, 0.9].map(share).to_vec();
+}
+
+/// Idea B of the approved design (Settings › Player › Player controls › Full width).
+#[test]
+fn design_b_the_full_width_bar() {
+    let wide = |s: &mut State, _| {
+        s.settings.player.bar = lucidra_core::settings_v02::BarStyle::Wide;
+        chapters(s);
+    };
+    check("bar-wide", REVIEW, wide);
+    check("bar-wide-narrow", MIN, wide);
+}
+
+/// Idea A with chapters, and on a very wide screen (the owner's 32:9): a longer seek bar.
+#[test]
+fn design_a_the_card_with_chapters() {
+    check("bar-chapters", REVIEW, |s, _| chapters(s));
+    check("bar-ultrawide", Size::new(2560.0, 720.0), |s, _| {
+        chapters(s)
+    });
+}
+
+/// With the controls away: a key's words and the loading sign still show.
+#[test]
+fn design_a_words_and_the_loading_sign_without_the_controls() {
+    check("words-and-loading", REVIEW, |s, _| {
+        s.video.chrome = false;
+        s.video.test_wait();
+        s.settings.appearance.reduce_motion = true; // (the arc at its place)
+        s.video.said = Some("\u{2066}+5 s · 0:12:46\u{2069}".into());
+        s.video.volume_note = Some(Instant::now());
+        s.now = Instant::now();
+    });
 }

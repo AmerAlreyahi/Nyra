@@ -74,7 +74,13 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
     let free = status == event::Status::Ignored;
     match event {
         Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Held(m)),
-        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modified_key,
+            modifiers,
+            physical_key,
+            ..
+        }) => match key.as_ref() {
             // the hardware media keys: whatever has the focus, whichever route is shown
             Key::Named(n) if os_media::media_key(n).is_some() => {
                 os_media::media_key(n).map(|ev| Message::OsMedia(os_media::Msg::Event(ev)))
@@ -125,14 +131,16 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
             Key::Named(Named::ArrowDown) if free && modifiers.is_empty() => {
                 Some(Message::SearchMove(1))
             }
-            Key::Character(c) if modifiers.command() && !modifiers.alt() => {
+            _ if modifiers.command() && !modifiers.alt() => {
+                let c = crate::keys::latin(&key, physical_key)?.to_string();
+                let c = c.as_str();
                 if let Some(step) = crate::zoom::keys::step_of(c, modifiers) {
                     return Some(Message::Zoom(crate::zoom::Msg::Key(step)));
                 }
                 if let Some(v) = lucidra_core::music_view::MusicView::of_key(c) {
                     return Some(Message::MusicView(v));
                 }
-                match c.to_lowercase().as_str() {
+                match c {
                     "b" => Some(Message::ToggleSidebar),
                     "," => Some(Message::OpenSettings),
                     "k" | "f" => Some(Message::FocusSearch),
@@ -141,27 +149,36 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                         Some(Message::Current(current::Msg::Toggle))
                     }
                     "o" => Some(Message::Open),
+                    // (VLC's "Open network stream")
+                    "n" if !modifiers.shift() => Some(Message::Link(super::links::LinkMsg::Ask)),
                     // (a text field's own Ctrl+C copies its text: only when none has the focus)
                     "c" if free && !modifiers.shift() => Some(Message::CopyKey),
+                    // Select all and Undo (a field's own Ctrl+A / Ctrl+Z keep the key: `free`)
+                    "a" if free && !modifiers.shift() => {
+                        Some(Message::Select(crate::select::Msg::AllKey))
+                    }
+                    "z" if free && !modifiers.shift() => {
+                        Some(Message::Undo(crate::undo::Msg::Last))
+                    }
                     _ => None,
                 }
             }
-            Key::Character("?") if free && !modifiers.command() => Some(Message::ToggleShortcuts),
-            Key::Character(c) if free && !modifiers.command() => {
-                let k = match (
-                    c.to_lowercase().as_str(),
-                    modifiers.alt(),
-                    modifiers.shift(),
-                ) {
-                    ("k", false, false) => PlayerKey::PlayPause,
-                    ("j", false, false) => PlayerKey::SeekBack,
-                    ("l", false, false) => PlayerKey::SeekForward,
-                    ("n", false, false) => PlayerKey::Next,
-                    ("n", false, true) => PlayerKey::Previous,
-                    ("m", false, false) => PlayerKey::Mute,
-                    ("q", false, false) => PlayerKey::FocusQueue,
-                    ("s", true, false) => PlayerKey::Shuffle,
-                    ("r", true, false) => PlayerKey::Repeat,
+            _ if free && !modifiers.command() => {
+                if crate::keys::is_question(&key, &modified_key) {
+                    return Some(Message::ToggleShortcuts);
+                }
+                let c = crate::keys::latin(&key, physical_key)?;
+                let k = match (c, modifiers.alt(), modifiers.shift()) {
+                    ('k', false, false) => PlayerKey::PlayPause,
+                    ('j', false, false) => PlayerKey::SeekBack,
+                    ('l', false, false) => PlayerKey::SeekForward,
+                    // (with Shift as YouTube has them, without as VLC: owner 2026-12-23)
+                    ('n', false, _) => PlayerKey::Next,
+                    ('p', false, _) => PlayerKey::Previous,
+                    ('m', false, false) => PlayerKey::Mute,
+                    ('q', false, false) => PlayerKey::FocusQueue,
+                    ('s', true, false) => PlayerKey::Shuffle,
+                    ('r', true, false) => PlayerKey::Repeat,
                     _ => return None,
                 };
                 Some(Message::PlayerKey(k))
@@ -186,8 +203,10 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
         Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
         Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
-        Event::Window(window::Event::FileHovered(_)) => Some(Message::DropOver(true)),
-        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DropOver(false)),
+        Event::Window(window::Event::FileHovered(path)) => Some(Message::DropOver(Some(
+            lucidra_platform::dropped::Held::Files(path, 1),
+        ))),
+        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DropOver(None)),
         _ => None,
     }
 }

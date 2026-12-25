@@ -15,8 +15,6 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         Route::Videos,
         Route::Duplicates,
         Route::Wallpapers,
-        Route::Storage,
-        Route::Trash,
     ];
     for lang in &LANGUAGES {
         let s = lang.strings;
@@ -26,8 +24,6 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
             Soon::Videos => (s.soon_videos, s.soon_videos_d),
             Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
             Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
-            Soon::Storage => (s.soon_storage, s.soon_storage_d),
-            Soon::Trash => (s.soon_trash, s.soon_trash_d),
         };
         let mut heads = Vec::new();
         for r in placeholders {
@@ -43,9 +39,10 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         }
         heads.sort();
         heads.dedup();
+        // (5 since Storage (#78) and Trash (#86) became real pages: one per `Soon` arm above)
         assert_eq!(
             heads.len(),
-            7,
+            5,
             "{}: one heading per kind of page",
             lang.code
         );

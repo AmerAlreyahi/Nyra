@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Undo (AC-TR-2): the toast that takes the last trashes, or the last rename, back for 8 s.
+//! Undo of the Viewer's own edits (AC-TR-2): the toast that takes the last rename, or the wallpaper,
+//! back for 8 s. A trash is not here: every trash (the Viewer's too) is on the app's one stack
+//! (`crate::undo`, docs/specs/selection.md AC-SEL-6).
 use super::*;
 
 /// One thing Undo can take back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
-    /// `path` went to the trash from this place of the folder.
-    Trashed {
-        path: PathBuf,
-        at: usize,
-    },
     Renamed {
         from: PathBuf,
         to: PathBuf,
@@ -46,7 +43,7 @@ impl Undo {
         !self.entries.is_empty()
     }
 
-    /// The toast: "Renamed" for a rename, else how many trashes in a row it takes back.
+    /// The toast: "Renamed" for a rename, "Set as wallpaper" for a wallpaper.
     pub fn line(&self) -> Option<Line> {
         let last = self.entries.last()?;
         Some(match last {
@@ -56,15 +53,6 @@ impl Undo {
             Entry::Renamed { .. } => Line::Undo {
                 renamed: true,
                 count: 1,
-            },
-            Entry::Trashed { .. } => Line::Undo {
-                renamed: false,
-                count: self
-                    .entries
-                    .iter()
-                    .rev()
-                    .take_while(|e| is_trash(e))
-                    .count(),
             },
         })
     }
@@ -79,35 +67,17 @@ impl Undo {
         }
     }
 
-    /// What Undo takes back and forgets: the run of trashes the toast counts (newest first, the
-    /// order to put them back in), or the one rename.
+    /// What Undo takes back and forgets: the last rename or wallpaper.
     pub fn take(&mut self) -> Vec<Entry> {
-        let run = match self.entries.last() {
-            Some(Entry::Trashed { .. }) => self
-                .entries
-                .iter()
-                .rev()
-                .take_while(|e| is_trash(e))
-                .count(),
-            Some(Entry::Renamed { .. } | Entry::Wallpaper { .. }) => 1,
-            None => 0,
-        };
-        let from = self.entries.len() - run;
-        let mut taken = self.entries.split_off(from);
-        taken.reverse();
-        taken
+        self.entries.pop().into_iter().collect()
     }
 }
 
-fn is_trash(e: &Entry) -> bool {
-    matches!(e, Entry::Trashed { .. })
-}
-
 impl Viewer {
-    /// Ctrl+Z or the toast's Undo: put back what the toast counts.
+    /// Ctrl+Z or the toast's Undo: take back the last rename or wallpaper.
     pub(super) fn undo(&mut self) -> Task<Msg> {
         // (not while the name field has the keys, nor while a job is still running)
-        if self.edits.busy || self.edits.renaming.is_some() {
+        if self.at_work() || self.edits.renaming.is_some() {
             return Task::none();
         }
         let taken = self.edits.undo.take();
@@ -128,39 +98,22 @@ impl Viewer {
                     jobs::wallpaper_back(&*desktop, previous)
                 })
             }
-            Entry::Trashed { .. } => {
-                let each = taken
-                    .into_iter()
-                    .filter_map(|e| match e {
-                        Entry::Trashed { path, at } => Some((path, at)),
-                        Entry::Renamed { .. } | Entry::Wallpaper { .. } => None,
-                    })
-                    .collect();
-                self.spawn(Some(Op::Restore), move || jobs::restore(each))
-            }
         }
     }
 
-    /// Files came back from the trash: each returns to its place in the folder, the Viewer shows
-    /// the one trashed last, the library gets them again; a failure is said, the rest still come.
-    pub(super) fn restored(
-        &mut self,
-        each: Vec<(PathBuf, usize, Result<(), Failure>)>,
-        fx: &mut Effects,
-    ) -> Task<Msg> {
+    /// Files came back from the trash (the app's Undo put them): each returns to its place in the
+    /// folder, and the Viewer shows the one trashed last. A Viewer that is closed shows nothing.
+    pub fn put_back(&mut self, each: Vec<(PathBuf, usize, Result<(), Failure>)>) -> Task<Msg> {
         let mut shown = None;
         for (path, at, result) in each {
-            match result {
-                Err(why) => self.failed(Op::Restore, why),
-                Ok(()) => {
-                    fx.changed.push(Change::Added(path.clone()));
-                    // (Undo is gone once the Viewer closes: only an open Viewer takes it back in)
-                    if self.shown && !self.files.contains(&path) && self.in_this_folder(&path) {
-                        let at = at.min(self.files.len());
-                        self.files.insert(at, path.clone());
-                        shown.get_or_insert(path);
-                    }
-                }
+            if result.is_ok()
+                && self.shown
+                && !self.files.contains(&path)
+                && self.in_this_folder(&path)
+            {
+                let at = at.min(self.files.len());
+                self.files.insert(at, path.clone());
+                shown.get_or_insert(path);
             }
         }
         // (the first restored is the one trashed last: where the user was)

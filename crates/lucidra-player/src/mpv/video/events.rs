@@ -3,6 +3,29 @@
 
 use super::*;
 
+/// How mpv may open what it is about to.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    Link,
+    /// A file, once it was looked at ([`refuse`]).
+    File,
+    Refused(&'static str),
+}
+
+/// Only what the app asked for (its path, and as mpv was given it) is opened, whatever a file or a list on
+/// the net leads mpv to next. Decided by the names alone: looking at a path on another computer signs in to
+/// it, on Windows, so nothing refused here may be looked at.
+pub(super) fn way(asked: Option<(&Path, &CStr)>, next: &CStr) -> Way {
+    match asked {
+        Some((file, _)) if film::is_link(file) => match film::is_link(&c_path(next)) {
+            true => Way::Link,
+            false => Way::Refused("a link that leads to a file"),
+        },
+        Some((_, given)) if given == next => Way::File,
+        _ => Way::Refused("not what was asked for"),
+    }
+}
+
 /// mpv's `on_load` hook (event thread, mpv waits): a file that must not be opened is pointed at
 /// nothing and reported failed at once; else the subtitles named like it are set as its
 /// `sub-files` (instead of mpv's `sub-auto`, which loads every match, however many or large).
@@ -11,7 +34,13 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
         return;
     };
     let path = c_path(&name);
-    if let Some(why) = refuse(&path) {
+    let asked = core.shared().load.clone();
+    let why = match way(asked.as_ref().map(|l| (l.file.as_path(), &*l.path)), &name) {
+        Way::Link => return link(core, api, &path),
+        Way::File => refuse(&path),
+        Way::Refused(why) => Some(why),
+    };
+    if let Some(why) = why {
         // (an unknown protocol fails at once, without touching the disk or the network)
         let nothing = c"lucidra-refused://";
         let mut p = nothing.as_ptr();
@@ -36,6 +65,7 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
         }
         return;
     }
+    quick::on_load(core, api, &path);
     let subs = subtitles_for(&path);
     if subs.is_empty() {
         return;
@@ -73,6 +103,63 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
     };
 }
 
+/// What a link needs and a file must not have.
+fn link(core: &Core, api: &ffi::VideoApi, path: &Path) {
+    for (name, value) in [
+        (c"file-local-options/network-timeout", c"20"),
+        // (mpv keeps 150 MB ahead and 50 behind of a link: a minute or so of 4K is plenty)
+        (c"file-local-options/demuxer-max-bytes", c"48MiB"),
+        (c"file-local-options/demuxer-max-back-bytes", c"16MiB"),
+        // (what a list names; which of it is opened is `on_load`'s to say)
+        (c"file-local-options/access-references", c"yes"),
+    ] {
+        quick::set(core, api, name, value);
+    }
+    // A radio's small list: read as that and nothing else; its first entry comes back through `on_load`.
+    // ponytail: known by its name; a list under another name does not play. Look at its type if asked for.
+    let list = path.to_string_lossy();
+    let list = list.split(['?', '#']).next().unwrap_or_default();
+    if [".m3u", ".pls"]
+        .iter()
+        .any(|e| list.to_lowercase().ends_with(e))
+    {
+        quick::set(core, api, c"file-local-options/demuxer", c"playlist");
+        return;
+    }
+    // All else is FFmpeg's to read, not mpv's own formats that name files (EDL, cue): a live stream is a
+    // list of pieces, and FFmpeg keeps to these kinds of address for them, never a file. (`%n%`: mpv's
+    // quoting of a value with commas in it.)
+    const NET: &str = "http,https,tls,tcp,udp,rtp,rtsp,rtmp,rtmps,mmsh,mmst,httpproxy,crypto,data";
+    let only = cstring(&format!("protocol_whitelist=%{}%{NET}", NET.len()));
+    quick::set(core, api, c"file-local-options/demuxer", c"lavf");
+    quick::set(core, api, c"file-local-options/demuxer-lavf-o", &only);
+}
+
+/// mpv's `on_preloaded` hook: the film's tracks are known, its decoders not made yet.
+fn on_preloaded(core: &Core, api: &ffi::VideoApi) {
+    let of = |i: i64, what: &str| cstring(&format!("track-list/{i}/{what}"));
+    let tracks = (core.get_i64(c"track-list/count").unwrap_or(0)).clamp(0, 64);
+    let largest = (0..tracks)
+        .filter_map(|i| {
+            Some((
+                core.get_i64(&of(i, "demux-w"))?,
+                core.get_i64(&of(i, "demux-h"))?,
+            ))
+        })
+        .max_by_key(|(w, h)| w * h);
+    if let Some(n) = largest.and_then(|(w, h)| decoder_threads(w, h)) {
+        let n = cstring(&n.to_string());
+        quick::set(core, api, c"file-local-options/vd-lavc-threads", &n);
+    }
+}
+
+/// How many threads decode a film of this size; `None`: mpv's own choice, one per core. Each holds
+/// pictures of its own: a Full HD film the graphics card does not decode kept 72 MB on a 20-core PC for
+/// threads it has no work for (2026-12-24). A larger film needs them.
+pub(super) fn decoder_threads(w: i64, h: i64) -> Option<u32> {
+    (w > 0 && h > 0 && w * h <= 1920 * 1088).then_some(4)
+}
+
 /// mpv's `track-list` node as [`Track`]s (video tracks included; the app shows audio and subs).
 ///
 /// # Safety
@@ -105,13 +192,35 @@ pub(super) unsafe fn tracks(node: &ffi::mpv_node) -> Vec<Track> {
                 external: get(c"external")
                     .and_then(|n| ffi::node_flag(n))
                     .unwrap_or(false),
+                // (the second subtitle is selected too; the app keeps that one itself)
                 selected: get(c"selected")
                     .and_then(|n| ffi::node_flag(n))
-                    .unwrap_or(false),
+                    .unwrap_or(false)
+                    && get(c"main-selection").and_then(|n| ffi::node_i64(n)) != Some(1),
             });
         }
     }
     out
+}
+
+/// mpv's `chapter-list` node: where each chapter starts and its title.
+///
+/// # Safety
+/// `node` must be a node mpv handed over (valid during this call).
+unsafe fn chapters(node: &ffi::mpv_node) -> Vec<(f64, Option<String>)> {
+    // SAFETY: forwarded: every node read here is part of `node`.
+    unsafe {
+        ffi::node_items(node)
+            .iter()
+            .filter_map(|c| {
+                let at = ffi::node_get(c, c"time").and_then(|n| ffi::node_f64(n))?;
+                let title = ffi::node_get(c, c"title")
+                    .and_then(|n| ffi::node_str(n))
+                    .filter(|t| !t.trim().is_empty());
+                Some((at.max(0.0), title))
+            })
+            .collect()
+    }
 }
 
 /// The event thread: mpv's events as [`VideoEvent`]s; while playing and wanted, the position
@@ -119,6 +228,8 @@ pub(super) unsafe fn tracks(node: &ffi::mpv_node) -> Vec<Track> {
 pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEvent)) {
     let mut next_position: Option<Instant> = None;
     let (mut dw, mut dh) = (0u32, 0u32);
+    // (a seek under way, a slow source: either is a wait; told only when the answer changes)
+    let (mut seeking, mut starved) = (false, false);
     loop {
         let (playing, wanted) = {
             let s = core.shared();
@@ -141,7 +252,13 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 let id = unsafe { (*(ev.data as *const ffi::mpv_event_hook)).id };
                 // (continued by the guard's drop, also if `on_load` panics: mpv never hangs)
                 let _go_on = Continue { core, api, id };
-                on_load(core, api, on_event);
+                match ev.reply_userdata {
+                    PRELOADED => on_preloaded(core, api),
+                    _ => on_load(core, api, on_event),
+                }
+            }
+            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == tune::SAVED => {
+                core.picture_saved(ev.error, on_event);
             }
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 => {
                 // SAFETY: COMMAND_REPLY carries an mpv_event_command (or NULL on old mpv).
@@ -187,6 +304,11 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 s.load = None;
                 s.loaded = true;
                 s.current = id.map(|i| (i, l.file.clone()));
+                let length = s.quick.as_ref().map(|q| q.length);
+                let before = match l.again {
+                    true => s.quick.take(),
+                    false => None,
+                };
                 drop(s);
                 // the new file's frames from here on (its size comes with VIDEO_RECONFIG)
                 (dw, dh) = (0, 0);
@@ -196,9 +318,15 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     core.command(&[c"seek", &to, c"absolute+exact"]);
                 }
                 next_position = None;
+                if l.again {
+                    if let Some(q) = before {
+                        q.restore(core);
+                    }
+                    continue;
+                }
                 on_event(VideoEvent::Loaded {
                     path: l.file.clone(),
-                    duration: core.get_double(c"duration"),
+                    duration: length.or_else(|| core.get_double(c"duration")),
                 });
             }
             ffi::EVENT_END_FILE if !ev.data.is_null() => {
@@ -207,7 +335,13 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 let id = Some(end.playlist_entry_id);
                 let mut s = core.shared();
                 let error = end.reason == ffi::END_ERROR;
-                let failed = if let Some(l) = s.load.clone().filter(|l| l.is(id)) {
+                let turned = end.reason == ffi::END_REDIRECT && end.playlist_insert_id > 0;
+                let failed = if let (true, Some(l)) = (turned, s.load.as_mut().filter(|l| l.is(id)))
+                {
+                    // (a radio's link is often a small list of streams: the load goes on with it)
+                    l.id = Some(end.playlist_insert_id);
+                    None
+                } else if let Some(l) = s.load.clone().filter(|l| l.is(id)) {
                     // the load ended before it loaded: it could not be opened
                     s.load = None;
                     s.loaded = false;
@@ -273,7 +407,8 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     (2, ffi::FORMAT_DOUBLE) => {
                         // SAFETY: DOUBLE data points at a double.
                         let d = unsafe { *(p.data as *const f64) };
-                        if d.is_finite() && d > 0.0 {
+                        // (a film opened without its table: mpv knows only the pieces read so far)
+                        if d.is_finite() && d > 0.0 && core.shared().quick.is_none() {
                             on_event(VideoEvent::Duration(d));
                         }
                     }
@@ -295,6 +430,28 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                         // SAFETY: NODE data points at an mpv_node valid during this event.
                         let list = unsafe { tracks(&*(p.data as *const ffi::mpv_node)) };
                         on_event(VideoEvent::Tracks(list));
+                    }
+                    (9, ffi::FORMAT_NODE) => {
+                        // SAFETY: NODE data points at an mpv_node valid during this event.
+                        let list = unsafe { chapters(&*(p.data as *const ffi::mpv_node)) };
+                        on_event(VideoEvent::Chapters(list));
+                    }
+                    (tune::DEVICES, ffi::FORMAT_NODE) => {
+                        // SAFETY: NODE data points at an mpv_node valid during this event.
+                        let list = unsafe { tune::devices(&*(p.data as *const ffi::mpv_node)) };
+                        on_event(VideoEvent::Devices(list));
+                    }
+                    (10 | 11, ffi::FORMAT_FLAG) => {
+                        // SAFETY: FLAG data points at an int.
+                        let on = unsafe { *(p.data as *const c_int) } != 0;
+                        let before = seeking || starved;
+                        match ev.reply_userdata {
+                            10 => seeking = on,
+                            _ => starved = on,
+                        }
+                        if (seeking || starved) != before {
+                            on_event(VideoEvent::Waiting(seeking || starved));
+                        }
                     }
                     (8, ffi::FORMAT_DOUBLE) => {
                         // SAFETY: DOUBLE data points at a double.

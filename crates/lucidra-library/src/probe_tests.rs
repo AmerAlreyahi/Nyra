@@ -1,6 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 
+/// A tiny MP4: `moov` last, its length in ms and one video track's size.
+fn mp4(ms: u32, w: u32, h: u32) -> Vec<u8> {
+    let boxed = |kind: &[u8; 4], body: &[u8]| {
+        [&((body.len() + 8) as u32).to_be_bytes()[..], kind, body].concat()
+    };
+    let mut mvhd = vec![0u8; 100];
+    mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    mvhd[16..20].copy_from_slice(&ms.to_be_bytes());
+    let mut tkhd = vec![0u8; 84];
+    tkhd[76..80].copy_from_slice(&(w << 16).to_be_bytes());
+    tkhd[80..84].copy_from_slice(&(h << 16).to_be_bytes());
+    let trak = boxed(b"trak", &boxed(b"tkhd", &tkhd));
+    [
+        boxed(b"ftyp", b"isom\0\0\0\0isom"),
+        boxed(b"mdat", &[0u8; 64]),
+        boxed(b"moov", &[boxed(b"mvhd", &mvhd), trak].concat()),
+    ]
+    .concat()
+}
+
 fn found(path: &Path, kind: Kind) -> Found {
     let meta = std::fs::metadata(path).unwrap();
     Found {
@@ -61,7 +81,7 @@ fn ac_lib_3_image_and_video_facts() {
     );
     assert_eq!((f.ext.as_str(), f.modified_at), ("jpg", 7));
     let vid = dir.join("v.MP4");
-    std::fs::write(&vid, crate::mp4::tests::mp4(61_500, 1280, 720, true)).unwrap();
+    std::fs::write(&vid, mp4(61_500, 1280, 720)).unwrap();
     let f = facts(&found(&vid, Kind::Video), &mut Buffers::default()).unwrap();
     assert_eq!(
         (f.duration_ms, f.width, f.ext.as_str()),

@@ -84,8 +84,12 @@ fn row(root: i64, x: &A) -> Row {
             orientation: None,
             duration_ms: x.dur,
             taken_at: x.taken,
+            taken_sub_ms: None,
             modified_at: 1_000_000,
             camera: x.camera.map(String::from),
+            lens: None,
+            is_screenshot: false,
+            is_selfie: false,
             title: x.title.map(String::from),
             artist: x.artist.map(String::from),
             album: x.album.map(String::from),
@@ -95,6 +99,7 @@ fn row(root: i64, x: &A) -> Row {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -258,7 +263,8 @@ fn ac_sr_3_res_w_h_size_duration() {
     assert_eq!(sorted(found(&f, "res:>=4k")), [1, 2, 5, 7, 9, 10, 11]);
     assert_eq!(found(&f, "res:8k"), [10]);
     assert_eq!(sorted(found(&f, "res:4k")), [1, 2, 5, 7, 9, 11]);
-    assert_eq!(found(&f, "res:1080p"), [3]);
+    assert_eq!(found(&f, "res:2k"), [3]);
+    assert!(found(&f, "res:1080p").is_empty());
     assert_eq!(sorted(found(&f, "w:>=3440")), [1, 3, 5, 7, 9, 10, 11]);
     assert_eq!(found(&f, "w:3440"), [3]);
     assert_eq!(sorted(found(&f, "h:>=4000")), [2, 7]);
@@ -398,7 +404,7 @@ fn ac_sr_4_a_quote_or_percent_in_a_value_matches_literally() {
 fn ac_sr_7_the_index_follows_inserts_moves_rescans_and_deletions() {
     let mut f = Fix::new("sync");
     put(&mut f, &[a(1, "old/name.jpg"), a(2, "keep/other.jpg")]);
-    f.w.sweep(f.root).unwrap();
+    f.w.sweep(f.root, &Default::default()).unwrap();
     assert_eq!(found(&f, "name"), [1]);
     // a rescan that finds the same file under a new name and folder: found there, not by the old
     f.w.apply(&[
@@ -411,7 +417,7 @@ fn ac_sr_7_the_index_follows_inserts_moves_rescans_and_deletions() {
         },
     ])
     .unwrap();
-    f.w.sweep(f.root).unwrap();
+    f.w.sweep(f.root, &Default::default()).unwrap();
     assert_eq!(found(&f, "shiny"), [1]);
     assert_eq!(found(&f, "name"), Vec::<u8>::new());
     // a rescan that no longer finds it: the asset and its index row go with its last path
@@ -422,7 +428,7 @@ fn ac_sr_7_the_index_follows_inserts_moves_rescans_and_deletions() {
             .into(),
     }])
     .unwrap();
-    f.w.sweep(f.root).unwrap();
+    f.w.sweep(f.root, &Default::default()).unwrap();
     assert_eq!(found(&f, "shiny"), Vec::<u8>::new());
     assert_eq!(found(&f, "other"), [2]);
     let rows = |f: &Fix| -> i64 {
@@ -454,6 +460,7 @@ fn ac_sr_5_a_catalog_made_before_the_index_gets_it_from_the_migration() {
         .unwrap();
         // as a catalog from before migration 4: no index, version 3
         let c = w.conn();
+        c.execute_batch(db::UNDO_MIGRATION_5).unwrap();
         c.execute_batch(
             "DROP TRIGGER search_fts_delete; DROP TABLE search_fts; \
              DELETE FROM meta WHERE key = 'fts_built'; PRAGMA user_version = 3;",
@@ -473,7 +480,7 @@ fn ac_sr_5_a_catalog_made_before_the_index_gets_it_from_the_migration() {
 fn ac_sr_7_two_paths_one_asset_both_names_found() {
     let mut f = Fix::new("rv-dup");
     put(&mut f, &[a(1, "x/alpha.jpg"), a(1, "y/beta.jpg")]);
-    f.w.sweep(f.root).unwrap();
+    f.w.sweep(f.root, &Default::default()).unwrap();
     assert_eq!(found(&f, "beta"), [1], "beta");
     assert_eq!(found(&f, "alpha"), [1], "alpha (first copy's name)");
 }
@@ -483,7 +490,7 @@ fn ac_sr_7_two_paths_one_asset_both_names_found() {
 fn ac_sr_7_delete_one_copy_index_follows() {
     let mut f = Fix::new("rv-dup2");
     put(&mut f, &[a(1, "x/alpha.jpg"), a(1, "y/beta.jpg")]);
-    f.w.sweep(f.root).unwrap();
+    f.w.sweep(f.root, &Default::default()).unwrap();
     // beta deleted from disk; alpha unchanged
     f.w.apply(&[Row::Seen {
         root: f.root,
@@ -492,7 +499,7 @@ fn ac_sr_7_delete_one_copy_index_follows() {
             .into(),
     }])
     .unwrap();
-    f.w.sweep(f.root).unwrap();
+    f.w.sweep(f.root, &Default::default()).unwrap();
     assert_eq!(
         found(&f, "beta"),
         Vec::<u8>::new(),
@@ -596,14 +603,16 @@ fn ac_sr_6_a_failed_query_is_told_apart_from_no_results() {
     let cat = std::sync::Arc::new(crate::catalog::load(&f.reader()).unwrap());
     let (tx, rx) = std::sync::mpsc::channel();
     let send = super::worker::spawn(f.dir.clone(), move |a| {
-        let _ = tx.send(a);
+        if let super::worker::Out::Found(found) = a {
+            let _ = tx.send(found);
+        }
     });
     let ask = |generation, text: &str| {
-        send.send(super::worker::Request {
+        send.send(super::worker::Msg::Search(super::worker::Request {
             generation,
             text: text.into(),
             catalog: cat.clone(),
-        })
+        }))
         .unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
     };

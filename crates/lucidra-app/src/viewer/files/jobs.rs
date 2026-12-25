@@ -5,27 +5,15 @@
 use std::path::{Path, PathBuf};
 
 use lucidra_platform::fileop::Failure;
+use lucidra_platform::rename;
 use lucidra_platform::wallpaper::{Desktop, Previous, Scope, Spot, store};
-use lucidra_platform::{rename, trash};
 
 use super::Done;
 
-/// `path` to the OS trash.
+/// `path` to the OS trash (through the app's one trash path, `crate::files`).
 pub fn trash(path: PathBuf) -> Done {
-    let result = trash::trash(&path);
+    let (path, result) = crate::files::trash_many(vec![path]).remove(0);
     Done::Trashed { path, result }
-}
-
-/// Each `(path, place)` put back from the OS trash, in the order given (newest trash first).
-pub fn restore(each: Vec<(PathBuf, usize)>) -> Done {
-    Done::Restored(
-        each.into_iter()
-            .map(|(path, at)| {
-                let result = trash::restore(&path);
-                (path, at, result)
-            })
-            .collect(),
-    )
 }
 
 /// `from` named `name` in its folder.

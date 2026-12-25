@@ -9,32 +9,79 @@ use std::path::Path;
 
 use crate::fileop::Failure;
 
-/// Moves `path` to the OS trash.
-pub fn trash(path: &Path) -> Result<(), Failure> {
-    std::fs::symlink_metadata(path).map_err(|e| Failure::of_io(&e))?;
-    delete(path).map_err(|e| failure(&e))
+mod handle;
+mod purge;
+
+pub use self::handle::{Entry, Where, handles, listing, restore_exact, state};
+pub use self::purge::purge_exact;
+
+/// A file that went to the OS trash: when (unix ms, right after the move), how big it was, and the
+/// OS handle when the move told it (Windows and Linux learn it from one `handles` listing).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub at_ms: i64,
+    pub size: u64,
+    pub handle: Option<Vec<u8>>,
 }
 
-/// The OS trash call. macOS: `NSFileManager.trashItemAtURL`, not the default Finder script (no
-/// Automation permission, no Finder sound, paths need not be UTF-8).
+/// Moves `path` to the OS trash.
+pub fn trash(path: &Path) -> Result<Moved, Failure> {
+    let size = std::fs::symlink_metadata(path)
+        .map_err(|e| Failure::of_io(&e))?
+        .len();
+    let handle = delete(path)?;
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    Ok(Moved {
+        at_ms,
+        size,
+        handle,
+    })
+}
+
+/// The OS trash call: the handle of the item when the OS says (macOS: the URL
+/// `trashItemAtURL:resultingItemURL:error:` returns), else `None`.
 #[cfg(target_os = "macos")]
-fn delete(path: &Path) -> Result<(), ::trash::Error> {
+fn delete(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     use ::trash::macos::{DeleteMethod, TrashContextExtMacos};
-    let mut ctx = ::trash::TrashContext::default();
-    ctx.set_delete_method(DeleteMethod::NsFileManager);
-    ctx.delete(path)
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let Some(utf8) = path.to_str() else {
+        // (a name that is not UTF-8 cannot make an NSURL: the crate's call, no handle)
+        let mut ctx = ::trash::TrashContext::default();
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+        ctx.delete(path).map_err(|e| failure(&e))?;
+        return Ok(None);
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(utf8));
+    let mut out = None;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut out))
+        .map_err(|e| Failure::Failed(e.localizedDescription().to_string()))?;
+    Ok(out
+        .and_then(|u| u.path())
+        .map(|p| p.to_string().into_bytes()))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn delete(path: &Path) -> Result<(), ::trash::Error> {
-    ::trash::delete(path)
+fn delete(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    ::trash::delete(path).map_err(|e| failure(&e))?;
+    Ok(None)
 }
 
 /// Puts the newest trashed file that came from `path` back at `path`. `Exists` when something
 /// has taken the place since (nothing is replaced), `Missing` when the trash no longer holds it
 /// (emptied, or restored from there by hand).
+#[allow(clippy::disallowed_methods)]
 pub fn restore(path: &Path) -> Result<(), Failure> {
-    imp::restore(path)
+    restore_many(&[path.to_path_buf()]).remove(0)
+}
+
+/// Puts each of `paths` back (as [`restore`]), listing the OS trash ONCE for all of them: N
+/// restores are one listing plus N moves, not N listings (a listing walks the whole trash).
+/// One answer per path, in order.
+pub fn restore_many(paths: &[std::path::PathBuf]) -> Vec<Result<(), Failure>> {
+    imp::restore_many(paths)
 }
 
 fn failure(e: &::trash::Error) -> Failure {
@@ -62,7 +109,7 @@ mod imp {
     /// `path` with its folder resolved (links, 8.3 short names, case) and without the `\\?\` prefix
     /// Windows' `canonicalize` adds: the crate files an item under the folder's canonical name, and
     /// the user's path may run through a link or a short name. Compared as lower case on Windows.
-    fn canonical_spelling(path: &Path) -> std::path::PathBuf {
+    pub(super) fn canonical_spelling(path: &Path) -> std::path::PathBuf {
         let p = path
             .parent()
             .and_then(|p| p.canonicalize().ok())
@@ -87,34 +134,45 @@ mod imp {
         p
     }
 
-    pub fn restore(path: &Path) -> Result<(), Failure> {
-        if std::fs::symlink_metadata(path).is_ok() {
-            return Err(Failure::Exists);
-        }
-        let want = canonical_spelling(path);
+    pub fn restore_many(paths: &[std::path::PathBuf]) -> Vec<Result<(), Failure>> {
         // ponytail: look, then restore: on Windows the crate's restore is a shell move
         // (MoveItem with FOF_NOCONFIRMATION) that could replace a file another program made at
-        // `path` after the check above; the crate offers no no-replace flag. Close it with our own
+        // `path` after the check below; the crate offers no no-replace flag. Close it with our own
         // IFileOperation call without the replace flag when a real case shows up.
-        let all = list().map_err(|e| failure(&e))?;
-        // (the same path may be in the trash twice: the newest; without a deletion time — the
-        // freedesktop backend gives none — the .trashinfo file's own time says which)
-        let item = all
-            .into_iter()
-            .filter(|i| i.original_path().file_name() == path.file_name())
-            .filter(|i| canonical_spelling(&i.original_path()) == want)
-            .max_by_key(|i| {
-                let made = std::fs::metadata(&i.id).and_then(|m| m.modified()).ok();
-                (i.time_deleted, made)
+        // (the listing is made once, and only when a path needs it)
+        let mut all: Option<Result<Vec<::trash::TrashItem>, Failure>> = None;
+        paths
+            .iter()
+            .map(|path| {
+                if std::fs::symlink_metadata(path).is_ok() {
+                    return Err(Failure::Exists);
+                }
+                let want = canonical_spelling(path);
+                let held = all
+                    .get_or_insert_with(|| list().map_err(|e| failure(&e)))
+                    .as_ref()
+                    .map_err(Clone::clone)?;
+                // (the same path may be in the trash twice: the newest; without a deletion time
+                // — the freedesktop backend gives none — the .trashinfo file's own time says which)
+                let item = held
+                    .iter()
+                    .filter(|i| i.original_path().file_name() == path.file_name())
+                    .filter(|i| canonical_spelling(&i.original_path()) == want)
+                    .max_by_key(|i| {
+                        let made = std::fs::metadata(&i.id).and_then(|m| m.modified()).ok();
+                        (i.time_deleted, made)
+                    })
+                    .cloned()
+                    .ok_or(Failure::Missing)?;
+                restore_all([item]).map_err(|e| failure(&e))
             })
-            .ok_or(Failure::Missing)?;
-        restore_all([item]).map_err(|e| failure(&e))
+            .collect()
     }
 }
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{Failure, Path};
+    use super::Failure;
 
     // ponytail: the `trash` crate cannot list or restore on macOS, and it drops the URL
     // `trashItemAtURL:resultingItemURL:` returns, so the exact item is unknown. Guessing a file
@@ -122,8 +180,8 @@ mod imp {
     // instead (`Failure::NoRestore`). Upgrade: call NSFileManager through objc2-foundation
     // (already in the tree), keep the resulting URL with the Undo entry, and move exactly that
     // item back (refusing when `path` is taken); needs a Mac to prove.
-    pub fn restore(_path: &Path) -> Result<(), Failure> {
-        Err(Failure::NoRestore)
+    pub fn restore_many(paths: &[std::path::PathBuf]) -> Vec<Result<(), Failure>> {
+        paths.iter().map(|_| Err(Failure::NoRestore)).collect()
     }
 }
 

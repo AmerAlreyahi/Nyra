@@ -14,19 +14,28 @@ impl State {
         }
         if self.measure.is_some() {
             subs.push(window::frames().map(|_| Message::Frame));
+        } else {
+            // (the OS battery saver: a channel the OS's notification feeds, even when the mode
+            // is not Auto, so switching to Auto needs no new registration; not started for
+            // `--measure-startup`)
+            subs.push(Subscription::run(crate::saver::os_events).map(Message::OsSaver));
         }
         // (Windows: the maximise button's hover while it is the snap layouts' non-client part;
         // a channel that wakes only when the pointer comes or goes)
         if cfg!(windows) {
             subs.push(Subscription::run(snap::hover));
+            subs.push(Subscription::run(drops::stream));
         }
         // (a marked setting fades in, holds, and fades back: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
         }
         // (the Copied note: the same beat, only while it shows)
-        if self.copied_at.is_some() {
-            subs.push(lucidra_kit::motion::beats().map(Message::CopiedTick));
+        if self.activity.needs_beat() {
+            subs.push(
+                lucidra_kit::motion::beats()
+                    .map(|at| Message::Activity(crate::activity::Msg::Beat(at))),
+            );
         }
         // (the audio engine's events: a channel, only while an engine exists; no timer)
         if let Some(engine) = self.player.subscription() {
@@ -58,6 +67,17 @@ impl State {
         // while none moves, so idle costs nothing, AC-ML-7)
         if self.animating() {
             subs.push(lucidra_kit::motion::frames().map(Message::Tick));
+        }
+        // (the Undo toast's clock and a failure's line: a slow beat only while one is up)
+        if self.undo.live() || self.trash_failed.is_some() {
+            subs.push(
+                lucidra_kit::motion::beats().map(|t| Message::Undo(crate::undo::Msg::Beat(t))),
+            );
+        }
+        if self.trash.note.is_some() {
+            subs.push(
+                lucidra_kit::motion::beats().map(|t| Message::Trash(crate::trash::Msg::Beat(t))),
+            );
         }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
@@ -110,10 +130,21 @@ impl State {
         Subscription::batch(subs)
     }
 
+    /// The Viewer's page grows in or its photo slides: no level is uploaded meanwhile
+    /// (`viewer::upload`, AC-OL-1).
+    pub fn photo_moving(&self) -> bool {
+        self.fades.hero.moving() || self.viewer.sliding(self.now)
+    }
+
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
         self.fades.moving()
+            || lucidra_kit::glass::coming()
+            // (levels held during the motion are let go a frame at a time)
+            || self.viewer.holding()
+            || self.select.sweeping()
             || self.video.zoom_gliding()
+            || self.video.loading(self.now)
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
             || self.viewer.slideshow.fading(self.now)
@@ -124,6 +155,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.current.exit, self.now)
             || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
+            || self.library.music.dropping(self.now)
             || self.library.tree_moving(self.now)
             || self.player.art_moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.player.list, self.now)
@@ -149,7 +181,6 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
             || lucidra_kit::motion::Moving::moving(&self.search_find, self.now)
-            || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
                 .group_x

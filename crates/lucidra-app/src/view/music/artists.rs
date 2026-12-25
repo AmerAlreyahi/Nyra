@@ -19,7 +19,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     responsive(move |size| body(state, s, size)).into()
 }
 
-/// An artist as a round tile `size` wide: its first album's cover, name and song count.
+/// An artist as a round tile `size` wide: a picture of its own songs, name and song count.
 pub fn artist<'a>(
     state: &'a State,
     s: &'static Strings,
@@ -30,10 +30,8 @@ pub fn artist<'a>(
     let lib = &state.library;
     let (cat, m) = (lib.catalog.as_ref()?, lib.index.as_ref()?);
     let ar = m.artists.get(a as usize)?;
-    let cover = ar
-        .albums
-        .first()
-        .and_then(|&al| m.cover(cat, al))
+    let cover = m
+        .artist_cover(cat, a)
         .and_then(|i| cat.items.get(i as usize))
         .map_or(
             Cover {

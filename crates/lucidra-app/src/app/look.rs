@@ -89,7 +89,11 @@ impl State {
     /// The UI thread's theme, direction, language and motion follow the state (the kit reads
     /// them while it builds and draws).
     pub fn apply(&self) {
-        lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
+        // (Saver mode takes the same flat path as Reduce transparency, and stills the loops; the
+        // user's own Reduce transparency value is not written)
+        let saver = crate::saver::active();
+        lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency && !saver);
+        lucidra_kit::motion::set_loops(!saver);
         lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
         lucidra_kit::media::set_chrome(self.chrome_theme());
@@ -136,7 +140,7 @@ impl State {
     /// The interface size may have changed from `before` percent: the layout's logical window
     /// follows it at once (iced sends no resize for it), Auto's percent is remembered (the next
     /// start opens at it), and the device scale goes to the Viewer and the Player.
-    pub(super) fn interface_changed(&mut self, before: u32) -> Task<Message> {
+    pub(crate) fn interface_changed(&mut self, before: u32) -> Task<Message> {
         let now = self.ui_percent();
         if let (lucidra_core::scale::InterfaceSize::Auto, Some(_)) =
             (self.settings.appearance.interface_size, self.screen)
@@ -159,8 +163,16 @@ impl State {
 
     /// Something remembered changed: queue a save (the saver's thread writes it, debounced).
     pub(crate) fn remember(&mut self) {
-        if let Some(saver) = &self.saver {
-            saver.save(&self.settings);
+        let Some(saver) = &self.saver else { return };
+        match &self.guide {
+            // (nothing of the welcome guide is saved until it closes: the file keeps what it had,
+            // whatever else is saved meanwhile, AC-ONBOARD-5, guard 1)
+            Some(guide) => {
+                let mut kept = self.settings.clone();
+                guide.keep.put(&mut kept);
+                saver.save(&kept);
+            }
+            None => saver.save(&self.settings),
         }
     }
 
@@ -179,8 +191,13 @@ impl State {
     }
 
     /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
-    pub(super) fn lit_target(&self) -> [f32; 14] {
-        let now = self.route();
+    pub(super) fn lit_target(&self) -> [f32; 16] {
+        // (a person's page keeps the People row lit)
+        let now = match self.route() {
+            Route::Person(_) => Route::People,
+            Route::Category(_) => Route::Categories,
+            r => r,
+        };
         Route::ALL.map(|r| f32::from(u8::from(r == now)))
     }
 
@@ -301,12 +318,24 @@ impl State {
         self.end_search();
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
+        match self.route() {
+            Route::Category(id) => self.library.open_category(id),
+            Route::Categories => self.library.load_categories(),
+            Route::People => self.library.open_people(false),
+            Route::PeopleHidden => self.library.open_people(true),
+            Route::Person(id) => {
+                // (the person's picture is on the People page's list: read it too)
+                self.library.open_person(id);
+                self.library.open_people(false);
+            }
+            _ => {}
+        }
         self.pages.go(self.route(), forward, self.now);
         // (only a page with a grid has tiles to bring in: no clock for the others)
         if self.shown_grid().is_some() {
             self.library.stagger.restart(self.now);
         }
-        self.settings.last_route = self.route().id().to_string();
+        self.settings.last_route = self.route().setting_id();
         self.remember();
     }
 
@@ -344,18 +373,14 @@ impl State {
 
     /// The notes over the media turn toward what the state asks (AC-ML-5).
     pub(super) fn follow_notes(&mut self, now: Instant) {
-        let p = &self.settings.player;
-        let volume = crate::notes::Volume {
-            silent: p.muted || p.volume() == 0,
-            percent: p.volume(),
-        };
+        let volume = crate::notes::Volume::of(self);
         let asked = crate::notes::Asked {
             wrap: self
                 .viewer
                 .note
                 .filter(|_| self.viewer.shown)
                 .map(|(_, w)| w),
-            copied: self.copied_at.is_some(),
+            copied: self.toast_wanted(),
             volume: self.video.volume_note.map(|_| volume),
             zoom_menu: self.viewer.menu && self.viewer.shown,
             minimap: self.viewer.shown && self.viewer.minimap_shown(),

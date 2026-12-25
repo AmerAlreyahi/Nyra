@@ -11,9 +11,9 @@ use iced::{Element, Event, Fill, Point, Size, mouse};
 use super::super::themes::{self, c};
 use super::super::tokens::{Role, radius};
 use super::super::{
-    button, card, chip, choice_card, divider, error_card, field, floating_card, header, height_of,
-    nav_card, page_head, panel_frame, progress, scroll, search_card, section, segmented,
-    setting_row, surface, theme_preview, toast,
+    button, card, chip, divider, error_card, field, floating_card, header, height_of, nav_card,
+    page_head, progress, scroll, search_card, section, segmented, setting_row, surface,
+    theme_preview, toast,
 };
 use super::{golden, shot};
 
@@ -617,84 +617,6 @@ fn toast_sheet() {
     sheet("toast", Size::new(160.0, 48.0), &rows);
 }
 
-#[test]
-fn panel_frame_sheet() {
-    use super::super::icon::Icon;
-    let view = |glyph, ar, long: bool| {
-        let line =
-            || super::super::text::text(Role::NOTE, s(ar, "A refreshed look.", "مظهر جديد."));
-        let body: Element<'static, ()> = match long {
-            true => iced::widget::column((0..12).map(|_| line().into())).into(),
-            false => line().into(),
-        };
-        let later = button::label(s(ar, "Later", "لاحقاً"));
-        let actions = button::button(later, button::Kind::Quiet, Some(()));
-        panel_frame::frame(
-            glyph,
-            "OpenCircle 0.1.2",
-            None,
-            body,
-            actions,
-            radius::DRAWER,
-            (),
-        )
-    };
-    let rows = vec![
-        row("download", Act::Rest, move |ar| {
-            view(Icon::Download, ar, false)
-        }),
-        row("check, long", Act::Rest, move |ar| {
-            view(Icon::Check, ar, true)
-        }),
-    ];
-    sheet("panel_frame", Size::new(300.0, 200.0), &rows);
-}
-
-/// `panel_frame::chat_frame`, the result card on the overlay: at rest and with its
-/// resize grip shown (`hover`), a model pill in the heading.
-#[test]
-fn panel_frame_card_sheet() {
-    use super::super::icon::Icon;
-    use iced::Rectangle;
-    const CELL: Size = Size::new(300.0, 200.0);
-    let view = |grip: bool| {
-        move |ar| {
-            let header = panel_frame::Header {
-                glyph: Icon::Check.glyph(),
-                title: s(ar, "Text", "النص"),
-                chip: Some("model"),
-                menu: false,
-                held: false,
-                edge: None,
-                logo: None,
-            };
-            let body =
-                super::super::text::text(Role::NOTE, s(ar, "A refreshed look.", "مظهر جديد."));
-            let footer = button::button(
-                button::label(s(ar, "Later", "لاحقاً")),
-                button::Kind::Quiet,
-                Some(()),
-            );
-            let at = Rectangle::new(Point::new(4.0, 4.0), Size::new(260.0, 190.0));
-            panel_frame::chat_frame(
-                header,
-                None,
-                body,
-                Some(footer),
-                at,
-                Size::new(1920.0, 1080.0),
-                grip,
-                |_| (),
-            )
-        }
-    };
-    let rows = vec![
-        row("rest", Act::Rest, view(false)),
-        row("resize grip", Act::Rest, view(true)),
-    ];
-    sheet("panel_frame_card", CELL, &rows);
-}
-
 /// `option_list`: the opener (the source's look, the target's in the accent)
 /// and an option at rest, under the cursor, current, with a badge; a menu
 /// item at rest, under the cursor, keyboard-focused, checked.
@@ -777,6 +699,43 @@ fn option_list_sheet() {
     sheet("option_list", Size::new(200.0, 44.0), &rows);
 }
 
+/// `confirm_card`: the card at rest (Reset all settings), with the "Don't ask again" tick off and
+/// on, the action under the cursor.
+#[test]
+fn confirm_card_sheet() {
+    use super::super::confirm_card::{Action, Check, card};
+    use super::super::icon::Icon;
+    let make = |tick: Option<bool>| {
+        move |ar| {
+            let _dir = super::super::dir::scope(ar);
+            card(
+                s(ar, "Move to Trash?", "النقل إلى سلة المهملات؟"),
+                Action {
+                    glyph: Icon::Trash,
+                    danger: true,
+                    name: s(ar, "Move to Trash", "نقل إلى سلة المهملات").into(),
+                    line: s(ar, "On this PC · restore for 30 days", "على هذا الحاسوب").into(),
+                    on_press: (),
+                },
+                tick.map(|on| Check {
+                    label: s(ar, "Don't ask again", "عدم السؤال مرة أخرى"),
+                    on,
+                    on_press: (),
+                }),
+                s(ar, "Cancel", "إلغاء"),
+                (),
+            )
+        }
+    };
+    let rows = vec![
+        row("card", Act::Rest, make(None)),
+        row("card hover", Act::Hover, make(None)),
+        row("card tick off", Act::Rest, make(Some(false))),
+        row("card tick on", Act::Rest, make(Some(true))),
+    ];
+    sheet("confirm_card", Size::new(360.0, 150.0), &rows);
+}
+
 /// `spinner`: the logo at 24 px at full opacity, a quarter and half way
 /// through a pulse (half = dimmest), still (reduced motion), and the chat's thinking row.
 #[test]
@@ -801,6 +760,18 @@ fn spinner_sheet() {
         }),
     ];
     sheet("spinner", Size::new(200.0, 44.0), &rows);
+}
+
+/// `loading_ring`: at the start of its turn, half way round, and still (reduced motion).
+#[test]
+fn loading_ring_sheet() {
+    use super::super::loading_ring::loading_ring;
+    let rows = vec![
+        row("start", Act::Rest, |_| loading_ring(0.0, false)),
+        row("half", Act::Rest, |_| loading_ring(0.5, false)),
+        row("still", Act::Rest, |_| loading_ring(0.5, true)),
+    ];
+    sheet("loading_ring", Size::new(120.0, 88.0), &rows);
 }
 
 /// `logo`: the themed logo at 16, 24 and 64 px, and in Emerald and Rose
@@ -1209,6 +1180,56 @@ fn tooltip_sheet() {
     sheet("tooltip", Size::new(180.0, 130.0), &rows);
 }
 
+/// The selection's parts (`docs/specs/selection.md`): a tile's ring, check and hover check, the
+/// check box, the glass words in a bar, and the dragged rectangle.
+#[test]
+fn selection_sheet() {
+    use crate::anim::{Look, Pick, Reactive};
+    use crate::glass_words::{self, Tone};
+    let tile = |selecting: bool, selected: bool, hover: Option<f32>| -> Element<'static, ()> {
+        let pic = container(iced::widget::Space::new().width(120).height(64))
+            .style(|_| container::Style::default().background(c().hover));
+        let mut r = Reactive::new(pic, Look::MEDIA).radius(6.0).pick(Pick {
+            selecting,
+            selected,
+            ring: true,
+            press: (),
+        });
+        if let Some(h) = hover {
+            r = r.posed(h);
+        }
+        r.into()
+    };
+    let rows = vec![
+        row("ring", Act::Rest, move |_| tile(true, false, None)),
+        row("selected", Act::Rest, move |_| tile(true, true, None)),
+        row("hover check", Act::Rest, move |_| {
+            tile(false, false, Some(1.0))
+        }),
+        row("check box", Act::Rest, |ar| {
+            crate::checkbox::checkbox(s(ar, "Don't ask again", "عدم السؤال مجددًا"), false, ())
+        }),
+        row("check box on", Act::Rest, |ar| {
+            crate::checkbox::checkbox(s(ar, "Don't ask again", "عدم السؤال مجددًا"), true, ())
+        }),
+        row("glass words", Act::Rest, |ar| {
+            crate::chrome::bar(vec![vec![
+                glass_words::word(s(ar, "Favorite", "تفضيل"), Tone::Plain, ()),
+                glass_words::word(s(ar, "Trash", "السلة"), Tone::Danger, ()),
+                glass_words::close(()),
+            ]])
+        }),
+        row("drag", Act::Rest, |_| {
+            crate::drag_area::area(
+                container(iced::widget::Space::new().width(160).height(64)),
+                Some((Point::new(20.0, 8.0), Point::new(120.0, 52.0))),
+                |_| (),
+            )
+        }),
+    ];
+    sheet("selection", Size::new(200.0, 80.0), &rows);
+}
+
 /// `button::dot`: a control minimised to a dot (the live controller).
 #[test]
 fn button_dot_sheet() {
@@ -1509,75 +1530,6 @@ fn table_sheet() {
     sheet("table", Size::new(240.0, 150.0), &rows);
 }
 
-/// `option_bar`: Studio's options bar: groups of 28 px cells in one 32 px
-/// control, split by a hairline; a picked colour and size dot, a dimmed cell,
-/// the accent Done group.
-#[test]
-fn option_bar_sheet() {
-    use super::super::option_bar::{
-        accent_cell, caption, dot, glyph_cell, group, hairline, swatch, text_cell, value,
-    };
-    use iced::widget::row as line;
-    let bar = |ar: bool| {
-        let colours = group(
-            vec![
-                swatch(iced::Color::from_rgb8(239, 68, 68), true, Some(())),
-                swatch(iced::Color::from_rgb8(10, 132, 255), false, Some(())),
-                swatch(iced::Color::from_rgb8(34, 197, 94), false, Some(())),
-            ],
-            false,
-        );
-        let size = group(
-            vec![
-                caption(s(ar, "Size", "الحجم")),
-                dot(0, false, Some(())),
-                dot(1, true, Some(())),
-                dot(2, false, Some(())),
-                value("5 px".into()),
-            ],
-            false,
-        );
-        let toggles = group(
-            vec![
-                text_cell(s(ar, "Outline", "حدود"), true, Some(())),
-                text_cell(s(ar, "Fill", "تعبئة"), false, None),
-                glyph_cell('\u{e140}', false, Some(())),
-            ],
-            false,
-        );
-        let done = group(vec![accent_cell(s(ar, "Done", "تم"), Some(()))], true);
-        line![
-            colours,
-            hairline(),
-            size,
-            hairline(),
-            toggles,
-            hairline(),
-            done
-        ]
-        .spacing(8)
-        .align_y(iced::Center)
-        .into()
-    };
-    let rows = vec![row("rest", Act::Rest, bar), row("hover", Act::Hover, bar)];
-    sheet("option_bar", Size::new(560.0, 56.0), &rows);
-}
-
-/// `side_panel`: the menu bar's openers (rest, open).
-#[test]
-fn side_panel_sheet() {
-    use super::super::side_panel::menu_opener;
-    let rows = vec![
-        row("opener", Act::Rest, |ar| {
-            menu_opener(s(ar, "File", "ملف"), false, (), None)
-        }),
-        row("opener open", Act::Rest, |ar| {
-            menu_opener(s(ar, "File", "ملف"), true, (), None)
-        }),
-    ];
-    sheet("side_panel", Size::new(240.0, 40.0), &rows);
-}
-
 /// `popover`: a card hung from a corner of its base.
 #[test]
 fn popover_sheet() {
@@ -1630,50 +1582,6 @@ fn slide_over_sheet() {
         })
         .collect();
     sheet("slide_over", Size::new(200.0, 120.0), &rows);
-}
-
-/// `slide_pages`: two pages of one panel, at rest on each and halfway (a slide).
-#[test]
-fn slide_pages_sheet() {
-    use super::super::slide_pages::pages;
-    let rows: Vec<_> = [("first", 0.0), ("halfway", 0.5), ("second", 1.0)]
-        .into_iter()
-        .map(|(state, t)| {
-            row(state, Act::Rest, move |ar| {
-                let page = |en: &'static str, a: &'static str| {
-                    super::super::text::text(Role::CONTROL, s(ar, en, a))
-                };
-                pages(
-                    page("Steps", "الخطوات").into(),
-                    page("Export", "تصدير").into(),
-                    120.0,
-                    t,
-                    ar,
-                )
-            })
-        })
-        .collect();
-    sheet("slide_pages", Size::new(160.0, 90.0), &rows);
-}
-
-/// `edge_slide`: a panel coming in over its window (out, halfway, in) and the closed panel's
-/// handle (with and without a count).
-#[test]
-fn edge_slide_sheet() {
-    use super::super::edge_slide::{handle, slide_in};
-    let mut rows: Vec<_> = [("out", 0.0), ("halfway", 0.5), ("in", 1.0)]
-        .into_iter()
-        .map(|(state, t)| {
-            row(state, Act::Rest, move |ar| {
-                let page = super::super::text::text(Role::CONTROL, s(ar, "Steps", "الخطوات"));
-                slide_in(page.into(), 90.0, t, !ar)
-            })
-        })
-        .collect();
-    for (state, count) in [("handle", 0), ("handle, 4", 4)] {
-        rows.push(row(state, Act::Rest, move |ar| handle(count, ar, ())));
-    }
-    sheet("edge_slide", Size::new(130.0, 90.0), &rows);
 }
 
 /// `modal`: the dialog card over a dimmed window, with its header and X.
@@ -1818,62 +1726,6 @@ fn section_sheet() {
         })
     })];
     sheet("section", Size::new(460.0, 190.0), &rows);
-}
-
-#[test]
-fn choice_card_sheet() {
-    use choice_card::{Choice, Mark, choice_cards};
-    let wide = |chosen: usize| {
-        move |ar| {
-            let options = [
-                Choice {
-                    mark: Mark::Glyph('\u{e154}'),
-                    title: s(ar, "Quick widget", "أداة سريعة"),
-                    desc: s(
-                        ar,
-                        "Mark it up in the small toolbar",
-                        "دوّن في الشريط الصغير",
-                    ),
-                },
-                Choice {
-                    mark: Mark::Logo,
-                    title: s(ar, "Studio", "الاستوديو"),
-                    desc: s(
-                        ar,
-                        "Opens the full editor window",
-                        "يفتح نافذة المحرر الكاملة",
-                    ),
-                },
-            ];
-            choice_cards(&options, chosen, |_| ())
-        }
-    };
-    let tall = move |ar| {
-        let options = [
-            Choice {
-                mark: Mark::Glyph('\u{e154}'),
-                title: s(ar, "Search", "بحث"),
-                desc: s(ar, "Opens results", "يفتح النتائج"),
-            },
-            Choice {
-                mark: Mark::Glyph('\u{e197}'),
-                title: s(ar, "Copy text", "نسخ النص"),
-                desc: s(ar, "Copies the text", "ينسخ النص"),
-            },
-            Choice {
-                mark: Mark::Glyph('\u{e0f9}'),
-                title: s(ar, "Copy image", "نسخ الصورة"),
-                desc: s(ar, "Copies the picture", "ينسخ الصورة"),
-            },
-        ];
-        choice_cards(&options, 0, |_| ())
-    };
-    let rows = vec![
-        row("two", Act::Rest, wide(0)),
-        row("two, second", Act::Rest, wide(1)),
-        row("three", Act::Rest, tall),
-    ];
-    sheet("choice_card", Size::new(520.0, 150.0), &rows);
 }
 
 #[test]
@@ -2542,65 +2394,6 @@ fn scrubber_preview_sheet() {
     sheet("scrubber_preview", Size::new(420.0, 210.0), &rows);
 }
 
-/// The mini player over video (`mini_player::video`): hovered, at rest, paused, dragged.
-#[test]
-fn mini_player_sheet() {
-    use super::super::mini_player::{Video, Words, video};
-    use super::super::scrubber::Scrubber;
-    use super::mock::{self, Scene};
-    let pip = |chrome: bool, playing: bool, held: bool| {
-        move |_ar| -> Element<'static, ()> {
-            let v = Video {
-                frame: mock::handle(Scene::Beach, 640, 360, 11),
-                chrome,
-                playing,
-                held,
-                progress: Scrubber::new(6482.0, 761.0).chapters([412.0, 1530.0]),
-                siblings: (true, false),
-                words: Words::EN,
-            };
-            container(video(v, |_| ())).width(320).height(180).into()
-        }
-    };
-    let rows = vec![
-        row("hover", Act::Rest, pip(true, true, false)),
-        row("rest", Act::Rest, pip(false, true, false)),
-        row("paused", Act::Rest, pip(false, false, false)),
-        row("held", Act::Rest, pip(false, true, true)),
-    ];
-    sheet("mini_player", Size::new(352.0, 200.0), &rows);
-}
-
-/// The audio mini player (`mini_player::audio`): playing, paused at the queue's end, no art.
-#[test]
-fn mini_player_audio_sheet() {
-    use super::super::mini_player::{Audio, Words, audio};
-    use super::mock::{self, Scene};
-    let body = |playing: bool, art: bool, last: bool| {
-        move |ar: bool| -> Element<'static, ()> {
-            let a = Audio {
-                art: art.then(|| mock::handle(Scene::Abstract, 128, 128, 21)),
-                title: s(ar, "Glass Harbour", "سهر الليالي"),
-                byline: s(ar, "Nadia Haddad · Coastlines", "فرقة الطريق · مدن"),
-                position: 72.0,
-                duration: 198.0,
-                playing,
-                siblings: (true, !last),
-                held: false,
-                words: Words::EN,
-                on_seek: None,
-            };
-            container(audio(a, |_| ())).width(360).height(88).into()
-        }
-    };
-    let rows = vec![
-        row("playing", Act::Rest, body(true, true, false)),
-        row("paused, last", Act::Rest, body(false, true, true)),
-        row("no art", Act::Rest, body(true, false, false)),
-    ];
-    sheet("mini_player_audio", Size::new(392.0, 104.0), &rows);
-}
-
 /// The floating player (`float_player`): the pill playing and paused, no art, the video card.
 #[test]
 fn float_player_sheet() {
@@ -2961,6 +2754,7 @@ fn sidebar_sheet() {
             ],
             trash: item(Icon::Trash, s(ar, "Trash", "المهملات"), None, false),
             settings: item(Icon::Settings, s(ar, "Settings", "الإعدادات"), None, false),
+            meter: None,
             collapsed,
             toggle_label: match collapsed {
                 false => s(ar, "Collapse", "طي"),

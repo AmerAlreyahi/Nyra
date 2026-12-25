@@ -103,7 +103,7 @@ pub fn handle(scene: Scene, width: u32, height: u32, seed: u64) -> Handle {
     if let Some(h) = cache.lock().unwrap().get(&key) {
         return h.clone();
     }
-    let made = Handle::from_rgba(key.1, key.2, rgba(scene, key.1, key.2, seed));
+    let made = crate::upload::handle(key.1, key.2, rgba(scene, key.1, key.2, seed));
     cache.lock().unwrap().insert(key, made.clone());
     made
 }

@@ -264,11 +264,25 @@ pub(crate) fn touch(path: &Path) {
     }
 }
 
+/// The film engine's compiled shaders (mpv's `gpu-shader-cache-dir`; it makes a missing one again).
+pub fn film_shaders(cache: &Path) -> PathBuf {
+    cache.join("film-shaders")
+}
+
 /// The cache's files: (path, bytes, last used).
 fn files(cache: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
     // (the scrubber's seek previews live in the same budget: the same trim, the same Clear)
     out.extend(crate::seek::files(cache));
+    // (and the film engine's shaders, which it never removes itself)
+    for e in (fs::read_dir(film_shaders(cache)).into_iter().flatten()).flatten() {
+        if let Ok(m) = e.metadata()
+            && m.is_file()
+        {
+            let at = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            out.push((e.path(), m.len(), at));
+        }
+    }
     for dir in folders(cache) {
         let Ok(fans) = fs::read_dir(dir) else {
             continue;
@@ -337,6 +351,7 @@ pub fn clear(cache: &Path) -> u64 {
         let _ = fs::remove_dir_all(dir);
     }
     let _ = fs::remove_dir_all(crate::seek::root(cache));
+    let _ = fs::remove_dir_all(film_shaders(cache));
     used
 }
 

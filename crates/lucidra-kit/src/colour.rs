@@ -23,8 +23,6 @@ pub(super) fn mix(a: Color, b: Color, t: f32) -> Color {
 const DOT: f32 = 18.0;
 const DOT_E: f32 = 20.0;
 const CHIP: f32 = 22.0;
-/// The colour picker's width (`colour_picker::WIDTH`): the popovers that hold it are this wide.
-pub const PICKER_W: f32 = super::colour_picker::WIDTH;
 
 /// A round dot of `colour` with a `rim` edge (white reads on a light page).
 fn dot<'a, Message: 'a>(colour: Color, d: f32) -> Element<'a, Message> {
@@ -60,16 +58,6 @@ pub fn swatch<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     swatch_face(false, colour, open, on_press)
-}
-
-/// Style E toolbar colour button (`.ib.cl2` + `.sw2`): the swatch with a 20 px
-/// mark, 10 px corners, no fill at rest and a `rim` edge (`accent` when open).
-pub fn swatch_e<'a, Message: Clone + 'a>(
-    colour: Color,
-    open: bool,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    swatch_face(true, colour, open, on_press)
 }
 
 /// The swatch button; `floating` = style E (Snip's toolbar), else Settings' and the Studio's.

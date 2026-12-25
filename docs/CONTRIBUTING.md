@@ -10,7 +10,8 @@ from real use, testing on real hardware, and translations
 - Nyra is **local-first**: no telemetry, no analytics, no network call the user did not
   trigger or explicitly enable. PRs that add one will not be merged.
 - User media is sacred: never modify or delete it without an explicit user action; deletions go
-  to the trash; originals are never overwritten.
+  to the trash. The one edit that writes to an original is Rotate: the user presses it, no
+  quality is lost, and the new file is checked before it takes the old one's place.
 - Big changes start as an issue (or an ADR in `docs/decisions/`) before code.
 
 ## Developer setup

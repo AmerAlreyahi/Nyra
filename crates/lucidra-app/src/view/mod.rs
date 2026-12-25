@@ -6,6 +6,7 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+pub mod activity;
 pub mod context;
 pub mod current;
 mod film_list;
@@ -14,10 +15,16 @@ mod film_list;
 pub(crate) fn film_list_near() -> usize {
     film_list::NEAR
 }
+mod categories;
+mod category;
+mod drop;
 mod favorites;
 mod found;
 pub mod library;
+mod link;
 mod music;
+pub mod onboarding;
+pub mod people;
 pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]
@@ -29,18 +36,22 @@ pub mod settings;
 mod settings_mode;
 pub mod shortcuts;
 pub mod song;
+pub mod storage;
 pub(crate) mod surface;
 pub mod video;
+mod video_bar;
+mod video_menus;
 pub mod video_zoom;
 mod videos;
 pub mod viewer;
 
-use iced::widget::{Space, column, container, image, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Padding, Point};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
+use lucidra_kit::motion::Moving;
 use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar};
 use lucidra_kit::text;
 use lucidra_kit::themes::{self, c};
@@ -121,7 +132,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         // slot is always there, empty at rest, so the library's widgets keep their state)
         (false, false) => stack![
             pane(
-                column![top_bar(state, s), body(state, s)]
+                column![top_bar(state, s), activity::cards(state, s, body(state, s))]
                     .width(Fill)
                     .height(Fill),
             ),
@@ -137,8 +148,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .into(),
     };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
-    // buttons stay over its dim. It fades in with its dim (180 ms, growing 0.98 -> 1) and out
-    // (130 ms, a drawn copy while `state.modal` is already `None`); the focus moves at once.
+    // buttons stay over its dim. It fades in with its dim (`motion::DIALOG`, growing 0.9 -> 1
+    // and rising 12 px: `DIALOG_ENTER`) and out (a drawn copy while `state.modal` is already `None`); the focus moves at once.
     let centre = Point::new(
         state.window_size.width / 2.0,
         state.window_size.height / 2.0,
@@ -152,24 +163,29 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let open = crate::fades::base_of(state.modal);
     let ghost = open == Modal::None && modal_now != Modal::None;
     // (the search window: its own fade; the page under it takes no focus while it shows)
-    let search = state.fades.search_look(state.modal);
-    let base = match (modal_now, open) {
-        _ if search.is_some() => base,
-        // (leaving: the page under it is live again)
-        (Modal::None, _) | (_, Modal::None) => focus::scope(base),
-        _ => base,
-    };
+    let search = state
+        .fades
+        .search_look(state.modal, search_window::centre(state.window_size));
+    // (leaving: the page under it is live again)
+    let live = search.is_none() && (modal_now == Modal::None || open == Modal::None);
+    // THE PAGE KEEPS ITS PLACE IN THE WIDGET TREE: it is always the first layer here, in the same
+    // wrapper, and a dialog is only ever the layer after it. A dialog that wrapped the page made
+    // it a new widget, so it lost its scroll and jumped to its top (owner 2026-12-23).
+    let base = focus::scope_if(live, base);
+    let clear = || -> Element<'_, Message> { Space::new().width(Fill).height(Fill).into() };
     // the Remove confirm asked from Settings, over it, with a fade of its own (Settings stays);
     // when the whole stack closes it fades with Settings, as a closed copy
     let with_confirm = |under| confirm_over(state, s, centre, under);
-    let window = match modal_now {
+    let dialog: Element<'_, Message> = match modal_now {
         Modal::None | Modal::Search => match search {
-            Some((alpha, ghost)) => search_window::over(state, s, base, alpha, ghost),
-            None => base,
+            Some((alpha, ghost, shift)) => {
+                search_window::over(state, s, clear(), alpha, shift, ghost)
+            }
+            None => Space::new().into(),
         },
         Modal::Settings(page) => stack![
             with_confirm(modal::layered_blurred(
-                base,
+                clear(),
                 || focus::scope(settings::view(state, page, s)),
                 Message::CloseModal,
                 alpha,
@@ -180,13 +196,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
         Modal::Shortcuts if state.video.covers() => stack![
-            video::shortcuts(base, s, (alpha, shift), ghost),
+            video::shortcuts(clear(), s, (alpha, shift), ghost),
             caption_layer(state, s)
         ]
         .into(),
         Modal::Shortcuts => stack![
             modal::over_fading(
-                base,
+                clear(),
                 || focus::scope(shortcuts::view(state, s)),
                 Message::CloseModal,
                 alpha,
@@ -196,10 +212,53 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::ClearCache => stack![
+            modal::over_fading(
+                clear(),
+                || modal::card(clear_cache(s), REMOVE_W),
+                Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
+        // the welcome guide and What's new: one card over the blurred page (AC-ONBOARD-2); a press
+        // on the dim does nothing, only the card's own buttons and keys close it
+        Modal::Welcome | Modal::WhatsNew => stack![
+            modal::layered_blurred(
+                clear(),
+                || focus::scope(match modal_now {
+                    Modal::Welcome => onboarding::guide(state, s),
+                    _ => onboarding::news(state, s),
+                }),
+                Message::Guide(crate::onboarding::Msg::Noop),
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         // (a confirm asked from the tree; from Settings it is `with_confirm`'s)
+        // (the delete card: low over the grid, centred left to right, the page dimmed)
+        Modal::EmptyTrash => stack![
+            modal::over_fading_low(
+                clear(),
+                || crate::trash::view::empty_card(state, s),
+                Message::Trash(crate::trash::Msg::Cancel),
+                alpha,
+                shift,
+                ghost,
+                lucidra_kit::confirm_card::CONFIRM_LIFT * state.window_size.height,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
-                base,
+                clear(),
                 || modal::card(remove_folder(state, id, s), REMOVE_W),
                 Message::CloseModal,
                 alpha,
@@ -209,7 +268,26 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        // (over a film in the player's dark, as its shortcuts)
+        Modal::OpenLink => stack![
+            link::over(clear(), state, s, (alpha, shift), ghost),
+            caption_layer(state, s)
+        ]
+        .into(),
+        Modal::ConfirmXmp(_) => stack![
+            modal::over_fading(
+                clear(),
+                || modal::card(confirm_xmp(state, s), REMOVE_W),
+                Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
     };
+    let window: Element<'_, Message> = stack![base, dialog].into();
     // The layers over the window are always there, empty and inert at rest: a layer that came and
     // went would change the root of the widget tree and reset every widget's state (a scrolled
     // Settings, the focus) on each theme change and file drag.
@@ -219,15 +297,35 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // a menu's launch that failed, in words, until dismissed (no timer)
     let failure = context::failure(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
-    let target = state.drop_over.view(state.now, None, |_| drop_target());
+    let target = (state.drop_over).view(state.now, None, |held| drop::target(state, held, s));
+    // the tour's notes (always a slot, empty at rest)
+    let tour = onboarding::tour_layer(state, s);
     let none = || Space::new().into();
     let copied = context::copied(state, s);
+    let trash = state.prefs.trash.as_ref().map(|t| trash_card(state, t, s));
+    // the selection's action bar and the Undo toast stand over the page, empty at rest
+    let bar = crate::select::view::action_bar(state, s);
+    let toasts = crate::undo::view::layer(state, s);
+    let pill = crate::trash::view::pill(state, s);
+    let tnote = crate::trash::view::note(state);
+    // (as big as the window whichever of them is there: a stack is as big as its first layer, and
+    // the selection's bar is an empty space at rest)
+    let bars = current::frosted_foot(
+        state,
+        stack![bar, pill, tnote, toasts]
+            .width(Fill)
+            .height(Fill)
+            .into(),
+    );
     let window: Element<'_, Message> = stack![
         window,
+        bars,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
+        trash.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
+        tour.unwrap_or_else(none),
     ]
     .into();
     // a new theme, mode or language: the old frame over the whole window, its rim too (outside
@@ -256,23 +354,30 @@ fn old_frame<'a>(shot: &crate::look_fade::Shot, alpha: f32) -> Element<'a, Messa
     lucidra_kit::context_menu::inert(iced::widget::Column::with_children(strips).into())
 }
 
-/// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.
-// ponytail: the board draws no drop target; this is the minimum (no words, so no new strings);
-// give it the board's look when the owner picks one.
-fn drop_target<'a>() -> Element<'a, Message> {
-    lucidra_kit::context_menu::inert(
-        container(Space::new().width(Fill).height(Fill))
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                background: Some(c().accent_soft.into()),
-                border: Border::default()
-                    .rounded(WINDOW_RADIUS)
-                    .width(2.0)
-                    .color(c().accent),
-                ..container::Style::default()
-            })
-            .into(),
+/// The Move to Trash confirm card (the shared card, with its "Don't ask again" tick).
+fn trash_card<'a>(
+    state: &'a State,
+    ask: &'a crate::prefs::TrashAsk,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    use crate::prefs::Msg as P;
+    lucidra_kit::confirm_card::layer(
+        s.trash_q,
+        lucidra_kit::confirm_card::Action {
+            glyph: lucidra_kit::icon::Icon::Trash,
+            danger: true,
+            name: ask.name.as_str().into(),
+            line: s.trash_action_d.into(),
+            on_press: Message::Prefs(P::TrashConfirm),
+        },
+        Some(lucidra_kit::confirm_card::Check {
+            label: s.dont_ask,
+            on: ask.dont_ask,
+            on_press: Message::Prefs(P::TrashTick(!ask.dont_ask)),
+        }),
+        s.m_cancel,
+        state.window_size.height,
+        Message::Prefs(P::TrashCancel),
     )
 }
 
@@ -283,10 +388,42 @@ fn confirm_over<'a>(
     centre: Point,
     under: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    // Reset all settings: the shared confirm card over Settings (AC-SET2-5)
+    if state.prefs.reset_ask && matches!(state.modal, Modal::Settings(_)) {
+        return lucidra_kit::confirm_card::over(
+            under,
+            s.reset_q,
+            lucidra_kit::confirm_card::Action {
+                glyph: lucidra_kit::icon::Icon::Refresh,
+                danger: true,
+                name: s.reset_action.into(),
+                line: s.reset_action_d.into(),
+                on_press: Message::Prefs(crate::prefs::Msg::ResetConfirm),
+            },
+            None,
+            s.m_cancel,
+            state.window_size.height,
+            Message::Prefs(crate::prefs::Msg::ResetCancel),
+        );
+    }
+    // People's opt-in and Delete all face data: the same card (AC-PEOPLE-1b, 10)
+    if matches!(state.modal, Modal::Settings(_))
+        && let Some(card) = settings::people_confirm(state, s)
+    {
+        return stack![under, card].into();
+    }
     match state.fades.confirm_look(state.modal, centre) {
         Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(
             under,
             || modal::card(remove_folder(state, id, s), REMOVE_W),
+            Message::CloseModal,
+            a,
+            shift,
+            inert,
+        ),
+        Some((Modal::ConfirmXmp(_), a, shift, inert)) => modal::over_fading(
+            under,
+            || modal::card(confirm_xmp(state, s), REMOVE_W),
             Message::CloseModal,
             a,
             shift,
@@ -333,15 +470,64 @@ fn remove_folder<'a>(state: &'a State, id: i64, s: &'static Strings) -> Element<
     ])
 }
 
+/// "Clear the thumbnail cache?" asks first (the Storage card's Clear cache…): the thumbnails are
+/// made again as you browse, the photos are never touched.
+fn clear_cache<'a>(s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::button::{self, Kind};
+    modal::pad(vec![
+        modal::header(s.sto_confirm_title, None, Message::CloseModal),
+        container(text::sub(Role::ROW_DESC, s.sto_confirm_body))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        modal::buttons(vec![
+            button::cancel(
+                button::label(s.m_cancel),
+                Kind::Elevated,
+                Message::CloseModal,
+            ),
+            button::button(
+                button::label(s.sto_confirm_action),
+                Kind::Elevated,
+                Some(Message::ClearCacheConfirmed),
+            ),
+        ]),
+    ])
+}
+
+/// "Write tags to sidecar files?" confirm card (AC-TAG-13).
+fn confirm_xmp<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::button::{self, Kind};
+    let body = i18n::fmt(s.xmp_confirm_d, &[&state.library.tagged_photos]);
+    modal::pad(vec![
+        modal::header(s.xmp_confirm_t, None, Message::CloseModal),
+        container(text::sub(Role::ROW_DESC, body))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        modal::buttons(vec![
+            button::cancel(
+                button::label(s.m_cancel),
+                Kind::Elevated,
+                Message::CloseModal,
+            ),
+            button::button(
+                button::label(s.xmp_confirm_a),
+                Kind::Elevated,
+                Some(Message::ConfirmXmp),
+            ),
+        ]),
+    ])
+}
+
 /// Lucidra draws the window buttons (Windows, Linux); macOS keeps its native traffic lights,
 /// which float over the bar's start (`titlebar_transparent`, ADR 0009).
 const NATIVE_BUTTONS: bool = cfg!(target_os = "macos");
 /// What macOS's traffic lights take at the bar's left.
 const TRAFFIC_LIGHTS_W: f32 = 72.0;
-/// The bar's two sides are this wide, so the search field is centred on the window.
-const BAR_SIDE: f32 = 208.0;
-/// The sides while the indexing line shows (it needs ~280 px before the window buttons).
-const BAR_SIDE_INDEXING: f32 = 400.0;
+/// The bar's two sides are this wide, so the search field is centred on the window: the end side
+/// holds the widest pill state and the window buttons (the same width at every state).
+const BAR_SIDE: f32 = 232.0;
 /// Windows 11 rounds a window's corners by 8 px: the rim follows them.
 pub const WINDOW_RADIUS: f32 = 8.0;
 
@@ -394,12 +580,24 @@ fn window_buttons<'a>(state: &State, s: &'static Strings) -> Element<'a, Message
     )
 }
 
+/// Whether the dialog layer draws the window buttons now (every dialog but Search, its fade
+/// out included): the page under it then draws none of its own.
+fn dialog_captions(state: &State) -> bool {
+    let shown = state.fades.dialog_look(state.modal, Point::ORIGIN);
+    let modal = shown.map_or(Modal::None, |look| look.0);
+    !matches!(modal, Modal::None | Modal::Search)
+}
+
 /// Over a dialog's dim: the window buttons, still working (the window can be minimised,
 /// maximised or closed while a dialog is open). No drag space: a press on the dim closes the
 /// dialog, as everywhere else on it.
 fn caption_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let buttons: Element<'a, Message> = match NATIVE_BUTTONS {
         true => Space::new().into(),
+        // (over a film they stay light in a light theme too, as the Player's own)
+        false if state.video.covers() => {
+            lucidra_kit::media::chrome_dark(|| window_buttons(state, s))
+        }
         false => window_buttons(state, s),
     };
     dir::row([Space::new().width(Fill).into(), buttons])
@@ -459,7 +657,9 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => Space::new().width(Fill).into(),
         false => search_field(state, s, true),
     };
-    let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
+    let mark = lucidra_kit::fade::picture(logo::logo(LOGO))
+        .width(LOGO)
+        .height(LOGO);
     let name = text::text(Role::CARD_HEADING, s.app_name);
     let start = dir::row([
         mark.into(),
@@ -480,24 +680,24 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .padding(dir::pad(Padding::ZERO.left(MARK_INSET)))
             .into(),
     };
-    let progress = library::progress(state, s);
-    // (while indexing, the line and its bar sit before the window buttons; both sides widen so
-    // the field stays centred, spec difference 11)
-    let side = match progress.is_some() {
-        true => BAR_SIDE_INDEXING,
-        false => BAR_SIDE,
-    };
+    // (the status pill sits before the window buttons; both sides are one fixed width, so no
+    // pill state moves the field: it is centred on the window, AC-ACT-1c)
     let buttons: Element<'a, Message> = match NATIVE_BUTTONS {
         true => Space::new().into(),
         false => window_buttons(state, s),
     };
-    let end: Element<'a, Message> = match progress {
-        Some(line) => dir::row([line, Space::new().width(16).into(), buttons])
-            .align_y(Center)
-            .into(),
-        None => buttons,
-    };
-    drag_space(bar_row(side, start, search, end))
+    let end: Element<'a, Message> = dir::row([
+        // (the tour's last mark points at it)
+        crate::onboarding::anchor::anchor(
+            crate::onboarding::Anchor::Pill,
+            activity::pill::pill(state, s),
+        ),
+        Space::new().width(8).into(),
+        buttons,
+    ])
+    .align_y(Center)
+    .into();
+    drag_space(bar_row(BAR_SIDE, start, search, end))
 }
 
 /// The bar's row: the two sides as wide, so the field is centred on the window.
@@ -566,19 +766,11 @@ fn search_field<'a>(state: &'a State, s: &'static Strings, in_bar: bool) -> Elem
     }
 }
 
-/// The bar's width on each side of the field (wider while the index line is there).
-fn bar_side(state: &State, s: &'static Strings) -> f32 {
-    match library::progress(state, s).is_some() {
-        true => BAR_SIDE_INDEXING,
-        false => BAR_SIDE,
-    }
-}
-
 /// Over the search window's dim: the field where the bar has it, sharp and lit (the bar's own
 /// place for it is empty then).
 fn bar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     bar_row(
-        bar_side(state, s),
+        BAR_SIDE,
         Space::new().into(),
         search_field(state, s, false),
         Space::new().into(),
@@ -671,6 +863,31 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Music => 2,
             Videos => 3,
             Favorites => 4,
+            Trash => {
+                let n = state.trash.summary.count;
+                return Item {
+                    count: (n > 0).then_some(state.trash.count_label.as_str()),
+                    ..it
+                };
+            }
+            People => {
+                return Item {
+                    count: lib
+                        .people
+                        .list
+                        .as_ref()
+                        .filter(|l| !l.hidden)
+                        .map(|l| l.count.as_str()),
+                    ..it
+                };
+            }
+            Categories => {
+                let n = lib.categories.tiles.len();
+                return Item {
+                    count: (n > 0).then_some(lib.categories.count.as_str()),
+                    ..it
+                };
+            }
             _ => return it,
         };
         Item {
@@ -685,7 +902,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         on_toggle: Message::ToggleGroup(g),
         items: routes
             .iter()
-            .filter(|r| !HIDDEN.contains(r))
+            .filter(|r| !HIDDEN.contains(r) && (**r != People || state.settings.smart.faces))
             .map(|r| counted(*r, item(*r, now, s)))
             .collect(),
     };
@@ -694,10 +911,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // Take them off `HIDDEN` when the feature lands.
     // ponytail: Albums is hidden until albums exist (owner 2026-12-15: Favorites first, Albums wait); its
     // route stays so saved settings still parse. Take it off `HIDDEN`.
-    // ponytail: the Tidy up group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
+    // ponytail: the Tidy up group (Duplicates, Wallpapers) is hidden too (owner 2026-12-15: the
     // Organise page moves to v0.2); same routes kept, same way back.
     // (a group whose rows are all hidden is not drawn, title and all)
-    const HIDDEN: [Route; 8] = [
+    const HIDDEN: [Route; 7] = [
         Albums,
         SmartAlbums,
         Ultrawide,
@@ -705,7 +922,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         NewSmartAlbum,
         Duplicates,
         Wallpapers,
-        Storage,
     ];
     let collapsed = state.settings.sidebar.collapsed;
     // (every group's open/close motion goes with it by position, drawn or not)
@@ -717,12 +933,13 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 group(
                     Group::Collections,
                     s.g_collections,
-                    &[Favorites, Albums, Folders],
+                    &[Favorites, Albums, Folders, People, Categories],
                 ),
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
-                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers, Storage]),
+                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers]),
             ],
-            trash: item(Trash, now, s),
+            trash: counted(Trash, item(Trash, now, s)),
+            meter: storage::row::meter(state, s),
             settings: Item {
                 icon: Icon::Settings,
                 label: s.settings,
@@ -735,7 +952,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 on_menu: None,
             },
             collapsed,
-            toggle_label: match collapsed {
+            // (while it moves the row keeps the card's word as it fades: "Expand" is the rail's)
+            toggle_label: match collapsed && !state.side.moving(state.now) {
                 false => s.side_collapse,
                 true => s.side_expand,
             },
@@ -756,7 +974,11 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // (the layer is always there, an empty space when nothing floats: a floating player that
     // came and went would change the pages' place in the tree and reset their scroll)
     let layer = current::layer(state, s).unwrap_or_else(|| Space::new().into());
-    stack![pages, layer].width(Fill).height(Fill).into()
+    // (the notice banner over the card's top; always there, empty at rest, so the pages keep their place)
+    stack![pages, layer, activity::banner::layer(state, s)]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 /// The page of `route` in its card.
@@ -777,6 +999,9 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    if route == Route::Trash {
+        return card(state, route, crate::trash::view::page_view(state, s));
+    }
     if route == Route::Favorites {
         let page = favorites::page(state, s);
         let page = match library::notice(state, s) {
@@ -787,6 +1012,28 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
     }
     if route == Route::Videos {
         let page = videos::page(state, s);
+        let page = match library::notice(state, s) {
+            Some(line) => column![page, line].into(),
+            None => page,
+        };
+        return card(state, route, page);
+    }
+    // People, the hidden people and one person (docs/specs/people.md)
+    if matches!(
+        route,
+        Route::People | Route::PeopleHidden | Route::Person(_)
+    ) {
+        let page = match route {
+            Route::Person(id) => people::person_page(state, s, id),
+            r => people::page(state, s, r == Route::PeopleHidden),
+        };
+        return card(state, route, page);
+    }
+    if route == Route::Categories {
+        return card(state, route, categories::page(state, s));
+    }
+    if let Route::Category(id) = route {
+        let page = category::page(state, s, id);
         let page = match library::notice(state, s) {
             Some(line) => column![page, line].into(),
             None => page,
@@ -811,8 +1058,6 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         Soon::Videos => (s.soon_videos, s.soon_videos_d),
         Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
         Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
-        Soon::Storage => (s.soon_storage, s.soon_storage_d),
-        Soon::Trash => (s.soon_trash, s.soon_trash_d),
     };
     let title = container(text::line(Role::PAGE, route.title(s), c().text))
         .width(Fill)
@@ -845,6 +1090,13 @@ fn card<'a>(
         }
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
+        Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),
+        Route::Categories => !lib.categories.tiles.is_empty(),
+        Route::People | Route::PeopleHidden => lib
+            .people
+            .list
+            .as_ref()
+            .is_some_and(|l| !l.people.is_empty()),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };

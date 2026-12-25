@@ -38,7 +38,6 @@ fn review_ss_9_photo_effective_opacity_unchanged_at_rest() {
 fn review2_ss_4_slot_image_size_and_photo_constructors() {
     use crate::library::Cover;
     use crate::viewer::{Ghost, Slot, Viewer};
-    use iced::widget::image::Handle;
     use lucidra_media::image::orient::Orientation;
     use lucidra_media::image::{Format, Header};
     use std::path::PathBuf;
@@ -54,7 +53,7 @@ fn review2_ss_4_slot_image_size_and_photo_constructors() {
         0,
         Size::new(1280.0, 800.0),
         Some(Cover {
-            handle: Handle::from_rgba(2, 2, vec![0; 16]),
+            handle: lucidra_kit::upload::handle(2, 2, vec![0; 16]),
             w: 320,
             h: 240,
         }),
@@ -83,7 +82,7 @@ fn review2_ss_4_slot_image_size_and_photo_constructors() {
     assert!(live.live && live.hide_pointer && live.image == Size::new(4000.0, 3000.0));
 
     let ghost = Ghost {
-        handle: Handle::from_rgba(2, 2, vec![0; 16]),
+        handle: lucidra_kit::upload::handle(2, 2, vec![0; 16]),
         image: Size::new(800.0, 600.0),
         view: zoom::View::default(),
         turns: 1,

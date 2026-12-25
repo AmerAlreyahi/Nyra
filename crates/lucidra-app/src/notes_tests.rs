@@ -36,6 +36,7 @@ fn ac_ml_5_a_note_comes_in_leaves_as_a_copy_and_the_clock_stops() {
         volume: Some(Volume {
             silent: false,
             percent,
+            said: None,
         }),
         ..Asked::default()
     };
@@ -80,7 +81,7 @@ fn ac_ml_5_the_player_menus_and_cards_come_in_and_leave_as_copies() {
     let mut n = Notes::new(t0);
     n.follow(
         Asked {
-            video_menu: Some(Menu::Speed),
+            video_menu: Some(Menu::More),
             video_card: Some(Card::Resume(2467.0)),
             ..Asked::default()
         },
@@ -98,7 +99,7 @@ fn ac_ml_5_the_player_menus_and_cards_come_in_and_leave_as_copies() {
         in_,
     );
     assert!(n.moving(in_) && n.video_menu.visible(in_));
-    assert_eq!(n.video_menu.value(), Some(&Menu::Speed), "as a copy");
+    assert_eq!(n.video_menu.value(), Some(&Menu::More), "as a copy");
     assert!(
         matches!(n.video_card.value(), Some(Card::Failure(_))),
         "the card turns into the error in place"

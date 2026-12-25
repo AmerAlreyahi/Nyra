@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What a view shows when it has nothing to show (`docs/design/components/empty_state.md`, polish
-//! 2026-12-07): a 72 px glyph tile (radius 20, the soft accent tint, a 32 px `accent` glyph), a
+//! 2026-12-07): a bare 32 px muted glyph (no tile behind icons, owner 2026-12-17), a
 //! 22 / 600 heading, one or two 14 px lines saying why, ONE primary action (the accent button, 36
 //! high) and at most one quiet one, and the primary's shortcut as keycaps. Centred, at most 440
 //! wide; `placed` sets its centre at 40 % of the view's height. The order of the buttons mirrors in RTL (primary at the right); the
@@ -30,20 +30,14 @@ pub struct EmptyState<'a, M> {
 /// The block, centred in its own width (at most 420).
 pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
     let [to_headline, to_body, to_buttons, between] = v::EMPTY_GAPS;
-    let tile = container(icon::icon(e.glyph, v::EMPTY_GLYPH).color(c().accent))
-        .center(len(v::EMPTY_TILE))
-        .style(|_| {
-            container::Style::default()
-                .background(themes::selected())
-                .border(Border::default().rounded(half(v::EMPTY_TILE_RADIUS)))
-        });
+    let glyph = icon::icon(e.glyph, v::EMPTY_GLYPH).color(c().text_muted);
     // each line shrink-wrapped and centred by its container: on stock iced an RTL line with an
     // alignment of its own is placed twice, and a mixed Arabic / Latin line can be laid out
     // wider than its room (PORTING.md, known gaps), so the body is broken into lines here
     let headline = container(text::text(Role::EMPTY_HEAD, e.headline)).center_x(Fill);
     // (line 1.5: the 14 px lines 21 apart)
     let body = column(
-        lines(e.body, len(v::EMPTY_MAX_W - 20.0))
+        text::broken(Role::EMPTY_BODY, e.body, len(v::EMPTY_MAX_W - 20.0))
             .into_iter()
             .map(|l| {
                 container(text::sub(Role::EMPTY_BODY, l).line_height(1.5))
@@ -53,7 +47,7 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
     )
     .width(Fill);
     let mut block = column![
-        tile,
+        glyph,
         Space::new().height(len(to_headline)),
         headline,
         Space::new().height(len(to_body)),
@@ -78,29 +72,6 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
         block = block.push(keys(e.keys));
     }
     block.into()
-}
-
-/// `s` broken at spaces into lines at most `room` px wide in `NOTE` (a word longer than the
-/// room keeps its own line).
-fn lines(s: &str, room: f32) -> Vec<String> {
-    let (px, font) = (text::size(Role::EMPTY_BODY), text::font(Role::EMPTY_BODY));
-    let mut out: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for word in s.split_whitespace() {
-        let next = match line.is_empty() {
-            true => word.to_string(),
-            false => format!("{line} {word}"),
-        };
-        if !line.is_empty() && text::width(&next, px, font) > room {
-            out.push(std::mem::replace(&mut line, word.to_string()));
-        } else {
-            line = next;
-        }
-    }
-    if !line.is_empty() {
-        out.push(line);
-    }
-    out
 }
 
 /// `block` centred across its room with its centre at 40 % of the height (spec: optically a

@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// How far an arrow moves a zoomed photo (of the window's side).
+const PUSH: f32 = 0.12;
+
 impl Viewer {
     /// The minimap is on screen: the image is larger than the stage and not turned a quarter (the
     /// map shows the image as stored).
@@ -83,11 +86,14 @@ impl Viewer {
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
                 let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
-                self.glide_step(|v, image, stage, sf| v.step(up, centre, image, stage, sf));
+                self.zoom_step(zoom::StepInput::Ladder(up), centre);
                 self.menu = false;
                 return self.want();
             }
+            // (the choice opens the next photos too, until Nyra closes: only Settings › Viewer ›
+            // Opening size is kept between runs, owner 2026-12-23)
             Msg::Zoom(mode) => {
+                self.zoom_snap.reset();
                 self.snap();
                 match mode {
                     zoom::Mode::Scale(z) => {
@@ -99,23 +105,11 @@ impl Viewer {
                         }
                         if (z - 1.0).abs() < 1e-3 {
                             self.default_mode = zoom::Mode::Scale(1.0);
-                            if settings.zoom_mode != settings::ViewerZoom::Actual {
-                                settings.zoom_mode = settings::ViewerZoom::Actual;
-                                fx.save = true;
-                            }
                         }
                     }
                     other => {
                         self.view.set(other);
                         self.default_mode = other;
-                        let remembered = match other {
-                            zoom::Mode::Fill => settings::ViewerZoom::Fill,
-                            _ => settings::ViewerZoom::Fit,
-                        };
-                        if settings.zoom_mode != remembered {
-                            settings.zoom_mode = remembered;
-                            fx.save = true;
-                        }
                     }
                 }
                 self.menu = false;
@@ -127,30 +121,23 @@ impl Viewer {
                 // (a NaN or infinite delta would make the zoom NaN: ignored)
                 if self.turned().is_some()
                     && notches.is_finite()
+                    && notches != 0.0
                     && at.x.is_finite()
                     && at.y.is_finite()
                 {
-                    let notch = notches.abs() >= 1.0;
-                    // a trackpad's continuous zoom stays direct (no easing); a notch glides
-                    if !notch {
-                        self.take_over();
-                    }
-                    self.glide_step(|v, image, stage, sf| {
-                        let z = v.zoom(image, stage, sf);
-                        let to = match notch {
-                            true => zoom::step_from(z, notches > 0.0),
-                            false => z * 2f32.powf(notches / 2.0),
-                        };
-                        v.zoom_to(to, at, image, stage, sf);
-                    });
-                    if !notch {
-                        self.snap();
-                    }
+                    let input = match notches.abs() >= 1.0 {
+                        true => zoom::StepInput::Ladder(notches > 0.0),
+                        false => zoom::StepInput::Continuous(notches),
+                    };
+                    self.zoom_step(input, at);
                     return self.want();
                 }
             }
+            // (the double click whose first click ended a slideshow does nothing more)
+            Msg::Toggle(_) if std::mem::take(&mut self.slideshow.suppress_double_click) => {}
             Msg::Toggle(at) => {
                 if self.turned().is_some() {
+                    self.zoom_snap.reset();
                     self.glide_step(|v, image, stage, sf| v.toggle(at, image, stage, sf));
                     return self.want();
                 }
@@ -161,14 +148,6 @@ impl Viewer {
                     _ => self.snap(),
                 }
                 self.anim_tick(now);
-            }
-            Msg::DoubleClick => {
-                if self.slideshow.active
-                    || std::mem::take(&mut self.slideshow.suppress_double_click)
-                {
-                    return Task::none();
-                }
-                return self.set_fullscreen(!self.fullscreen);
             }
             // the click that closes the zoom menu does only that (as in the Player)
             Msg::Click if self.slideshow.active => return self.slideshow_click(),
@@ -185,6 +164,7 @@ impl Viewer {
                 let hide = self.chrome && !self.zen;
                 self.zen = hide;
                 self.chrome = !hide;
+                self.by_hand.hid(self.last_at);
                 self.menu = false;
                 self.over.clear();
             }
@@ -195,6 +175,7 @@ impl Viewer {
             }
             Msg::Pan(by) => {
                 self.panning = true;
+                self.zoom_snap.reset();
                 self.take_over();
                 if let Some(image) = self.turned() {
                     self.view.pan_by(by, image, self.viewport, self.scale);
@@ -202,6 +183,7 @@ impl Viewer {
             }
             Msg::Viewport(size) => {
                 if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
+                    self.zoom_snap.reset();
                     self.stage_changed();
                     self.viewport = size;
                     self.anim_on_room_changed();
@@ -210,6 +192,7 @@ impl Viewer {
             }
             Msg::Scale(s) => {
                 if s.is_finite() && s > 0.0 && s != self.scale {
+                    self.zoom_snap.reset();
                     self.stage_changed();
                     self.scale = s;
                     self.anim_on_room_changed();
@@ -218,6 +201,7 @@ impl Viewer {
             }
             Msg::Rotate(cw) => {
                 if let Some(path) = self.current().cloned() {
+                    self.zoom_snap.reset();
                     // the photo turns from where it is drawn (size and place glide with the
                     // turn; instant with reduced motion and on the CPU renderer)
                     let now = Instant::now();
@@ -247,6 +231,7 @@ impl Viewer {
                         );
                         self.spin.set([0.0], now);
                     }
+                    return self.save_turn(cw);
                 }
             }
             // ponytail: the flip swaps when the mirrored texture arrives (a decode, no tween);
@@ -273,6 +258,7 @@ impl Viewer {
             Msg::Zen => {
                 self.zen = !self.zen;
                 self.chrome = !self.zen;
+                self.by_hand.hid(self.last_at);
                 self.over.clear();
                 self.menu = false;
                 self.last_move = Instant::now();
@@ -337,12 +323,14 @@ impl Viewer {
                     ..Effects::default()
                 },
             );
-        } else if self.zen {
+        } else if self.zen || self.fullscreen {
+            // (one Esc leaves full screen, hidden controls or not, as every player does)
             self.zen = false;
             self.chrome = true;
             self.last_move = Instant::now();
-        } else if self.fullscreen {
-            return (self.set_fullscreen(false), Effects::default());
+            if self.fullscreen {
+                return (self.set_fullscreen(false), Effects::default());
+            }
         } else {
             return (self.close(), Effects::default());
         }
@@ -351,14 +339,7 @@ impl Viewer {
 
     pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
         self.fullscreen = on;
-        let mode = match on {
-            true => window::Mode::Fullscreen,
-            false => window::Mode::Windowed,
-        };
-        match self.window {
-            Some(id) => window::set_mode(id, mode),
-            None => window::oldest().and_then(move |id| window::set_mode(id, mode)),
-        }
+        crate::fullscreen::set(self.window, on)
     }
 
     pub(super) fn moved(&mut self, at: Point) {
@@ -366,8 +347,10 @@ impl Viewer {
             return;
         }
         self.last_move = self.now();
-        // any movement brings the pointer and the controls back, zen too (a hidden pointer
-        // that nothing wakes looks frozen)
+        // (hidden on purpose: the click's own shake does not bring them back, a real move does)
+        if self.zen && !self.slideshow.active && !self.by_hand.moved(at) {
+            return;
+        }
         self.zen = false;
         if self.slideshow.active {
             self.slideshow.controls = true;
@@ -389,7 +372,22 @@ impl Viewer {
                 None => Task::none(),
             };
         }
+        // a photo zoomed past the window: the arrows move over it, as in the Windows Photos app;
+        // at its edge ← and → go on to the photo that way
+        let push = match key {
+            Key::Left => Some((1.0, 0.0)),
+            Key::Right => Some((-1.0, 0.0)),
+            Key::Up => Some((0.0, 1.0)),
+            Key::Down => Some((0.0, -1.0)),
+            _ => None,
+        };
+        if let Some((x, y)) = push
+            && self.push_photo(x, y)
+        {
+            return Task::none();
+        }
         let msg = match key {
+            Key::Up | Key::Down => return Task::none(),
             // ← / → as seen: in RTL the next image is on the left
             Key::Left => Msg::Go(if rtl { Go::Next } else { Go::Previous }),
             Key::Right => Msg::Go(if rtl { Go::Previous } else { Go::Next }),
@@ -412,12 +410,27 @@ impl Viewer {
             Key::PreviousPhoto => Msg::Go(Go::Previous),
             Key::PrevFrame => Msg::Anim(anim::Msg::StepFrame(-1)),
             Key::NextFrame => Msg::Anim(anim::Msg::StepFrame(1)),
-            Key::Trash => Msg::Files(files::Act::Trash),
+            Key::Trash => Msg::Files(files::Act::Ask),
             Key::Rename => Msg::Files(files::Act::Rename),
             Key::Undo => Msg::Files(files::Act::Undo),
             Key::Favourite => Msg::Favourite,
         };
         self.step(msg, settings, rtl, fx)
+    }
+
+    /// Moves a zoomed photo by a step toward (`x`, `y`); whether it moved (fitted, filling the
+    /// window, or at that edge: no).
+    fn push_photo(&mut self, x: f32, y: f32) -> bool {
+        let (Some(image), zoom::Mode::Scale(_)) = (self.turned(), self.view.mode) else {
+            return false;
+        };
+        let (stage, sf) = (self.viewport, self.scale);
+        let before = self.view.pan;
+        let step = iced::Vector::new(x * stage.width, y * stage.height) * PUSH;
+        self.take_over();
+        self.view.pan_by(step, image, stage, sf);
+        let moved = self.view.pan - before;
+        moved.x.abs() > 0.5 || moved.y.abs() > 0.5
     }
 
     /// The index `go` leads to (`None`: there is nothing that way). With `wrap` (Settings ›
@@ -481,6 +494,7 @@ impl Viewer {
         self.anim_sync_current();
         // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
         self.view.set(self.mode_kept(settings.lock_zoom));
+        self.zoom_snap.reset();
         self.snap(); // (next / previous is instant)
         self.menu = false;
         self.want()

@@ -16,7 +16,7 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +28,9 @@ pub use child::serve;
 
 /// A grab's whole budget, from the film's load to its last frame.
 pub const TIMEOUT: Duration = Duration::from_secs(5);
+/// A seek preview's whole budget, and so the cap on what an exact seek decodes: at about 35 ms a
+/// second of 4K H.264 (20 threads, docs/perf.md) it reaches some 60 s past a keyframe.
+pub const PREVIEW_TIMEOUT: Duration = Duration::from_secs(3);
 /// A frame's JPEG larger than this is refused (a 8K frame at quality 85 is about 3 MB).
 pub const MAX_FRAME: u64 = 16 << 20;
 /// How often a wait looks at the cancel flag (events wake it at once).
@@ -112,7 +115,8 @@ pub fn frames_within(
 
 /// One frame of the film at `path`, at `secs` (clamped into the film), as JPEG bytes: the scrubber's
 /// seek preview (docs/specs/seek-previews.md). The same handle, limits and failures as [`frames`];
-/// the seek goes to the nearest keyframe (a preview needs the slot's picture, not the exact frame).
+/// the seek is exact (decoded from the keyframe before `secs`, on every core): a keyframe seek shows
+/// the keyframe's picture, which in a screen recording can be another page altogether.
 pub fn frame_at_within(
     path: &Path,
     scratch: &Path,
@@ -213,8 +217,10 @@ fn regular_file(path: &Path, deadline: Instant) -> Result<(), Fail> {
 }
 
 /// Loads the film into `s` and waits for its first frame (paused), with the scratch folder made.
+/// `threads` is the decoder's (`0`: one per core).
 fn open(
     s: &mut Session,
+    threads: &CStr,
     path: &Path,
     scratch: &Path,
     deadline: Instant,
@@ -222,6 +228,8 @@ fn open(
 ) -> Result<(), Fail> {
     // (events left from an earlier film)
     while s.wait(0.0) != Ev::None {}
+    // (the handle is shared by both kinds of grab: each sets its own before the load)
+    s.ask(&[c"set", c"vd-lavc-threads", threads]);
     let file = path_c(path);
     let load = s.load(&file);
     pump(s, deadline, cancelled, |ev| match ev {
@@ -248,7 +256,8 @@ fn run(
     cancelled: &dyn Fn() -> bool,
     accept: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<(), Fail> {
-    open(s, path, scratch, deadline, cancelled)?;
+    // (thumbnails: one decode thread, three films at once, little memory)
+    open(s, c"1", path, scratch, deadline, cancelled)?;
     // no length known (a stream that does not say): the first frame is all there is
     let Some(times) = s.duration().map(positions) else {
         screenshot(s, scratch, deadline, cancelled).map(|bytes| {
@@ -275,10 +284,11 @@ fn run_at(
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Fail> {
-    open(s, path, scratch, deadline, cancelled)?;
+    // (one preview at a time, the pointer waiting: every core)
+    open(s, c"0", path, scratch, deadline, cancelled)?;
     if let Some(d) = s.duration() {
         let to = secs.clamp(0.0, (d - 0.1).max(0.0));
-        seek(s, to, "absolute+keyframes", deadline, cancelled)?;
+        seek(s, to, "absolute+exact", deadline, cancelled)?;
     }
     screenshot(s, scratch, deadline, cancelled)
 }

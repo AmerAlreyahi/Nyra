@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+pub use crate::settings_guide::{Onboarding, Smart};
 use crate::zoom::Zoom;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -52,7 +53,7 @@ pub enum ThemeMode {
     Oled,
 }
 
-/// Density (design spec §7). Stored now; applied once the kit has a density scope.
+/// Density (design spec §7). Kept in the file; no page offers it until something follows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
@@ -185,11 +186,16 @@ impl Window {
 
     /// The size to open at: the stored one when it is sane, else the default.
     pub fn size(&self) -> (f32, f32) {
-        let ok = |v: f32, min: f32| v.is_finite() && (min..=Self::MAX).contains(&v);
-        match ok(self.width, Self::MIN.0) && ok(self.height, Self::MIN.1) {
+        match Self::fits(self.width, self.height) {
             true => (self.width, self.height),
             false => Self::DEFAULT,
         }
+    }
+
+    /// A size worth keeping and opening at: the one rule for saving it and for reading it.
+    pub fn fits(width: f32, height: f32) -> bool {
+        let ok = |v: f32, min: f32| v.is_finite() && (min..=Self::MAX).contains(&v);
+        ok(width, Self::MIN.0) && ok(height, Self::MIN.1)
     }
 
     /// The position to open at, when both coordinates are stored and plausible.
@@ -443,7 +449,7 @@ pub struct Player {
     pub gapless: bool,
     #[serde(deserialize_with = "lenient")]
     pub replaygain: ReplayGain,
-    /// The volume (0–100 %): where playback starts, and what the player's slider last set.
+    /// The volume (0–100 %, a film's up to 200): where playback starts, and what the player's slider last set.
     /// (Junk gives the default 80, not a silent 0.)
     #[serde(deserialize_with = "lenient_volume")]
     pub volume: u8,
@@ -473,9 +479,9 @@ pub struct Player {
     /// Settings › Player › Media keys and system controls (AC-MK-4; on by default).
     #[serde(deserialize_with = "lenient_true")]
     pub media_keys: bool,
-    /// Settings › Player › Keep playing music when the window is closed (AC-BG-3; on by default):
-    /// ✕ hides the window (tray icon) while a song is loaded; off, ✕ always quits.
-    #[serde(deserialize_with = "lenient_true")]
+    /// Legacy (v0.2 moved it to `general.close`): read once by `migrate_close`, never written
+    /// back. Nothing else reads it (guard `ac_set2_2_background_music_is_legacy`).
+    #[serde(deserialize_with = "lenient_true", skip_serializing)]
     pub background_music: bool,
     /// Settings › Player › Play the next video automatically (AC-NV-2): at a film's end the next
     /// one in its folder starts after the Up next card's 5 s. On by default.
@@ -497,6 +503,9 @@ pub struct Player {
     /// most), and it works with the library off; the queue lives here too.
     #[serde(deserialize_with = "lenient_recent")]
     pub recent: Vec<Played>,
+    /// Settings › Player › Player controls: the look of the bar over a film.
+    #[serde(deserialize_with = "lenient")]
+    pub bar: crate::settings_v02::BarStyle,
 }
 
 /// A song played (the Music page's Recently played).
@@ -557,9 +566,17 @@ impl Player {
         }
     }
 
-    /// The volume, at most 100.
+    /// The volume, at most 100 (music; a film's may be louder: [`Player::film_volume`]).
     pub fn volume(&self) -> u8 {
         self.volume.min(100)
+    }
+
+    /// A film can be played louder than it is, up to twice (AC-PF-7).
+    pub const FILM_VOLUME: u8 = 200;
+
+    /// A film's volume.
+    pub fn film_volume(&self) -> u8 {
+        self.volume.min(Self::FILM_VOLUME)
     }
 
     /// The remembered place in the queue: its index when it points into the queue, and a
@@ -596,6 +613,7 @@ impl Default for Player {
             background_music: true,
             autoplay_next: true,
             corner: Corner::End,
+            bar: Default::default(),
             panel: false,
             stopped: false,
             recent: Vec::new(),
@@ -627,9 +645,28 @@ pub struct Video {
     pub sub_lang: String,
     #[serde(deserialize_with = "lenient")]
     pub audio_lang: String,
+    /// Settings › Player › Resume playback (AC-SET2-6).
+    #[serde(deserialize_with = "lenient")]
+    pub resume_mode: crate::settings_v02::ResumeMode,
+    /// Settings › Player › Keep the screen awake while playing (AC-SET2-6; on by default).
+    #[serde(deserialize_with = "lenient_true")]
+    pub keep_awake: bool,
     /// The playback speed of the last film (0.25–4; junk reads as 1).
     #[serde(deserialize_with = "lenient_speed")]
     pub speed: f64,
+    /// The subtitles' size (the Player's subtitle menu), for every film.
+    #[serde(deserialize_with = "lenient")]
+    pub sub_size: crate::settings_v02::SubSize,
+    /// The Player's menus (docs/specs/player-features.md): the subtitles' style, the equaliser, where the
+    /// sound plays (mpv's name of it; empty: the system's choice), clean-up of interlaced video.
+    #[serde(deserialize_with = "lenient")]
+    pub sub_style: crate::film::SubStyle,
+    #[serde(deserialize_with = "lenient")]
+    pub equaliser: crate::film::Equaliser,
+    #[serde(deserialize_with = "lenient")]
+    pub audio_device: String,
+    #[serde(deserialize_with = "lenient_true")]
+    pub smooth: bool,
 }
 
 impl Default for Video {
@@ -639,7 +676,14 @@ impl Default for Video {
             subtitles: false,
             sub_lang: String::new(),
             audio_lang: String::new(),
+            resume_mode: Default::default(),
+            keep_awake: true,
             speed: 1.0,
+            sub_size: Default::default(),
+            sub_style: Default::default(),
+            equaliser: Default::default(),
+            audio_device: String::new(),
+            smooth: true,
         }
     }
 }
@@ -684,6 +728,40 @@ pub struct General {
     /// "Recent searches"; stored here only, never sent anywhere).
     #[serde(deserialize_with = "lenient_searches")]
     pub recent_searches: Vec<String>,
+    /// Open Nyra when you log in (AC-SET2-2). The OS entry is the effect; this is the truth.
+    #[serde(deserialize_with = "lenient")]
+    pub open_at_login: bool,
+    /// When you close the window. A file from before v0.2 has no such key: `load` fills it from
+    /// the legacy `player.background_music` (`migrate_close`).
+    #[serde(deserialize_with = "lenient")]
+    pub close: crate::settings_v02::Close,
+    /// Where a photo or video opens from the file manager (AC-SET2-3).
+    #[serde(deserialize_with = "lenient")]
+    pub open_in: crate::settings_v02::OpenIn,
+    /// Check for updates automatically (ADR 0026; on by default, owner 2026-12-17): the daily
+    /// check against GitHub Releases. Off = no network call for updates at all. One setting,
+    /// shown in General › Updates and in Network & privacy.
+    #[serde(deserialize_with = "lenient_true")]
+    pub update_check: bool,
+    /// Ask before moving to Trash (AC-SET2-3): one flag for every confirm and its "Don't ask again".
+    #[serde(deserialize_with = "lenient_true")]
+    pub ask_trash: bool,
+    /// Saver mode (docs/specs/saver-mode.md): Auto follows the OS battery saver, On / Off are
+    /// the user's own word. A value that is not one of the three reads as Auto.
+    #[serde(deserialize_with = "lenient")]
+    pub saver: SaverMode,
+}
+
+/// Settings › General › Saver mode: glass off, indexing and looping animations paused. The rule
+/// that turns this and the OS saver into one flag is `lucidra-app`'s `saver::decide`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SaverMode {
+    /// On while the OS battery saver is on.
+    #[default]
+    Auto,
+    On,
+    Off,
 }
 
 impl General {
@@ -707,6 +785,12 @@ impl Default for General {
         General {
             start_last: true,
             recent_searches: Vec::new(),
+            open_at_login: false,
+            close: crate::settings_v02::Close::Tray,
+            open_in: Default::default(),
+            update_check: true,
+            saver: SaverMode::Auto,
+            ask_trash: true,
         }
     }
 }
@@ -737,19 +821,25 @@ pub struct Settings {
     pub video: Video,
     pub library: Library,
     pub general: General,
+    /// The welcome guide's record (`settings_guide`).
+    pub onboarding: Onboarding,
+    /// Smart organising (`[smart]`, docs/specs/tagging.md): what the welcome guide's step 3 sets.
+    pub smart: Smart,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
 }
 
 /// A value of the wrong type is its default; the rest of the file still counts.
-fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+pub(crate) fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    d: D,
+) -> Result<T, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(T::deserialize(value).unwrap_or_default())
 }
 
 /// A flag that defaults to on (junk reads as on).
-fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(bool::deserialize(value).unwrap_or(true))
 }
@@ -835,15 +925,18 @@ pub fn load(path: &Path) -> (Settings, Found) {
     match toml::from_str::<Settings>(&text) {
         Ok(mut settings) => {
             settings.appearance.migrate_oled();
+            settings.migrate_close(&text);
             (settings, Found::File)
         }
         Err(e) => {
             // a key or table written twice: the last value wins and the rest stays (B7), but the
             // file is still reported corrupt so the first save keeps its copy
             let why = e.message().to_string();
-            match toml::from_str::<Settings>(&crate::settings_recover::last_wins(&text)) {
+            let text = crate::settings_recover::last_wins(&text);
+            match toml::from_str::<Settings>(&text) {
                 Ok(mut settings) => {
                     settings.appearance.migrate_oled();
+                    settings.migrate_close(&text);
                     (settings, Found::Corrupt(why))
                 }
                 Err(_) => (Settings::default(), Found::Corrupt(why)),

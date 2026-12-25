@@ -5,6 +5,13 @@ on:
     branches: [main, "claude/**"]
   pull_request:
   workflow_dispatch:
+  # release.yml builds the release packages with these same jobs (ADR 0026 §10)
+  workflow_call:
+    inputs:
+      release:
+        description: "A release build: the MSIX version is X.Y.Z.0 (the updater needs it to rise with X.Y.Z)"
+        type: boolean
+        default: false
 
 # One run per branch: a push to a branch with an open PR fires both `push` and `pull_request`,
 # and with `github.ref` (refs/heads/x vs refs/pull/N/merge) both ran, queueing every macOS job
@@ -101,6 +108,26 @@ jobs:
         run: |
           pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
           "LUCIDRA_LIBMPV=$env:RUNNER_TEMP\libmpv\libmpv-2.dll" >> $env:GITHUB_ENV
+      - name: ANGLE (Windows, pinned, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
+          "LUCIDRA_ANGLE=$env:RUNNER_TEMP\angle" >> $env:GITHUB_ENV
+      # What draws in these tests is what draws the app there (ADR 0030); its software adapter on a runner.
+      - name: Direct3D 11 draws the GPU tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "WGPU_BACKEND=gl" >> $env:GITHUB_ENV
+      # (the hosted Ubuntu image keeps ~14 GB free; clippy + the workspace's test binaries need more:
+      # ubuntu-latest died with "No space left on device" in the linker. Remove the SDKs we never use.)
+      - name: free runner disk (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
       - name: fmt
         run: cargo fmt --all --check
       - name: clippy
@@ -132,7 +159,10 @@ jobs:
       # AC-HC-6: the 12 MP HEIC open times (docs/perf.md), printed in the log and the job summary
       - name: HEIC timings (macOS, Ubuntu)
         if: runner.os != 'Windows' && matrix.os != 'ubuntu-22.04'
-        run: cargo test --release -p lucidra-media --lib perf_of_a_12 -- --nocapture
+        # (the debug build of the tests above is done with: the runner's disk holds one build at a time)
+        run: |
+          rm -rf target/debug
+          cargo test --release -p lucidra-media --lib perf_of_a_12 -- --nocapture
       - name: Upload golden diffs on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -266,6 +296,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+      - name: ANGLE (Windows, pinned, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
       - name: A 1-second test tone (the audio smoke's input)
         shell: bash
         run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
@@ -279,8 +313,20 @@ jobs:
           # Homebrew's Python on the macOS runner refuses pip installs without this (PEP 668)
           PIP_BREAK_SYSTEM_PACKAGES=1 "$py" -m pip install --quiet --disable-pip-version-check pillow==12.1.1
           "$py" scripts/test-image.py photo.jpg
+      # (Windows: the C runtime goes into the programs; a PC without Microsoft's redistributable has no
+      # VCRUNTIME140.dll and could not start them. The stub stands in for a missing vulkan-1.dll.)
+      - name: The C runtime built in (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: Build the Vulkan stub (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -p lucidra-vulkan-stub
       - name: Build nyra (release)
         run: cargo build --release --locked -p lucidra-app --bin nyra
+      # the tagging helper is its own executable, beside nyra in every package (ADR 0022)
+      - name: Build nyra-tag (release)
+        run: cargo build --release --locked -p lucidra-tag-helper
       - name: Version
         id: version
         shell: bash
@@ -307,11 +353,18 @@ jobs:
           d="dist/nyra-${{ matrix.name }}"
           mkdir -p "$d/LICENSES" dist/upload
           cp "target/release/${{ matrix.bin }}" "$d/"
+          helper=nyra-tag; [ "${{ runner.os }}" = Windows ] && helper=nyra-tag.exe
+          cp "target/release/$helper" "$d/"
           cp LICENSE "$d/LICENSE.txt"
           cp LICENSES/* "$d/LICENSES/"
           if [ "${{ runner.os }}" = Windows ]; then
             # libmpv beside nyra.exe (zip, Setup.exe and MSIX all take it from here)
             cp "$MPV_DLL" "$d/"
+            # films stay on the graphics card through these two (ADR 0029)
+            cp "$ANGLE_DIR/libEGL.dll" "$ANGLE_DIR/libGLESv2.dll" "$d/"
+            mkdir -p "$d/compat"
+            cp target/release/lucidra_vulkan_stub.dll "$d/compat/vulkan-1.dll"
+            python packaging/windows/check-dlls.py "$d"
             build="libmpv-2.dll: shinchiro/mpv-winbuild-cmake release $MPV_WIN_TAG, asset $MPV_ASSET (sha256 $MPV_WIN_SHA256)"
             sed "s|@BUILD@|$build|" packaging/NOTICE-libmpv.txt | sed 's/$/\r/' > "$d/NOTICE-libmpv.txt"
           fi
@@ -390,6 +443,26 @@ jobs:
             packaging\windows\nyra.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item dist\upload\Nyra-Setup-x64.exe
+      - name: Windows installer upgrades in place (custom folder, no /DIR the second time)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item dist\upload\Nyra-Setup-x64.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'nyra-upgrade-check'
+          $args1 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/NOICONS', "/DIR=$dir")
+          $p = Start-Process $setup -ArgumentList $args1 -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
+          if (-not (Test-Path "$dir\nyra-tag.exe")) { throw 'Setup did not install nyra-tag.exe' }
+          if (-not (Test-Path "$dir\compat\vulkan-1.dll")) { throw 'Setup did not install compat\vulkan-1.dll' }
+          if (-not ((Test-Path "$dir\libEGL.dll") -and (Test-Path "$dir\libGLESv2.dll"))) { throw 'Setup did not install ANGLE' }
+          # the upgrade: no /DIR, as the updater runs it
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "upgrade failed ($($p.ExitCode))" }
+          $copies = @(Get-ChildItem -Path $env:RUNNER_TEMP, "$env:LOCALAPPDATA\Programs" -Filter nyra.exe -Recurse -ErrorAction SilentlyContinue)
+          $copies | ForEach-Object { Write-Host $_.FullName }
+          if ($copies.Count -ne 1 -or $copies[0].DirectoryName -ne $dir) { throw 'the upgrade did not land in place (one copy, same folder)' }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
       - name: Windows MSIX (test-signed)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -431,12 +504,17 @@ jobs:
           # the package layout: the manifest's Publisher must equal the certificate's subject
           $layout = Join-Path $env:RUNNER_TEMP 'msix'
           New-Item -ItemType Directory -Force "$layout\LICENSES" | Out-Null
-          Copy-Item dist\nyra-windows-x64\nyra.exe, dist\nyra-windows-x64\LICENSE.txt $layout
+          Copy-Item dist\nyra-windows-x64\nyra.exe, dist\nyra-windows-x64\nyra-tag.exe, dist\nyra-windows-x64\LICENSE.txt $layout
           Copy-Item dist\nyra-windows-x64\libmpv-2.dll, dist\nyra-windows-x64\NOTICE-libmpv.txt $layout
           Copy-Item dist\nyra-windows-x64\LICENSES\* "$layout\LICENSES"
+          Copy-Item dist\nyra-windows-x64\compat $layout -Recurse
+          Copy-Item dist\nyra-windows-x64\libEGL.dll, dist\nyra-windows-x64\libGLESv2.dll $layout
           Copy-Item -Recurse packaging\msix\Assets $layout
+          # how Nyra was installed: the updater hands a new MSIX to Windows (ADR 0026)
+          Set-Content -Path "$layout\channel" -Value 'msix' -Encoding ascii
           $v = '${{ steps.version.outputs.version }}'.Split('-')[0]
-          $version = "$v.$([int]'${{ github.run_number }}' % 65536)"
+          $rev = if ('${{ inputs.release }}' -eq 'true') { 0 } else { [int]'${{ github.run_number }}' % 65536 }
+          $version = "$v.$rev"
           $subject = [Security.SecurityElement]::Escape($cert.Subject)
           (Get-Content packaging\msix\AppxManifest.xml -Raw).
             Replace('@PUBLISHER@', $subject).Replace('@VERSION@', $version) |
@@ -460,13 +538,23 @@ jobs:
           if (-not $p) { throw 'Nyra is not installed' }
           $p | Select-Object Name, Version, Publisher, InstallLocation | Format-List
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra.exe'))) { throw 'no nyra.exe' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra-tag.exe'))) { throw 'no nyra-tag.exe in the MSIX' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'compat\vulkan-1.dll'))) { throw 'no compat\vulkan-1.dll in the MSIX' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'libGLESv2.dll'))) { throw 'no ANGLE in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
           Remove-AppxPackage $p.PackageFullName
       - name: Windows portable zip
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # (after Setup and MSIX were made from this folder: only the zip carries `zip`, ADR 0026)
+          Set-Content -Path dist\nyra-windows-x64\channel -Value 'zip' -Encoding ascii
           Compress-Archive -Path dist\nyra-windows-x64 -DestinationPath dist\upload\nyra-windows-x64.zip
+          # the zip channel's update payload (ADR 0026 §7): the same folder as a tar.gz
+          tar -czf dist\upload\nyra-windows-x64.tar.gz -C dist nyra-windows-x64
+          # every package carries the tagging helper
+          if (-not ((& 7z l dist\upload\nyra-windows-x64.zip) -match 'nyra-tag\.exe')) { throw 'no nyra-tag.exe in the zip' }
+          if (-not ((& tar -tzf dist\upload\nyra-windows-x64.tar.gz) -match 'nyra-tag\.exe')) { throw 'no nyra-tag.exe in the tar.gz' }
           Get-ChildItem dist\upload
       # AC-AUDIO-10: the shipped copies play a tone with the libmpv they carry (no other on the runner)
       - name: Smoke (audio, from the unzipped zip and the installed Setup.exe)
@@ -514,7 +602,13 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --self-test-audio "$PWD/tone.wav"
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --self-test-video "$PWD/clip.y4m"
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --self-test-image "$PWD/photo.jpg"
+          # how Nyra was installed (ADR 0026); after the AppImage, which has its own
+          echo tar > dist/nyra-linux-x64/channel
           tar -C dist -czf dist/upload/nyra-linux-x64.tar.gz nyra-linux-x64
+          # every package carries the tagging helper (the AppImage's own tree, and the tarball)
+          tar -tzf dist/upload/nyra-linux-x64.tar.gz | grep -q '/nyra-tag$'
+          ai="$PWD/dist/upload/nyra-x86_64.AppImage"
+          (cd "$RUNNER_TEMP" && rm -rf squashfs-root && "$ai" --appimage-extract usr/bin/nyra-tag >/dev/null && test -x squashfs-root/usr/bin/nyra-tag)
           ls -l dist/upload
 
       # ---- macOS: Nyra.app in a .dmg ----
@@ -525,6 +619,8 @@ jobs:
             "${{ steps.version.outputs.version }}" "${{ github.run_number }}"
           hdiutil attach -nobrowse -mountpoint /tmp/nyra-dmg dist/upload/Nyra-macos-arm64.dmg
           /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --version
+          # every package carries the tagging helper
+          test -x /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra-tag
           # AC-AUDIO-10: the bundled libmpv, not Homebrew's
           out=$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
             /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-audio "$PWD/tone.wav")
@@ -534,6 +630,9 @@ jobs:
           env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
             /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-video "$PWD/clip.y4m"
           /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-image "$PWD/photo.jpg"
+          # the dmg channel's update payload (ADR 0026 §7): the signed bundle, without AppleDouble files
+          COPYFILE_DISABLE=1 tar -czf dist/upload/Nyra-macos-arm64.app.tar.gz -C /tmp/nyra-dmg Nyra.app
+          tar -tzf dist/upload/Nyra-macos-arm64.app.tar.gz | grep -q 'Contents/MacOS/nyra-tag$'
           hdiutil detach /tmp/nyra-dmg
           ls -l dist/upload
 

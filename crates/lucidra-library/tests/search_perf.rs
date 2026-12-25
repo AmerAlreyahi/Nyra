@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use lucidra_library::categories::summary;
 use lucidra_library::db::{self, Facts, Row};
 use lucidra_library::kind::Kind;
 use lucidra_library::search::worker::{self, Index, PAGE};
@@ -107,8 +108,12 @@ fn build(dir: &Path) -> Arc<Catalog> {
                 orientation: None,
                 duration_ms: dur,
                 taken_at: Some(1_483_228_800 + (i as i64 % 3000) * 86_400 / 3 + (i as i64) * 7),
+                taken_sub_ms: None,
                 modified_at: 1_500_000_000_000 + i as i64 * 1_000_000,
                 camera: (kind == Kind::Image).then(|| CAMERAS[i % 5].to_string()),
+                lens: None,
+                is_screenshot: false,
+                is_selfie: false,
                 title,
                 artist,
                 album,
@@ -118,6 +123,7 @@ fn build(dir: &Path) -> Arc<Catalog> {
                 genre: None,
                 audio_codec: None,
             }),
+            key: None,
         });
         if rows.len() == 500 {
             w.apply(&rows).unwrap();
@@ -125,10 +131,54 @@ fn build(dir: &Path) -> Arc<Catalog> {
         }
     }
     w.apply(&rows).unwrap();
-    w.sweep(root).unwrap();
+    w.sweep(root, &Default::default()).unwrap();
     w.checkpoint().unwrap();
     drop(w);
     Arc::new(catalog::load(&db::open_reader(dir).unwrap()).unwrap())
+}
+
+/// Three model tags on every item (300k rows).
+fn add_tags(dir: &Path, cat: &Catalog) {
+    let (w, _) = db::open(dir, db::BUSY).unwrap();
+    let conn = w.conn();
+    let tx = conn.unchecked_transaction().unwrap();
+    let mut ins_tag = tx
+        .prepare(
+            "INSERT INTO tags(asset_id, tag, source, score, model) VALUES(?1, ?2, 1, 0.45, 'm1')",
+        )
+        .unwrap();
+    let mut ins_fts = tx
+            .prepare("UPDATE search_fts SET tags = ?2 WHERE rowid = (SELECT rowid FROM assets WHERE id = ?1)")
+            .unwrap();
+    let pool = [
+        ("cat", "Cat قطة"),
+        ("dog", "Dog كلب"),
+        ("beach", "Beach شاطئ"),
+        ("sunset", "Sunset غروب الشمس"),
+        ("food", "Food طعام"),
+        ("car", "Car سيارة"),
+        ("tree", "Tree شجرة"),
+        ("night", "Night ليل"),
+    ];
+    for (i, it) in cat.items.iter().enumerate() {
+        let id_hex = lucidra_library::ident::hex(&it.id);
+        let mut fts_tags = String::new();
+        for j in 0..3 {
+            let (tid, words) = pool[(i + j * 3) % pool.len()];
+            ins_tag.execute(rusqlite::params![id_hex, tid]).unwrap();
+            if !fts_tags.is_empty() {
+                fts_tags.push(' ');
+            }
+            fts_tags.push_str(words);
+        }
+        ins_fts
+            .execute(rusqlite::params![id_hex, fts_tags])
+            .unwrap();
+    }
+    drop(ins_tag);
+    drop(ins_fts);
+    tx.commit().unwrap();
+    w.checkpoint().unwrap();
 }
 
 fn pct(v: &mut [f64], p: f64) -> f64 {
@@ -218,4 +268,59 @@ fn ac_sr_5_first_results_on_100k() {
         worst <= 50.0,
         "first results over the 50 ms budget: {worst:.1} ms"
     );
+}
+
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_tag_2_d_tags_on_100k_with_300k_tag_rows() {
+    let dir = std::env::temp_dir().join(format!("lucidra-tag-perf-{}", std::process::id()));
+    let cat = build(&dir);
+    add_tags(&dir, &cat);
+    let conn = db::open_reader(&dir).unwrap();
+    let mut index = Index::default();
+    worker::items(&conn, &cat, &mut index, "tag:cat", Some(PAGE + 1)).unwrap();
+
+    for (name, q) in [
+        ("tag:cat", "tag:cat"),
+        ("bare cat", "cat"),
+        ("bare arabic cat", "قطة"),
+        ("negated -tag:cat", "-tag:cat"),
+        ("is:panorama", "is:panorama"),
+    ] {
+        let mut times = Vec::new();
+        for _ in 0..40 {
+            let t = Instant::now();
+            let items = worker::items(&conn, &cat, &mut index, q, Some(PAGE + 1)).unwrap();
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+            std::hint::black_box(items);
+        }
+        let (p50, p95) = (pct(&mut times, 0.5), pct(&mut times, 0.95));
+        println!("| {name} | `{q}` | {p50:.2} | {p95:.2} |");
+        assert!(p95 <= 50.0, "{name} p95 {p95:.2} ms > 50 ms");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_cat_4_category_counts_on_100k() {
+    let dir = std::env::temp_dir().join(format!("lucidra-cat-perf-{}", std::process::id()));
+    let cat = build(&dir);
+    for tagged in [false, true] {
+        if tagged {
+            add_tags(&dir, &cat);
+        }
+        let conn = db::open_reader(&dir).unwrap();
+        let mut times = Vec::new();
+        let mut tiles = 0;
+        for _ in 0..20 {
+            let t = Instant::now();
+            tiles = summary::load(&conn).unwrap().len();
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        let (p50, p95) = (pct(&mut times, 0.5), pct(&mut times, 0.95));
+        println!("categories, tags {tagged}: {tiles} tiles, p50 {p50:.1} ms, p95 {p95:.1} ms");
+        assert!(p50 <= 50.0, "over the 50 ms budget: {p50:.1} ms");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

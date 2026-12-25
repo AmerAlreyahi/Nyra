@@ -139,7 +139,21 @@ pub(super) fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message>
     out.into()
 }
 
-/// One setting row (title + description on the start side, control on the end side).
+thread_local! {
+    /// The window being drawn is narrow (set by the dialog before its page is built).
+    static NARROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Under this window width a row's control column (300 px) leaves its words too little.
+const NARROW_UNDER: f32 = 900.0;
+
+/// The dialog is about to be built for a window this wide.
+pub(super) fn window_is(width: f32) {
+    NARROW.set(width < NARROW_UNDER);
+}
+
+/// One setting row (title + description on the start side, control on the end side; in a narrow window a
+/// wide control under them: 2026-12-24, "Resume playback" had no name left at 720 px).
 pub(super) fn setting_row<'a>(
     name: &'a str,
     desc: impl iced::widget::text::IntoFragment<'a>,
@@ -147,19 +161,24 @@ pub(super) fn setting_row<'a>(
     spot: Spot,
     mark: Option<(Spot, f32)>,
 ) -> Element<'a, Message> {
-    markable(
-        dir::row([
-            column![text::text(CHOICE, name), lines(sub(DESC, desc))]
-                .spacing(2)
-                .width(Fill)
-                .align_x(dir::start())
-                .into(),
-            control,
-        ])
-        .spacing(16)
-        .align_y(Center),
-        marked_by(mark, spot),
-    )
+    // (a control that leaves the words no room stands under them; a switch never does)
+    let small = matches!(control.as_widget().size().width, iced::Length::Fixed(w) if w < 100.0);
+    let words = column![text::text(CHOICE, name), lines(sub(DESC, desc))]
+        .spacing(2)
+        .width(Fill)
+        .align_x(dir::start());
+    let row: Element<'a, Message> = match NARROW.get() && !small {
+        true => column![words, control]
+            .spacing(8)
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        false => dir::row([words.into(), control])
+            .spacing(16)
+            .align_y(Center)
+            .into(),
+    };
+    markable(row, marked_by(mark, spot))
 }
 
 /// A section's head: its name, level with the rows' text.
@@ -169,4 +188,41 @@ pub(super) fn heading<'a>(words: &'a str) -> Element<'a, Message> {
         .align_x(dir::start())
         .padding(MARK_PAD)
         .into()
+}
+
+/// An on / off setting's control: the kit's switch at the row's end.
+pub(super) fn switch<'a>(
+    name: &'a str,
+    on: bool,
+    s: &'static Strings,
+    pick: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    container(segmented::boolean(name, [s.off, s.on], on, pick))
+        .width(56)
+        .into()
+}
+
+/// A control in the row's control column.
+pub(super) fn control<'a>(control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(control)
+        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
+        .into()
+}
+
+/// `page`'s sections as the boards draw them: the heading, then each row in the order of the
+/// page's list (`settings_order`), built by `row`; `after` adds what follows a row without being
+/// a row of its own (the update status).
+pub(super) fn sections<'a>(
+    page: &'static [crate::settings_order::Sect],
+    s: &'static Strings,
+    row: impl Fn(Spot) -> Element<'a, Message>,
+) -> Vec<Element<'a, Message>> {
+    page.iter()
+        .map(|sect| {
+            let rows = sect.rows.iter().map(|spot| row(*spot));
+            column(std::iter::once(heading((sect.head)(s))).chain(rows))
+                .spacing(4)
+                .into()
+        })
+        .collect()
 }

@@ -83,12 +83,14 @@ fn scrub<'a>(state: &'a State, item: Item) -> Scrubber<'a, Message> {
 fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let base: Element<'a, Message> = match (&v.still, &v.frames) {
-        (Some(h), _) => glass::contained(h.clone(), iced::Color::BLACK),
+        (Some(h), _) => glass::contained_round(h.clone(), iced::Color::BLACK, fp::picture_radius()),
         (None, Some(_)) if super::surface::cpu_renderer() => match &v.cpu_frame {
-            Some(h) => media::contain(h.clone()),
+            Some(h) => media::contain_round(h.clone(), fp::picture_radius()),
             None => Space::new().into(),
         },
+        // (rounded by the surface itself: a container's corners do not cut what the GPU draws)
         (None, Some(frames)) => shader(Surface {
+            radius: fp::picture_radius(),
             frames: frames.clone(),
         })
         .width(Fill)
@@ -100,7 +102,7 @@ fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         return base;
     }
     let badge = media::chrome_dark(|| {
-        container(lucidra_kit::dir::row(super::video::loop_chips(v, s)).spacing(4))
+        container(lucidra_kit::dir::row(super::video_bar::loop_chips(v, s)).spacing(4))
             .padding(8)
             .width(Fill)
             .height(Fill)
@@ -144,7 +146,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or(""),
-                byline: s.g_media,
+                byline: film_from(v, s),
                 playing: v.playing(),
                 siblings: (false, false),
                 scrub: scrub(state, item),
@@ -186,6 +188,19 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
     )
 }
 
+/// The line under a film's name: a link's address, else what it is.
+fn film_from<'a>(v: &'a crate::video::Video, s: &'static Strings) -> &'a str {
+    match v
+        .path
+        .as_deref()
+        .filter(|_| v.online())
+        .and_then(|p| p.to_str())
+    {
+        Some(link) => lucidra_core::film::link_host(link),
+        None => s.g_media,
+    }
+}
+
 /// What the floating player shows now, borrowed: kept for its exit by `Current::follow_look`.
 pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::current::Look<'a> {
     let pl = &state.player;
@@ -213,7 +228,7 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or(""),
-                s.g_media,
+                film_from(v, s),
                 v.playing(),
                 (false, false),
                 match v.duration {
@@ -310,7 +325,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                     // ponytail: the padding stops at 0 while the spring overshoots, so the pill
                     // does not rise past its rest line; let it overshoot with a negative offset
                     // (`Float`/pin) when that is wanted.
-                    bottom: (fp::INSET - state.current.offsets().0).max(0.0),
+                    bottom: (fp::INSET - state.current.rise_px()).max(0.0),
                     left: (left_pad + dock).max(0.0),
                     right: (right_pad - dock).max(0.0),
                 })
@@ -363,10 +378,53 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
     })
 }
 
+/// The bars and toasts at the window's foot (the selection's, the Trash's, Undo) on the same glass
+/// as the floating player: without a snapshot behind it `chrome` draws its flat face, so the page
+/// showed through them unblurred (owner 2026-12-23). One snapshot for them all; none (and nothing
+/// to capture) while there is no bar.
+pub(crate) fn frosted_foot<'a>(
+    state: &'a State,
+    bars: Element<'a, Message>,
+) -> Element<'a, Message> {
+    use std::hash::{Hash, Hasher};
+    let trash = state.trash.open && (state.trash.sel.active() || state.trash.note.is_some());
+    let any = state.select.active() || state.undo.live() || state.trash_failed.is_some() || trash;
+    // (a film under it is not in a snapshot, and Saver has no glass: the flat face)
+    if !any || state.video.covers() || state.activity.saver {
+        return bars;
+    }
+    // (what the page draws for the selection lies under the glass too)
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    backdrop_stamp(state).hash(&mut h);
+    (state.select.rev(), state.trash.sel.rev()).hash(&mut h);
+    (state.viewer.shown, state.card.is_some()).hash(&mut h);
+    // (tall enough for the Undo list open over the Viewer's toolbar; a snapshot is cropped to it)
+    let tall = if state.undo.open { 480.0 } else { 200.0 };
+    let band = f32::min(tall, state.window_size.height);
+    let region = iced::Rectangle::new(
+        iced::Point::new(0.0, state.window_size.height - band),
+        iced::Size::new(state.window_size.width, band),
+    );
+    glass::live(state.window_size, region, h.finish(), bars)
+}
+
 /// A fingerprint of what lies behind the floating player: the page and its scroll, the thumbnails
 /// that arrived, the theme, the window, and (while anything animates) the frame. The glass's
 /// snapshot is retaken when it changes (`glass::live`).
-fn backdrop_stamp(state: &State) -> u64 {
+pub(crate) fn backdrop_stamp(state: &State) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    page_stamp(state).hash(&mut h);
+    if state.animating() {
+        state.now.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// The still part of [`backdrop_stamp`]: the page and its scroll, the thumbnails that arrived,
+/// the theme and the window. The one fingerprint of "what lies behind a floating card" for every
+/// card on glass over a page (the floating player, the Music filters' checklists).
+pub fn page_stamp(state: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let lib = &state.library;
@@ -382,9 +440,6 @@ fn backdrop_stamp(state: &State) -> u64 {
     (w.to_bits(), hgt.to_bits()).hash(&mut h);
     let c = lucidra_kit::themes::c();
     (c.bg.r.to_bits(), c.bg.g.to_bits(), c.accent.r.to_bits()).hash(&mut h);
-    if state.animating() {
-        state.now.hash(&mut h);
-    }
     h.finish()
 }
 
@@ -395,11 +450,15 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
     // (it fades in as it comes in, and out when it closes)
     let alpha = crate::fades::Fades::alpha(&state.fades.panel, state.settings.player.panel);
     let (top, bottom) = (v::TOP_BAR, super::video::panel_bottom(state));
-    let layer = container(crate::fades::faded(alpha, || panel(state, s)))
+    // (coming in from the end edge, as the Viewer's: only its drawing moves. It was moved by its
+    // padding, which stops at the window's edge: it stood there, then jumped; owner 2026-12-23)
+    let shift = panel_shift(state);
+    let body = crate::fades::layer(alpha, shift, || panel(state, s))
+        .unwrap_or_else(|| iced::widget::Space::new().into());
+    let layer = container(body)
         .padding(lucidra_kit::dir::pad(Padding {
             top,
-            // (coming in: a few px nearer the end edge while it enters)
-            right: (v::EDGE - state.current.offsets().1).max(0.0),
+            right: v::EDGE,
             bottom,
             left: 0.0,
         }))
@@ -419,6 +478,12 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
             .into(),
         false => layer.into(),
     }
+}
+
+/// How far the panel is still from its place, drawn.
+pub fn panel_shift(state: &State) -> lucidra_kit::fade::Shift {
+    let enter = lucidra_kit::motion::PANEL_ENTER;
+    lucidra_kit::anim::from_end(state.fades.panel.shift(enter, iced::Point::ORIGIN))
 }
 
 /// A film's Player under 800 px: its list is a sheet above the bar, not a side panel.
@@ -451,7 +516,7 @@ fn body_of<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (Tab::UpNext, Some(Item::Song)) => {
             super::player::queue_in_panel(&state.player, state.window_size.height, state.now, s)
         }
-        (Tab::UpNext, _) => super::film_list::up_next(state),
+        (Tab::UpNext, _) => super::film_list::up_next(state, s),
         (Tab::Info, _) => lucidra_kit::scroll::scroll(
             iced::widget::column(info_rows(state, s))
                 .spacing(lucidra_kit::scale::len(12.0))
@@ -514,7 +579,9 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
         Some(Item::Video) => {
             let v = &state.video;
             let mut format: Vec<String> = Vec::new();
-            if let Some(ext) = v.path.as_deref().and_then(|p| p.extension()) {
+            if let Some(ext) =
+                (v.path.as_deref().filter(|_| !v.online())).and_then(|p| p.extension())
+            {
                 format.push(ext.to_string_lossy().to_uppercase());
             }
             if let Some(c) = v
@@ -527,7 +594,12 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
             if let Some((w, h)) = v.frames.as_ref().map(|f| f.video()).filter(|d| d.0 > 0) {
                 format.push(format!("{w} × {h}"));
             }
-            (v.path.clone(), v.duration, format.join(" · "))
+            // (a link's own words can hold a password: its name alone)
+            let path = match v.online() {
+                true => Some(std::path::PathBuf::from(v.title())),
+                false => v.path.clone(),
+            };
+            (path, v.duration, format.join(" · "))
         }
         _ => {
             let pl = &state.player;
@@ -555,7 +627,7 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
                 info::value(n.to_string_lossy(), false),
             ));
         }
-        if let Some(d) = p.parent() {
+        if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
             rows.push(info::row(
                 s.fp_folder,
                 info::value(d.to_string_lossy(), true),

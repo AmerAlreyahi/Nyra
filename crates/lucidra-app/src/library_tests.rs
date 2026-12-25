@@ -46,6 +46,7 @@ pub(crate) fn catalog(n: usize) -> Catalog {
             date: 20_000 * 86_400 - i as i64 * 3600,
             duration_ms: if kind == Kind::Video { 42_000 } else { 0 },
             favorite: false,
+            file: 0,
         });
         cat.dirs[0].items.push(i as u32);
         cat.timeline.push(i as u32);
@@ -117,6 +118,7 @@ fn folders(names: &[&str]) -> Catalog {
             date: 0,
             duration_ms: 0,
             favorite: false,
+            file: 0,
         });
     }
     cat
@@ -362,9 +364,11 @@ fn bug_a_grid_that_fits_after_a_tiny_window_asks_every_thumbnail() {
             l.scroll.insert(which, tiny);
             l.resized(iced::Size::new(1458.0, 1000.0));
             let mode = match which {
-                Which::Timeline | Which::Videos | Which::Search | Which::Favorites => {
-                    GridLayout::Justified
-                }
+                Which::Timeline
+                | Which::Videos
+                | Which::Search
+                | Which::Favorites
+                | Which::Category => GridLayout::Justified,
                 Which::Folder(_) => GridLayout::Square,
             };
             l.want(Some(which), mode, 1458.0);

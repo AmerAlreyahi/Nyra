@@ -163,7 +163,7 @@ fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
     s.viewer.anim.push_frame(
         FrameEntry {
             index: 1,
-            handle: Handle::from_rgba(16, 12, vec![40; 16 * 12 * 4]),
+            handle: lucidra_kit::upload::handle(16, 12, vec![40; 16 * 12 * 4]),
             width: 16,
             height: 12,
             delay: Duration::from_millis(50),
@@ -344,7 +344,11 @@ fn ac_an_6_perf_100_frame_1080p_gif() {
                     decoded_frames += 1;
                     let entry = FrameEntry {
                         index: f.index,
-                        handle: Handle::from_rgba(f.rgba.width, f.rgba.height, f.rgba.pixels),
+                        handle: lucidra_kit::upload::handle(
+                            f.rgba.width,
+                            f.rgba.height,
+                            f.rgba.pixels,
+                        ),
                         width: f.rgba.width,
                         height: f.rgba.height,
                         delay: f.delay,
@@ -440,7 +444,7 @@ fn review_an_5_exact_once_timer_one_wakeup_per_frame_and_no_62hz_clock() {
     s.viewer.anim.push_frame(
         FrameEntry {
             index: 1,
-            handle: Handle::from_rgba(16, 12, vec![20; 16 * 12 * 4]),
+            handle: lucidra_kit::upload::handle(16, 12, vec![20; 16 * 12 * 4]),
             width: 16,
             height: 12,
             delay: Duration::from_millis(300),

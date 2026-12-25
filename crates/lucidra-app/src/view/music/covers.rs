@@ -37,7 +37,12 @@ pub fn head<'a>(label: &'a str) -> Element<'a, Message> {
 
 /// A row of tiles under a shelf or in the grid: as high as its pitch.
 pub fn tiles<'a>(tiles: Vec<Element<'a, Message>>, pitch: f32) -> Element<'a, Message> {
-    container(dir::row(tiles).spacing(GAP)).height(pitch).into()
+    // (a row that is not full starts at the start edge: the right in Arabic)
+    container(dir::row(tiles).spacing(GAP))
+        .width(Fill)
+        .align_x(dir::start())
+        .height(pitch)
+        .into()
 }
 
 /// A Recently played tile's cover: the tile-sized thumbnail the library made of the song (asked

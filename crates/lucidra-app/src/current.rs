@@ -249,10 +249,8 @@ pub struct Current {
     pub pressed: bool,
     last_move: Instant,
     last_at: Option<Point>,
-    /// The floating player rising in (PANEL: 200 ms `Soft`, 4 px) and the panel coming in from
-    /// the end edge (the same), and the clock they are drawn at (the last frame's time).
+    /// The floating player rising in, and the clock it is drawn at (the last frame's time).
     pub rise: Option<Shown>,
-    pub slide: Option<Shown>,
     pub now: Instant,
     /// The widget settling into its corner after a drop (`DOCK`): how far (screen px, + to the
     /// right) it still is from its place.
@@ -278,7 +276,6 @@ impl Default for Current {
             last_move: Instant::now(),
             last_at: None,
             rise: None,
-            slide: None,
             now: Instant::now(),
             dock: lucidra_kit::anim::Glide::with(
                 [0.0],
@@ -354,19 +351,16 @@ impl Current {
         }
     }
 
-    /// The widget appeared (`rise`) or the panel opened (`slide`) at `now`: their entrance
-    /// starts, a fade and a spring move (reduced motion: none). The panel also fades out
-    /// (`fades::Fades::panel`); the widget leaves as a copy (`exit`).
-    pub fn enter(&mut self, widget: bool, panel: bool, now: Instant, reduced: bool) {
+    /// The widget appeared at `now`: its entrance starts, a fade and a spring move (reduced
+    /// motion: none); it leaves as a copy (`exit`). The panel comes and goes with
+    /// `fades::Fades::panel` alone.
+    pub fn enter(&mut self, widget: bool, now: Instant, reduced: bool) {
         if reduced {
             return;
         }
         self.now = now;
         if widget {
             self.rise = Some(Shown::opening(motion::TOAST_PACE, now));
-        }
-        if panel {
-            self.slide = Some(Shown::opening(motion::PANEL, now));
         }
     }
 
@@ -463,14 +457,11 @@ impl Current {
         if done(&self.rise) {
             self.rise = None;
         }
-        if done(&self.slide) {
-            self.slide = None;
-        }
     }
 
     /// Something is moving: frames are needed (only then).
     pub fn moving(&self) -> bool {
-        self.rise.is_some() || self.slide.is_some()
+        self.rise.is_some()
     }
 
     /// The widget's opacity while it rises in (1 at rest).
@@ -478,14 +469,9 @@ impl Current {
         self.rise.map_or(1.0, |s| s.alpha(self.now))
     }
 
-    /// How far (px) the widget still sits below its place / the panel toward the end edge.
-    pub fn offsets(&self) -> (f32, f32) {
-        // (the widget rises as a toast does; the panel comes in from its end edge)
-        let at = |s: &Option<Shown>, enter| s.map_or((1.0, 0.0, 0.0), |s| s.pose(self.now, enter));
-        (
-            at(&self.rise, motion::TOAST_ENTER).2,
-            at(&self.slide, motion::PANEL_ENTER).1,
-        )
+    /// How far (px) the widget still sits below its place (it rises as a toast does).
+    pub fn rise_px(&self) -> f32 {
+        (self.rise).map_or(0.0, |s| s.pose(self.now, motion::TOAST_ENTER).2)
     }
 
     /// A beat is needed (only then: no timer while idle).

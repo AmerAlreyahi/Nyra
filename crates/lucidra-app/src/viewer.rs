@@ -21,7 +21,7 @@ use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, Vector, window};
-use iced_runtime::image::{Allocation, allocate};
+use iced_runtime::image::Allocation;
 use lucidra_core::settings;
 use lucidra_kit::anim::Slide;
 use lucidra_kit::motion::Moving;
@@ -129,6 +129,8 @@ pub struct Slot {
     full_ticket: Option<Ticket>,
     /// The stage size (device px) the screen level was asked for.
     asked: (u32, u32),
+    /// The screen level asked for is decoded, and on its way to the card.
+    coming: bool,
     full_asked: bool,
     flip_asked: bool,
     /// Neighbour RAW had no ≥ 640 px preview: skip neighbour retries until it becomes current.
@@ -179,6 +181,7 @@ impl Slot {
     /// Its jobs stop (queued ones are skipped, running ones stop between stages, results in
     /// flight are dropped) and an error is forgotten: the next visit tries again (breaker 8).
     fn cancel(&mut self) {
+        self.coming = false;
         for t in [self.ticket.take(), self.full_ticket.take()]
             .into_iter()
             .flatten()
@@ -227,11 +230,15 @@ impl Slot {
     }
 }
 
-/// The view's quarter turns and flip of one image (this session; never written to the file).
+/// The view's quarter turns and flip of one image, on top of the pixels as first decoded. The
+/// turns are written to the file as well (`files::turn`), the flip is the view's only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Turn {
     pub quarters: u8,
     pub flip: bool,
+    /// The quarters the file has gained since its photo was first decoded: a decode of it now
+    /// takes them back off, so `quarters` still holds.
+    pub saved: u8,
 }
 
 /// Where to go in the folder.
@@ -247,6 +254,8 @@ pub enum Go {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     /// ← and → as pressed (mirrored in RTL: → is previous there).
+    Up,
+    Down,
     Left,
     Right,
     Home,
@@ -301,18 +310,15 @@ pub enum Msg {
         notches: f32,
         at: Point,
     },
-    // ponytail: no gesture sends this since AC-UXF-3 (a double-click is fullscreen); the zoom
-    // menu, the keys and the wheel zoom. Drop it with the glide tests that use it if the zoom
-    // toggle stays unbound.
+    /// A double click on the photo: closer about that point, or back to the whole photo (owner
+    /// 2026-12-23: "make it zoom"; it was full screen).
     Toggle(Point),
-    /// A double-click on the photo: full screen (AC-UXF-3).
-    DoubleClick,
     /// The zoom menu's Lock zoom: the zoom stays across photos.
     LockZoom,
     /// A click on a fitted photo: the controls hide on purpose (zen), or come back (AC-UXF-2).
     Click,
     /// The second press of a double click: the first one's hide or show is taken back, so a
-    /// double click is full screen only (AC-UXF-3).
+    /// double click only zooms.
     UndoClick,
     Pan(Vector),
     Viewport(Size),
@@ -355,6 +361,11 @@ pub struct Effects {
     pub save: bool,
     /// Files that left, came back or were renamed: the library follows.
     pub changed: Vec<files::Change>,
+    /// Files the Viewer trashed and the place each had in its list: the app's one Undo stack
+    /// takes them (they stay undoable after the Viewer closes).
+    pub trashed: Vec<(std::path::PathBuf, usize)>,
+    /// Del asked to trash this photo (and its place): the app shows the delete card first.
+    pub ask_trash: Option<(std::path::PathBuf, usize)>,
 }
 
 /// The photo a step has just left, kept to be drawn while it fades and drifts out (`SLIDE`,
@@ -377,8 +388,15 @@ pub struct Viewer {
     opened: u64,
     images: ByteLru<PathBuf, Slot>,
     turns: HashMap<PathBuf, Turn>,
+    /// The stage (device px) the app's window opens at, for this long: a window that opens maximised
+    /// says for a moment that it is as small as the one it returns to.
+    opening: Option<((u32, u32), Instant)>,
+    saves: files::Saves,
     pub view: zoom::View,
-    /// Initial zoom mode applied on each open (synced with `settings.viewer.zoom_mode`, AC-FW-3).
+    /// Non-blocking snap dwell state for Fit/Fill during zoom gestures.
+    pub(crate) zoom_snap: zoom::Snap,
+    /// The zoom mode a photo opens at: `settings.viewer.zoom_mode` at start and when it is changed
+    /// in Settings; the Viewer's own Fit / Fill / Actual size replace it until Nyra closes (AC-FW-3).
     pub default_mode: zoom::Mode,
     /// A zoom step gliding to `view` (AC-MR-4), and the view as drawn mid-glide; both `None` at
     /// rest, when `view` is what is drawn.
@@ -395,6 +413,8 @@ pub struct Viewer {
     panning: bool,
     /// `(zen, chrome)` as a click on the photo found them: a double click puts them back.
     before_click: Option<(bool, bool)>,
+    /// Where the controls were hidden on purpose (`zen`): `crate::hide`.
+    by_hand: crate::hide::ByHand,
     /// The app holds the chrome up (the info panel, a menu or dialog over it, keyboard focus in
     /// a chrome control): set by the app before each update (AC-UXF-1).
     pub held: bool,
@@ -433,6 +453,8 @@ pub struct Viewer {
     /// The pool's channel id (the subscription's key).
     channel: u64,
     next_generation: u64,
+    /// The levels held while a page grows in or a photo slides (`upload`).
+    hold: upload::Hold,
 }
 
 impl Viewer {
@@ -469,7 +491,10 @@ impl Default for Viewer {
             opened: 0,
             images: ByteLru::new(BUDGET),
             turns: HashMap::new(),
+            opening: None,
+            saves: files::Saves::default(),
             view: zoom::View::default(),
+            zoom_snap: zoom::Snap::default(),
             default_mode: zoom::Mode::Fit,
             glide: None,
             drawn: None,
@@ -481,6 +506,7 @@ impl Default for Viewer {
             over: Hover::default(),
             panning: false,
             before_click: None,
+            by_hand: crate::hide::ByHand::default(),
             held: false,
             menu: false,
             note: None,
@@ -502,6 +528,7 @@ impl Default for Viewer {
             to_app: None,
             channel: 0,
             next_generation: 0,
+            hold: upload::Hold::default(),
         }
     }
 }
@@ -519,6 +546,7 @@ mod open;
 mod pictures;
 mod pose;
 mod step;
+pub(crate) mod upload;
 
 pub use self::events::on_event;
 use self::events::*;

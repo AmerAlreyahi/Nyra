@@ -27,6 +27,8 @@ use crate::video::SPEEDS;
 /// What a menu was opened on.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Place {
+    /// The Open button of the Videos and Music pages (docs/specs/player-features.md AC-PF-14).
+    OpenButton,
     /// The expanded Player's picture (flow §3.1).
     VideoStage,
     /// The Viewer's photo (§3.3).
@@ -35,7 +37,13 @@ pub enum Place {
     ViewerError,
     /// A library grid tile: the catalog's item, its id (a catalog that came in between finds it
     /// again) and the grid it is in (§3.4).
-    Tile { item: u32, id: Id, from: From },
+    Tile {
+        item: u32,
+        id: Id,
+        /// The tile's own path key (a twin copy of the asset is another tile: `select::Key`).
+        file: u64,
+        from: From,
+    },
     /// A folder's row in the Folders tree; a root's row when it has no parent (§3.6). `path` is
     /// its identity (a catalog reload renumbers the folders; roots never nest, so a folder's
     /// path names one folder), `dir` where it was last seen.
@@ -47,6 +55,8 @@ pub enum Place {
     FloatPlayer,
     /// A sidebar entry (§3.11).
     Sidebar(Route),
+    /// A person on the People page (docs/specs/people.md AC-PEOPLE-4c).
+    Person(i64),
     /// A text field and what it had selected (§3.13).
     Text(Field, Selection),
 }
@@ -99,9 +109,13 @@ pub enum Action {
     CopyImage,
     Paste,
     SelectAll,
+    /// A library tile: start a selection with it, or toggle it.
+    Select,
     ShowInFolder,
     OpenWith,
     OpenFile,
+    OpenLink,
+    OpenList,
     AddFolder,
     GoToNowPlaying,
     Rescan,
@@ -120,6 +134,14 @@ pub enum Action {
     RemoveFavorite,
     /// The Viewer's photo as the wallpaper: a submenu, This screen / All screens (docs/specs/wallpaper.md).
     SetWallpaper,
+    /// People: name, merge, hide or show a person; on a person's photo, the cover and "Not this
+    /// person".
+    NamePerson,
+    MergePerson,
+    HidePerson,
+    ShowPerson,
+    UseAsPhoto,
+    NotThisPerson,
 }
 
 /// An action's one label, key, icon and group.
@@ -159,7 +181,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::Open => v(s.m_open, Some("Enter"), Icon::ArrowUpRight, Primary),
         Action::Play => v(s.m_play, Some("Enter"), Icon::Play, Primary),
         Action::Pause => v(s.m_pause, Some("Space"), Icon::Pause, Primary),
-        Action::Previous => v(s.m_previous, Some("Shift+N"), Icon::SkipBack, Primary),
+        Action::Previous => v(s.m_previous, Some("P"), Icon::SkipBack, Primary),
         Action::Next => v(s.m_next, Some("N"), Icon::SkipForward, Primary),
         Action::PlayNext => v(s.m_play_next, Some("Shift+Enter"), Icon::ListStart, Primary),
         Action::AddToQueue => v(s.m_add_to_queue, None, Icon::ListPlus, Primary),
@@ -190,6 +212,8 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::ShowInFolder => v(s.m_show_folder, None, Icon::FolderOpen, Locate),
         Action::OpenWith => v(s.m_open_with, None, Icon::AppWindow, Locate),
         Action::OpenFile => v(s.m_open_file, cmd("Ctrl+O", "Cmd+O"), Icon::File, Locate),
+        Action::OpenLink => v(s.m_open_link, cmd("Ctrl+N", "Cmd+N"), Icon::Globe, Locate),
+        Action::OpenList => v(s.p_open_list, None, Icon::ListVideo, Locate),
         // (a library entry's first row: what the place is for)
         Action::AddFolder => v(s.m_add_folder, None, Icon::FolderPlus, Primary),
         Action::GoToNowPlaying => v(s.m_now_playing, None, Icon::Disc, Locate),
@@ -207,7 +231,15 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
         Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
         Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
+        Action::NamePerson => v(s.people_name_m, None, Icon::Pencil, Primary),
+        Action::MergePerson => v(s.people_merge_with, None, Icon::Copy, Organise),
+        Action::HidePerson => v(s.people_hide, None, Icon::EyeOff, Organise),
+        Action::ShowPerson => v(s.people_show, None, Icon::Eye, Organise),
+        // (the label names the person: the menu fills it in, see `label_of`)
+        Action::UseAsPhoto => v(s.people_use_cover, None, Icon::Picture, Organise),
+        Action::NotThisPerson => v(s.people_not_this, None, Icon::Close, Destructive),
         Action::Rename => v(s.v_rename, Some("F2"), Icon::Pencil, Organise),
+        Action::Select => v(s.m_select, None, Icon::CircleCheck, Organise),
         Action::MoveToTrash => v(s.v_trash, Some("Del"), Icon::Trash, Destructive),
         // (a submenu of the Organise group, beside Rename: unlike the Player's, it acts on the file)
         Action::SetWallpaper => Vocab {
@@ -255,6 +287,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     use Action::*;
     let s = crate::i18n::s();
     let mut rows = match place {
+        Place::OpenButton => vec![Row::on(OpenFile), Row::on(OpenLink), Row::on(OpenList)],
         Place::VideoStage => {
             let v = &state.video;
             let mut rows = vec![
@@ -267,7 +300,9 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::on(Subtitles));
             rows.push(Row::on(VideoSize));
             rows.push(Row::check(FullScreen, v.fullscreen));
+            rows.push(Row::check(HideControls, v.away));
             rows.push(Row::on(OpenFile));
+            rows.push(Row::on(OpenLink));
             rows
         }
         Place::ViewerImage => {
@@ -306,6 +341,18 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 false => vec![Row::on(ShowInFolder), Row::on(Rename), Row::on(MoveToTrash)],
             }
         }
+        // several selected: only what makes sense for all of them (the file-manager rule)
+        Place::Tile { .. } if picked(place, state) > 1 => {
+            let mut rows = vec![
+                Row::on(Copy),
+                Row::on(favorite_action(state.selection_all_favorite())),
+                Row::on(MoveToTrash),
+            ];
+            if matches!(state.route(), Route::Person(_)) {
+                rows.push(Row::on(NotThisPerson));
+            }
+            rows
+        }
         Place::Tile { item, .. } => {
             let lib = &state.library;
             let kind = lib
@@ -323,6 +370,9 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::when(Copy, !offline));
             rows.push(Row::when(ShowInFolder, !offline));
             rows.push(Row::when(OpenWith, !offline));
+            // (Select starts or toggles the selection)
+            rows.push(Row::on(Select));
+            rows.push(Row::on(MoveToTrash));
             // (a song has its own heart in the Player, not here)
             if let Some(it) = lib
                 .catalog
@@ -332,10 +382,13 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             {
                 rows.push(Row::on(favorite_action(it.favorite)));
             }
-            // ponytail: a tile's Move to Trash and Rename (the Viewer's are built, TR; the grid's
-            // need the selection and the grid's own Undo, owner 2026-12-12), Info, tags and rating
-            // are hidden until SEL, INFO-LIB, TAG and RATE land (owner 2026-12-07: hidden, not
-            // dimmed).
+            // (a person's page: this photo as their picture, or not them at all)
+            if matches!(state.route(), Route::Person(_)) {
+                rows.push(Row::on(UseAsPhoto));
+                rows.push(Row::on(NotThisPerson));
+            }
+            // ponytail: a tile's Rename, Info, tags and rating are hidden until INFO-LIB, TAG and
+            // RATE land (owner 2026-12-07: hidden, not dimmed).
             rows
         }
         Place::Folder { dir, .. } => {
@@ -373,6 +426,19 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             ],
             None => vec![],
         },
+        Place::Person(id) => {
+            let hidden = state
+                .library
+                .people
+                .list
+                .as_ref()
+                .is_some_and(|l| l.hidden && l.people.iter().any(|p| p.id == *id));
+            vec![
+                Row::on(NamePerson),
+                Row::on(MergePerson),
+                Row::on(if hidden { ShowPerson } else { HidePerson }),
+            ]
+        }
         Place::Sidebar(route) => {
             let mut rows = vec![Row::on(CollapseSidebar)];
             if matches!(route, Route::Timeline | Route::Folders) {
@@ -391,6 +457,33 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     // the fixed group order (stable: the order within a group is the place's)
     rows.sort_by_key(|r| vocab(r.action, s).group);
     rows
+}
+
+/// How many tiles a tile's menu acts on: the whole selection when the tile is part of it, else
+/// the tile alone. O(1): a menu refreshes after every message.
+pub fn picked(place: &Place, state: &State) -> usize {
+    match place {
+        Place::Tile { id, file, .. } => {
+            let key = crate::select::Key {
+                asset: *id,
+                file: *file,
+            };
+            match state.select.has(&key) {
+                true => state.select.len(),
+                false => 1,
+            }
+        }
+        _ => 1,
+    }
+}
+
+/// The Trash row's words for several tiles (`None`: its usual label).
+fn counted(place: &Place, state: &State) -> Option<String> {
+    let n = picked(place, state);
+    (n > 1).then(|| {
+        let n = crate::view::library::group(n as u64);
+        crate::i18n::fmt(crate::i18n::s().m_move_n_trash, &[&n])
+    })
 }
 
 /// The row that toggles ♥: what it does now (AC-FAV-1).
@@ -415,15 +508,22 @@ impl Place {
     pub fn found(&self, state: &State) -> Option<Place> {
         let cat = state.library.catalog.as_ref();
         match self {
-            Place::Tile { item, id, from } => {
+            Place::Tile {
+                item,
+                id,
+                file,
+                from,
+            } => {
                 let cat = cat?;
+                let same = |it: &lucidra_library::Item| it.id == *id && it.file == *file;
                 let item = match cat.items.get(*item as usize) {
-                    Some(it) if it.id == *id => *item,
-                    _ => cat.items.iter().position(|it| it.id == *id)? as u32,
+                    Some(it) if same(it) => *item,
+                    _ => cat.items.iter().position(same)? as u32,
                 };
                 Some(Place::Tile {
                     item,
                     id: *id,
+                    file: *file,
                     from: *from,
                 })
             }
@@ -450,6 +550,9 @@ pub fn alive(place: &Place, state: &State) -> bool {
     let page = state.modal == Modal::None && !state.viewer.shown && !state.expanded();
     match place {
         Place::VideoStage => state.video.covers() && state.modal == Modal::None,
+        Place::OpenButton => {
+            page && matches!(state.route(), Route::Videos | Route::Music) && !state.searching()
+        }
         Place::ViewerImage | Place::ViewerError => {
             state.viewer.shown && !state.video.covers() && state.modal == Modal::None
         }
@@ -457,7 +560,7 @@ pub fn alive(place: &Place, state: &State) -> bool {
         Place::Tile { .. } | Place::Folder { .. } => page,
         Place::QueueRow(i) => state.modal == Modal::None && state.player.queue.get(*i).is_some(),
         Place::FloatPlayer => state.modal == Modal::None && state.float_shown().is_some(),
-        Place::Sidebar(_) | Place::Text(Field::Search, _) => page,
+        Place::Sidebar(_) | Place::Person(_) | Place::Text(Field::Search, _) => page,
         Place::Text(Field::SettingsSearch, _) => matches!(state.modal, Modal::Settings(_)),
     }
 }
@@ -588,6 +691,8 @@ pub struct Menu {
     /// The keyboard's row (`None` until a key moves it; a keyboard opening starts on the first).
     pub focus: Option<usize>,
     pub sub: Option<SubMenu>,
+    /// "Move 12 to Trash": the Trash row's words when the menu acts on several tiles.
+    counted: Option<String>,
     typed: String,
     typed_at: Option<Instant>,
 }
@@ -605,6 +710,7 @@ impl Menu {
         if rows.is_empty() {
             return false;
         }
+        self.counted = counted(&place, state);
         self.place = place;
         if rows != self.rows {
             self.focus = self.focus.map(|f| f.min(rows.len() - 1));
@@ -625,8 +731,23 @@ impl Menu {
             rows,
             focus,
             sub: None,
+            counted: None,
             typed: String::new(),
             typed_at: None,
+        }
+    }
+
+    /// The menu with its words for what `state` has selected.
+    pub fn counted(mut self, state: &State) -> Menu {
+        self.counted = counted(&self.place, state);
+        self
+    }
+
+    /// A row's words.
+    pub fn label(&self, action: Action, s: &'static Strings) -> &str {
+        match (&self.counted, action) {
+            (Some(n), Action::MoveToTrash) => n,
+            _ => vocab(action, s).label,
         }
     }
 

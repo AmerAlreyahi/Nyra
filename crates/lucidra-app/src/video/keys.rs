@@ -2,20 +2,120 @@
 //! The Player's keys, the chrome's beat and small state helpers.
 
 use super::*;
+use crate::view::video::speed_label;
 
 impl Video {
     pub(super) fn key(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
+        // the volume keys say what they did, as the wheel does (in the expanded Player)
+        if matches!(key, Key::VolumeUp | Key::VolumeDown | Key::Mute) && self.covers() {
+            self.volume_note = Some(Instant::now());
+            self.said = None;
+        }
+        let task = self.key_step(key, settings, fx);
+        if let Some(words) = self.answer(key, settings) {
+            self.say(words);
+        }
+        task
+    }
+
+    /// A short line over the film (one place, one at a time: it takes the volume's).
+    pub(crate) fn say(&mut self, words: String) {
+        if self.covers() {
+            self.said = Some(words);
+            self.volume_note = Some(Instant::now());
+        }
+    }
+
+    /// What `key` just did, in a few words: a key pressed with the controls away is never a guess
+    /// (owner's approved design, 2026-12-23). `None`: the film or the volume says it.
+    fn answer(&self, key: Key, settings: &Settings) -> Option<String> {
+        if !self.playable() {
+            return None;
+        }
+        let s = crate::i18n::s();
+        let at = || {
+            lucidra_kit::scrubber::timecode(
+                self.position as f32,
+                self.duration.unwrap_or(self.position) as f32,
+            )
+        };
+        let jump = |forward: bool, by: f64| {
+            let sign = if forward { '+' } else { '\u{2212}' };
+            // (left to right in every language: a signed number and a clock)
+            Some(format!("\u{2066}{sign}{by} s · {}\u{2069}", at()))
+        };
+        let on = |name: &str, on: bool| format!("{name}: {}", if on { s.on } else { s.off });
+        match key {
+            Key::Seek { forward, fine } => jump(forward, if fine { SEEK_FINE } else { SEEK }),
+            Key::Jump { forward } => jump(forward, SEEK_LONG),
+            Key::Start | Key::End => Some(at()),
+            Key::Slower | Key::Faster | Key::NormalSpeed => Some(speed_label(self.speed)),
+            Key::NextSubtitle => Some(self.subtitle_words(self.next_subtitle())),
+            Key::LoopFile => Some(on(s.p_loop_video, self.abloop.loop_file)),
+            Key::AbLoop => Some(match (self.abloop.has_ab(), self.abloop.active()) {
+                (true, true) => "A–B".to_string(),
+                (true, false) => "A…".to_string(),
+                _ => on(s.p_ab_loop, false),
+            }),
+            Key::Captions => {
+                let name = match self.subtitles_on() {
+                    true => None,
+                    false => self.preferred_subtitle(settings),
+                };
+                Some(self.subtitle_words(name))
+            }
+            Key::Chapter { .. } => Some(match self.chapter_at(self.position as f32) {
+                Some(title) => format!("{title} · {}", at()),
+                None => at(),
+            }),
+            Key::Tenth(_) => Some(at()),
+            _ => None,
+        }
+    }
+
+    /// "Subtitles: English", or Off.
+    fn subtitle_words(&self, id: Option<i64>) -> String {
+        let s = crate::i18n::s();
+        let name = id.and_then(|id| {
+            let sub = |t: &Track| t.kind == TrackKind::Subtitle && t.id == id;
+            let i = self.tracks.iter().position(sub)?;
+            self.labels.get(i).map(String::as_str)
+        });
+        format!("{}: {}", s.p_subtitles, name.unwrap_or(s.off))
+    }
+
+    /// To the next chapter, or to this one's start (just after it: to the one before). A film
+    /// without chapters goes a minute.
+    fn seek_chapter(&mut self, forward: bool) {
+        let now = self.position_now();
+        if self.chapters.len() < 2 {
+            return self.seek_by(if forward { MINUTE } else { -MINUTE });
+        }
+        let mut starts = self.chapters.iter().map(|c| f64::from(c.0));
+        let to = match forward {
+            true => starts.find(|t| *t > now + 0.5),
+            false => Some(
+                starts
+                    .take_while(|t| *t < now - CHAPTER_START)
+                    .last()
+                    .unwrap_or(0.0),
+            ),
+        };
+        if let Some(to) = to {
+            self.seek_to(to, true);
+        }
+    }
+
+    fn key_step(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
         let msg = match key {
             Key::PlayPause => Msg::PlayPause,
             Key::Seek { forward, fine } => {
                 let by = if fine { SEEK_FINE } else { SEEK };
-                let to = self.position + if forward { by } else { -by };
-                self.seek_to(to, true);
+                self.seek_by(if forward { by } else { -by });
                 return Task::none();
             }
             Key::Jump { forward } => {
-                let to = self.position + if forward { SEEK_LONG } else { -SEEK_LONG };
-                self.seek_to(to, true);
+                self.seek_by(if forward { SEEK_LONG } else { -SEEK_LONG });
                 return Task::none();
             }
             Key::Start => {
@@ -43,27 +143,45 @@ impl Video {
             Key::Slower => Msg::Speed(round_speed(self.speed - SPEED_STEP)),
             Key::Faster => Msg::Speed(round_speed(self.speed + SPEED_STEP)),
             Key::NormalSpeed => Msg::Speed(1.0),
-            Key::VolumeUp => Msg::Volume(settings.player.volume().saturating_add(VOLUME_STEP)),
-            Key::VolumeDown => Msg::Volume(settings.player.volume().saturating_sub(VOLUME_STEP)),
+            Key::VolumeUp => Msg::Volume(tune::louder(
+                settings.player.film_volume(),
+                i32::from(VOLUME_STEP),
+            )),
+            Key::VolumeDown => Msg::Volume(tune::louder(
+                settings.player.film_volume(),
+                -i32::from(VOLUME_STEP),
+            )),
             Key::Mute => Msg::Mute,
-            Key::SubtitleMenu => {
-                self.show_chrome();
-                Msg::Menu(Menu::Subtitles)
+            Key::Captions => Msg::Subtitle(match self.subtitles_on() {
+                true => None,
+                false => self.preferred_subtitle(settings),
+            }),
+            Key::Chapter { forward } => {
+                self.seek_chapter(forward);
+                return Task::none();
             }
+            Key::Tenth(n) => {
+                if let Some(d) = self.duration {
+                    self.seek_to(d * f64::from(n) / 10.0, true);
+                }
+                return Task::none();
+            }
+            Key::Mini => Msg::Collapse,
             Key::AudioMenu => {
                 self.show_chrome();
                 Msg::Menu(Menu::Audio)
             }
             Key::NextSubtitle => Msg::Subtitle(self.next_subtitle()),
             Key::Fullscreen => Msg::Fullscreen,
+            Key::Hide => Msg::Hide,
             Key::AbLoop => Msg::AbLoop(abloop::Action::CycleAb),
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
+            Key::SavePicture => Msg::Tune(Tune::SavePicture),
             Key::Step { forward } => Msg::Step(forward),
             Key::Zoom(z) => {
                 self.zoom_key(z);
                 return Task::none();
             }
-            Key::Size(size) => Msg::Size(size),
             Key::Enter => match self.resume_shown() {
                 true => Msg::Resume,
                 false => return Task::none(),
@@ -89,12 +207,34 @@ impl Video {
 
     pub(super) fn show_chrome(&mut self) {
         self.chrome = true;
+        self.away = false;
         self.last_move = Instant::now();
     }
 
     pub(super) fn moved(&mut self, at: Point) {
-        if lucidra_kit::motion::woke(&mut self.last_at, at) {
-            self.show_chrome();
+        if !lucidra_kit::motion::woke(&mut self.last_at, at) {
+            return;
+        }
+        // (hidden on purpose: the click's own shake does not bring them back, a real move does)
+        match self.away && !self.by_hand.moved(at) {
+            true => self.last_move = Instant::now(),
+            false => self.show_chrome(),
+        }
+    }
+
+    /// The controls away on purpose, or back.
+    pub(super) fn toggle_chrome(&mut self) {
+        match self.chrome {
+            true => {
+                self.away = true;
+                self.chrome = false;
+                self.hover = None;
+                self.menu = None;
+                self.by_hand.hid(self.last_at);
+                // (they go from under the pointer: no `on_exit` comes)
+                self.over.clear();
+            }
+            false => self.show_chrome(),
         }
     }
 
@@ -114,7 +254,7 @@ impl Video {
         let (task, f) = self.open(entry.path, settings);
         fx.save |= f.save;
         self.mini = mini;
-        self.chrome = true;
+        self.show_chrome();
         task
     }
 
@@ -124,11 +264,13 @@ impl Video {
             .is_some_and(|at| now.saturating_duration_since(at) >= VOLUME_NOTE_FOR)
         {
             self.volume_note = None;
+            self.said = None;
         }
         if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {
             self.chrome = false;
             self.hover = None;
         }
+        self.saved_beat(now);
         // the Up next card is gone when the film is played on again (the step opens the next
         // film when its 5 s are up)
         if self.next_card.is_some() && !self.ended {
@@ -138,12 +280,8 @@ impl Video {
             since: Some(since), ..
         }) = self.resume
             && now.saturating_duration_since(since) >= RESUME_AFTER
-            && let Some(r) = self.resume.take()
-            && let Some(e) = &self.engine
         {
-            self.position = r.at;
-            e.seek(r.at, true);
-            e.set_paused(false);
+            self.resume_now();
         }
     }
 
@@ -162,6 +300,12 @@ impl Video {
         if let Some(e) = &self.engine {
             e.set_hwdec(on);
         }
+    }
+
+    /// Settings › Player › Keep the screen awake changed: the hold follows at once (AC-SET2-6).
+    pub fn set_keep_awake(&mut self, on: bool) {
+        self.keep_awake = on;
+        self.sync();
     }
 
     /// The tracks' menu labels again (the tracks changed, or the language did).

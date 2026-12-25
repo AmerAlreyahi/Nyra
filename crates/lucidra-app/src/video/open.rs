@@ -2,6 +2,7 @@
 //! Opening and closing a film, the engine start-up and `update`.
 
 use super::*;
+use lucidra_core::settings_v02::ResumeMode;
 
 impl Video {
     /// Opens `path` in the Player (AC-VIDEO-1): the film it replaces is remembered first; a
@@ -21,11 +22,17 @@ impl Video {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
         abloop::reset(&mut self.abloop, self.engine.as_ref());
-        let resume = settings
-            .video
+        let saved = (settings.video)
             .resume_at(&key(&path))
             .filter(|r| *r >= RESUME_FROM)
             .filter(|_| at.is_none());
+        // Resume playback (AC-SET2-6): Ask shows the card; Always starts at the remembered place
+        // with no card; Never starts at 0 (the place stays remembered in all three)
+        let (resume, at) = match (settings.video.resume_mode, saved) {
+            (ResumeMode::Ask, saved) => (saved, at),
+            (ResumeMode::Always, saved) => (None, saved.or(at)),
+            (ResumeMode::Never, _) => (None, at),
+        };
         *self = Video {
             shown: true,
             path: Some(path),
@@ -37,17 +44,33 @@ impl Video {
             // (the size preset stays for the session; the zoom starts again at 100 %, AC-VZ-4)
             size: self.size,
             sent: self.sent,
+            sub_sent: self.sub_sent,
+            sub_scale: settings.video.sub_size.scale(),
             window: self.window,
             viewport: self.viewport,
             awake: self.awake.take(),
+            keep_awake: settings.video.keep_awake,
             awake_refused: self.awake_refused,
             dialog: self.dialog,
             hidden: self.hidden,
             modifiers: self.modifiers,
             resume: resume.map(|at| Resume { at, since: None }),
             list: std::mem::take(&mut self.list),
+            // (the picture's settings stay until Nyra closes, as the size; the sound's delay is a film's)
+            tune: Tuned {
+                delay: 0.0,
+                ..self.tune.clone()
+            },
+            tune_sent: self.tune_sent.clone(),
+            outputs: std::mem::take(&mut self.outputs),
+            second: self.second,
             ..Video::default()
         };
+        self.tune.follow(settings);
+        self.set_second(None);
+        if let Some(p) = &self.path {
+            self.list.follow(p);
+        }
         // (with the card: the first frame, paused; else from the start (or `at`), playing)
         let paused = self.resume.is_some();
         let task = self.load(at.unwrap_or(0.0).max(0.0), paused, settings);
@@ -58,6 +81,8 @@ impl Video {
     /// Loads the film into the engine, or makes the engine first.
     pub(super) fn load(&mut self, start: f64, paused: bool, settings: &Settings) -> Task<Msg> {
         self.loaded = false;
+        self.waiting = Some(Instant::now());
+        self.stalled = None;
         self.prefs_done = false;
         self.failure = None;
         match (&self.engine, &self.path) {
@@ -82,14 +107,31 @@ impl Video {
         self.generation += 1;
         let generation = self.generation;
         let (to, from) = mpsc::unbounded();
-        *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, from));
+        EVENTS.install(generation, from);
         let options = options(settings);
+        self.tune_sent = Tuned::made(&options);
+        // (the unit tests put a fake in place: no real engine starts behind them)
+        #[cfg(not(test))]
+        use crate::jobs::at_once as job;
+        #[cfg(test)]
+        use crate::jobs::blocking as job;
+        // (it loads the film itself: at the app's start the answer waits until the window is up)
+        let film = (self.path.clone().zip(self.pending)).map(|(path, (start, paused))| Asked {
+            path,
+            start,
+            paused,
+        });
         Task::perform(
-            crate::jobs::blocking("lucidra-video-job", move || {
+            job("lucidra-video-job", move || {
                 VideoMpv::new(&options, move |e| {
                     let _ = to.unbounded_send(e);
                 })
-                .map(|m| Engine(Arc::new(m) as Arc<dyn VideoEngine>))
+                .map(|m| {
+                    if let Some(f) = &film {
+                        m.load(&f.path, f.start, true);
+                    }
+                    Engine(Arc::new(m) as Arc<dyn VideoEngine>, film)
+                })
             }),
             move |made| {
                 Msg::Started(
@@ -104,13 +146,32 @@ impl Video {
 
     /// Puts an engine in place (the app's own, or a fake in tests) and plays what waits.
     pub fn engine_ready(&mut self, engine: Arc<dyn VideoEngine>, settings: &Settings) {
+        self.engine_loading(engine, None, settings);
+    }
+
+    /// [`Video::engine_ready`] for an engine that opens `film` already: not asked for again, unless
+    /// something else is wanted by now.
+    pub(super) fn engine_loading(
+        &mut self,
+        engine: Arc<dyn VideoEngine>,
+        film: Option<Asked>,
+        settings: &Settings,
+    ) {
         self.frames = Some(engine.frames());
         self.engine = Some(engine);
         self.starting = false;
         if let (Some((start, paused)), Some(e), Some(p)) =
             (self.pending.take(), &self.engine, &self.path)
         {
-            e.load(p, start, paused);
+            let wanted = Asked {
+                path: p.clone(),
+                start,
+                paused,
+            };
+            match film == Some(wanted) {
+                true => e.set_paused(paused),
+                false => e.load(p, start, paused),
+            }
         }
         let _ = settings;
         self.sync();
@@ -121,6 +182,10 @@ impl Video {
         let (Some(path), true) = (&self.path, self.shown) else {
             return;
         };
+        // (a link is not kept: it can carry a name and a password, and a live one has no place)
+        if self.online() {
+            return;
+        }
         if !self.loaded && self.resume.is_none() {
             return; // never played (an error, or closed before it loaded): keep what was there
         }
@@ -164,6 +229,10 @@ impl Video {
             dialog,
             modifiers,
             size,
+            tune: Tuned {
+                delay: 0.0,
+                ..self.tune.clone()
+            },
             hidden: self.hidden,
             generation,
             ..Video::default()
@@ -226,18 +295,14 @@ impl Video {
 
     pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
         self.fullscreen = on;
-        let mode = match on {
-            true => window::Mode::Fullscreen,
-            false => window::Mode::Windowed,
-        };
-        match self.window {
-            Some(id) => window::set_mode(id, mode),
-            None => window::oldest().and_then(move |id| window::set_mode(id, mode)),
-        }
+        crate::fullscreen::set(self.window, on)
     }
 
     pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
+        self.keep_awake = settings.video.keep_awake;
+        self.sub_scale = settings.video.sub_size.scale();
+        self.tune.follow(settings);
         let had = (self.menu.is_some(), self.resume.is_some());
         // a click, key, scrub or menu action restarts the idle clock (AC-UXF-1)
         if !matches!(

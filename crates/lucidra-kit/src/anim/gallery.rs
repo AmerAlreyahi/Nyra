@@ -12,7 +12,9 @@ use iced::{Border, Element, Fill, Length, Rectangle};
 
 use super::super::context_menu::inert;
 use super::super::dir;
+use super::super::media;
 use super::super::motion::{self, Moving};
+use super::super::testing::mock;
 use super::super::themes::{c, edge};
 use super::{Appear, Crossfade, Expand, Glide, Look, Morph, Reactive, Stagger, Switch, Track};
 
@@ -292,7 +294,12 @@ fn reactive(name: &'static str, look: Look) -> Cell {
         name,
         view: Box::new(move |t0, now| {
             let h = at(t0).at(now);
-            centred(Reactive::new(card("Tile"), look).play().posed(h).into())
+            // (a picture: only pictures zoom on hover)
+            let pic = media::picture(mock::handle(mock::Scene::Abstract, 100, 56, 1))
+                .width(100)
+                .height(56)
+                .border_radius(8.0);
+            centred(Reactive::new(pic, look).radius(8.0).play().posed(h).into())
         }),
         moving: Box::new(move |t0, now| at(t0).moving(now)),
     }

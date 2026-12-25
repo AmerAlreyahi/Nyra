@@ -485,11 +485,31 @@ impl Library {
                     } else {
                         &mut near
                     };
-                    let ar = &m.artists[vis.artists[at].0 as usize];
-                    bucket.extend(ar.albums.first().and_then(|&a| cover(a)));
+                    bucket.extend(m.artist_cover(&cat, vis.artists[at].0));
                 }
             }
             (None, MusicView::Songs) => return,
+        }
+        // (the detail page's song rows on screen: their pictures are their own when they have no
+        // album, so the album's request does not bring them)
+        if let Some(d) = self.detail
+            && let Some(list) = self.detail_list(d)
+        {
+            let y = self.detail_scroll.0
+                - lay::songs_top(d, Geo::of(width, lay::ARTIST), on.len())
+                - lay::HEAD;
+            let rows = super::songs::rows(
+                super::songs::PITCH,
+                y,
+                self.detail_scroll.1.max(window_h),
+                list.len(),
+            );
+            near.extend(
+                list[rows.built.clone()]
+                    .iter()
+                    .filter_map(|&(al, song)| m.song_cover(&cat, al, song))
+                    .filter(|i| !on.contains(i)),
+            );
         }
         let seen = on.len();
         on.extend(near);

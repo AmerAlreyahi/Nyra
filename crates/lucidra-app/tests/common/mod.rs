@@ -4,10 +4,12 @@
 
 use lucidra_kit::motion;
 
+pub mod act;
 pub mod floating;
 pub mod goldens;
 pub mod mock_library;
 pub mod music;
+pub mod music_filters;
 
 /// Says the GPU renderer draws, motion not reduced.
 pub fn gpu() {
@@ -54,6 +56,7 @@ pub fn catalog(n: usize) -> lucidra_library::Catalog {
             date: 20_400 * 86_400 - i as i64 * 17_000,
             duration_ms: 0,
             favorite: false,
+            file: i as u64,
         });
         cat.dirs[0].items.push(i as u32);
         cat.timeline.push(i as u32);

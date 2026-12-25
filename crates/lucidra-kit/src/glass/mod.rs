@@ -26,7 +26,9 @@ pub use material::Style;
 pub use snapshot::{RETAKE_GAP, SNAPSHOT_MAX, frosted, frosting, live, snapshot, veil};
 
 use std::cell::{Cell, RefCell};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::time::Instant;
 
 use super::themes;
 
@@ -132,6 +134,25 @@ static PROBING: AtomicBool = AtomicBool::new(false);
 /// shaders, the pipelines valid).
 pub(crate) fn note_support(ok: bool) {
     SUPPORT.store(if ok { YES } else { NO }, Ordering::Relaxed);
+}
+
+/// The glass pipeline is being made (`Err`), or was made then (`Ok`).
+static COMING: Mutex<Option<Result<Instant, ()>>> = Mutex::new(None);
+
+pub(crate) fn note_coming(making: bool) {
+    let state = if making { Err(()) } else { Ok(Instant::now()) };
+    *COMING.lock().unwrap_or_else(|e| e.into_inner()) = Some(state);
+}
+
+/// The glass is on its way (its pipeline is being made on its thread, or it fades in over the flat
+/// faces now): frames are wanted, or a still window would never show it.
+pub fn coming() -> bool {
+    match *COMING.lock().unwrap_or_else(|e| e.into_inner()) {
+        None => false,
+        Some(Err(())) => true,
+        // (twice its length: the first frame with it may be a little late)
+        Some(Ok(at)) => at.elapsed() < super::motion::CHROME_IN * 2,
+    }
 }
 
 /// Whether this device draws glass: `None` until the first glass pipeline is made.
@@ -449,8 +470,13 @@ impl<M> iced::widget::shader::Program<M> for Once {
 // ponytail: registers the still itself (any size) as the backdrop; give it a small copy if a
 // shipped path ever shows a still under glass.
 pub fn contained<'a, M: 'a>(handle: Handle, stage: Color) -> Element<'a, M> {
+    contained_round(handle, stage, 0.0)
+}
+
+/// [`contained`] with corners of `radius`.
+pub fn contained_round<'a, M: 'a>(handle: Handle, stage: Color, radius: f32) -> Element<'a, M> {
     wrap::wrap(
-        super::media::contain(handle.clone()),
+        super::media::contain_round(handle.clone(), radius),
         Contained { handle, stage },
     )
 }
@@ -526,7 +552,7 @@ pub fn backdrop_copy(rgba: &[u8], w: u32, h: u32) -> Handle {
             }
         }
     }
-    Handle::from_rgba(ow, oh, out)
+    crate::upload::handle(ow, oh, out)
 }
 
 #[cfg(test)]

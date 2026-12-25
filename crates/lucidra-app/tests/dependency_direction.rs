@@ -17,18 +17,34 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "lucidra-platform",
                 "lucidra-sources",
                 "lucidra-ext",
+                "lucidra-update",
                 "lucidra-build-id",
+                "lucidra-tag",
             ][..],
         ),
         ("lucidra-kit", &[][..]),
         ("lucidra-core", &[][..]),
         ("lucidra-build-id", &[][..]),
+        // Windows: `compat\\vulkan-1.dll` in the package, for the PCs without one. Nothing links it.
+        ("lucidra-vulkan-stub", &[][..]),
         ("lucidra-media", &["lucidra-core", "lucidra-build-id"][..]),
         ("lucidra-player", &["lucidra-core", "lucidra-build-id"][..]),
-        ("lucidra-library", &["lucidra-core", "lucidra-media"][..]),
+        (
+            "lucidra-library",
+            &["lucidra-core", "lucidra-media", "lucidra-tag"][..],
+        ),
+        // The tagging helper's own executable (`nyra-tag`): the inference runtime lives only here.
+        ("lucidra-tag-helper", &["lucidra-tag"][..]),
+        // The tagging helper's wire, client and (with `infer`) its own code: no network, no UI.
+        (
+            "lucidra-tag",
+            &["lucidra-core", "lucidra-build-id", "lucidra-media"][..],
+        ),
         ("lucidra-platform", &["lucidra-core"][..]),
         ("lucidra-sources", &["lucidra-core"][..]),
         ("lucidra-ext", &["lucidra-core"][..]),
+        // The updater: feed, signatures, download, apply. A leaf (no Lucidra crate, no iced).
+        ("lucidra-update", &[][..]),
         // Static design mocks only (PLAN.md §16): never shipped, nothing depends on it.
     ])
 }
@@ -86,4 +102,37 @@ fn crates_depend_only_downwards() {
         "dependency direction broken:\n{}",
         wrong.join("\n")
     );
+}
+
+/// Performance rule (binary size budget): the app links no inference runtime. The tagging helper is
+/// its own executable (`nyra-tag`, crate `lucidra-tag-helper`); `tract` in `nyra` would add ~17 MB.
+#[test]
+fn ac_tag_guard_the_app_binary_links_no_inference_runtime() {
+    let out = Command::new(env!("CARGO"))
+        .args([
+            "tree",
+            "-p",
+            "lucidra-app",
+            "-e",
+            "normal",
+            "--offline",
+            "--prefix",
+            "none",
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("cargo tree runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let tree = String::from_utf8_lossy(&out.stdout);
+    for big in ["tract-onnx", "tract-core", "tract-linalg"] {
+        assert!(
+            !tree.contains(&format!("{big} v")),
+            "lucidra-app reaches {big}"
+        );
+    }
+    assert!(tree.contains("lucidra-tag v"), "the client is linked");
 }

@@ -56,6 +56,8 @@ struct State {
     reported: Option<Size>,
     press: Option<(Instant, Point)>,
     drag: Option<Point>,
+    /// The press on a photo larger than the stage has not moved yet: let go, it is a click.
+    still: bool,
 }
 
 impl Photo {
@@ -180,6 +182,7 @@ impl Widget<Message, T, R> for Photo {
         let Some(handle) = &self.handle else {
             return;
         };
+        iced_winit::reveal::ready();
         if self.live && crate::trace::on() {
             crate::trace::drawn(handle.id(), "the photo");
         }
@@ -268,15 +271,16 @@ impl Widget<Message, T, R> for Photo {
                 if double {
                     state.press = None;
                     state.drag = None;
+                    state.still = false;
                     // (the first click of the pair toggled the controls: put them back)
-                    if !pannable {
-                        shell.publish(Message::Viewer(Msg::UndoClick));
-                    }
-                    shell.publish(Message::Viewer(Msg::DoubleClick));
+                    shell.publish(Message::Viewer(Msg::UndoClick));
+                    shell.publish(Message::Viewer(Msg::Toggle(at)));
                 } else {
                     state.press = Some((now, at));
                     state.drag = pannable.then_some(at);
-                    // a click on a fitted photo hides / shows the controls (AC-UXF-2)
+                    state.still = pannable;
+                    // a click hides / shows the controls (AC-UXF-2); on a photo that can be
+                    // dragged it is one only once it is let go in place
                     if !pannable {
                         shell.publish(Message::Viewer(Msg::Click));
                     }
@@ -286,7 +290,9 @@ impl Widget<Message, T, R> for Photo {
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let (Some(from), Some(p)) = (state.drag, cursor.position_in(b)) {
                     let by = Vector::new(p.x - from.x, p.y - from.y);
-                    if by.x != 0.0 || by.y != 0.0 {
+                    let far = state.press.is_none_or(|(_, at)| at.distance(p) > SLOP);
+                    if (by.x != 0.0 || by.y != 0.0) && (far || !state.still) {
+                        state.still = false;
                         state.drag = Some(p);
                         shell.publish(Message::Viewer(Msg::Pan(by)));
                     }
@@ -294,6 +300,9 @@ impl Widget<Message, T, R> for Photo {
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 state.drag = None;
+                if std::mem::take(&mut state.still) {
+                    shell.publish(Message::Viewer(Msg::Click));
+                }
             }
             _ => {}
         }
@@ -316,8 +325,8 @@ impl Widget<Message, T, R> for Photo {
         }
         let state = tree.state.downcast_ref::<State>();
         match (state.drag.is_some(), self.pannable(b.size())) {
-            (true, _) => mouse::Interaction::Grabbing,
-            (false, true) => mouse::Interaction::Grab,
+            (true, _) => lucidra_kit::drag::grabbing(),
+            (false, true) => lucidra_kit::drag::grab(),
             (false, false) => mouse::Interaction::None,
         }
     }

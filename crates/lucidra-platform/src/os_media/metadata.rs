@@ -13,10 +13,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// Minimum interval between position-only updates while playing (AC-MK-2).
 pub const POSITION_EVERY: Duration = Duration::from_secs(1);
 
-/// Converts a finite, non-negative media timestamp in seconds to a [`Duration`].
+/// No film or song is longer (a hundred years): a file may say any number, and the panels count in ticks.
+const LONGEST: f64 = 3_155_760_000.0;
+
+/// Converts a media timestamp in seconds, whatever a file says it is, to a [`Duration`].
+#[allow(clippy::disallowed_methods)] // (held between nothing and `LONGEST`)
 pub fn secs(seconds: f64) -> Duration {
     match seconds.is_finite() {
-        true => Duration::from_secs_f64(seconds.max(0.0)),
+        true => Duration::from_secs_f64(seconds.clamp(0.0, LONGEST)),
         false => Duration::ZERO,
     }
 }

@@ -11,9 +11,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::ident::{self, Id};
+use crate::identity::{self, missing};
 use crate::kind::Kind;
 use crate::pathbytes;
 use crate::search;
+use crate::trash;
 
 /// SQLite's connection type (tests and tools that open the catalog as another program would).
 pub type RawConnection = Connection;
@@ -118,7 +120,121 @@ pub const MIGRATIONS: &[&str] = &[
     "#,
     // 4: the search index (AC-SR-5); `search::fts::backfill` fills it for the assets already there.
     search::fts::MIGRATION,
+    // 5: stable item identity (ADR 0024): the content id beside the permanent item id, missing
+    // items, the OS file key, the root's volume, gone paths. No file is read.
+    identity::MIGRATION,
+    // 6: TAG-RULES schema (docs/specs/tagging.md, ADR 0022).
+    r#"
+    ALTER TABLE roots ADD COLUMN smart INT NOT NULL DEFAULT 1;
+    ALTER TABLE assets ADD COLUMN is_selfie INT;
+    ALTER TABLE assets ADD COLUMN taken_sub_ms INT;
+    CREATE TABLE tags(
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        source INT NOT NULL,
+        score REAL,
+        model TEXT,
+        rejected INT NOT NULL DEFAULT 0,
+        PRIMARY KEY(asset_id, tag, source),
+        CHECK(source <> 1 OR model IS NOT NULL)) WITHOUT ROWID;
+    CREATE INDEX tags_tag ON tags(tag, asset_id) WHERE rejected = 0;
+    CREATE INDEX assets_camera_taken ON assets(camera_model, taken_at)
+        WHERE kind = 'image' AND camera_model IS NOT NULL AND taken_at IS NOT NULL;
+    CREATE INDEX assets_burst ON assets(burst_id) WHERE burst_id IS NOT NULL;
+    CREATE TABLE ml_done(
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        job INT NOT NULL,
+        model TEXT NOT NULL,
+        content_id TEXT NOT NULL,
+        at INT NOT NULL,
+        PRIMARY KEY(asset_id, job)) WITHOUT ROWID;
+    UPDATE asset_paths SET rekey = 1
+        WHERE asset_id IN (SELECT id FROM assets WHERE kind = 'image');
+    "#,
+    // 7: XMP sidecar tracking (docs/specs/tagging.md AC-TAG-13..17).
+    r#"
+    CREATE TABLE sidecars(
+        root_id INT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+        rel_path BLOB NOT NULL,
+        name INT NOT NULL,
+        size INT NOT NULL,
+        mtime INT NOT NULL,
+        written_hash BLOB,
+        PRIMARY KEY(root_id, rel_path, name)) WITHOUT ROWID;
+    "#,
+    // 8: PEOPLE schema (docs/specs/people.md): people, faces (keyed on the permanent assets.id),
+    // face_rejects.
+    crate::people::MIGRATION,
+    // 9: Nyra's own 30-day Trash (docs/specs/trash.md): one row per file moved to the OS trash.
+    trash::MIGRATION,
+    // 10: a stored sort date (search perf): `catalog::DATE_SQL` was an expression with a subquery, so
+    // every search sorted the whole table before LIMIT (100k: 50 ms). Kept by triggers, read by an index.
+    r#"
+    ALTER TABLE assets ADD COLUMN sort_date INT;
+    UPDATE assets SET sort_date = coalesce(assets.taken_at, m.mt / 1000, assets.modified_at / 1000)
+        FROM (SELECT asset_id, min(mtime) AS mt FROM asset_paths GROUP BY asset_id) AS m
+        WHERE m.asset_id = assets.id;
+    UPDATE assets SET sort_date = coalesce(taken_at, modified_at / 1000) WHERE sort_date IS NULL;
+    CREATE INDEX assets_sort ON assets(sort_date DESC, id) WHERE missing_since IS NULL;
+    CREATE INDEX assets_kind_sort ON assets(kind, sort_date DESC, id) WHERE missing_since IS NULL;
+    CREATE TRIGGER assets_sort_ins AFTER INSERT ON assets BEGIN
+        UPDATE assets SET sort_date = coalesce(NEW.taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = NEW.id) / 1000, NEW.modified_at / 1000) WHERE id = NEW.id; END;
+    CREATE TRIGGER assets_sort_upd AFTER UPDATE OF taken_at, modified_at ON assets BEGIN
+        UPDATE assets SET sort_date = coalesce(NEW.taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = NEW.id) / 1000, NEW.modified_at / 1000) WHERE id = NEW.id; END;
+    CREATE TRIGGER paths_sort_ins AFTER INSERT ON asset_paths BEGIN
+        UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id = NEW.asset_id; END;
+    CREATE TRIGGER paths_sort_upd AFTER UPDATE OF mtime, asset_id ON asset_paths BEGIN
+        UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id IN (NEW.asset_id, OLD.asset_id); END;
+    CREATE TRIGGER paths_sort_del AFTER DELETE ON asset_paths BEGIN
+        UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id = OLD.asset_id; END;
+    "#,
+    // 11: the rejected tags alone. "Not rejected" is asked by every rule category; without it each
+    // question read the whole tags table (300k rows: 50 ms of the Categories page's numbers).
+    "CREATE INDEX tags_rejected ON tags(tag, asset_id) WHERE rejected = 1;",
+    // 12: the screenshot rule no longer guesses by size (wallpapers): what it marked is read again
+    // by the next scan.
+    "UPDATE asset_paths SET rekey = 1
+        WHERE asset_id IN (SELECT id FROM assets WHERE is_screenshot = 1);",
 ];
+
+/// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
+/// then set `user_version`; the next open migrates them forward). Newer migrations are undone
+/// first (10: sort_date; 9: trash; 8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
+#[doc(hidden)]
+pub const UNDO_MIGRATION_5: &str = "
+    DROP TRIGGER paths_sort_del;
+    DROP TRIGGER paths_sort_upd;
+    DROP TRIGGER paths_sort_ins;
+    DROP TRIGGER assets_sort_upd;
+    DROP TRIGGER assets_sort_ins;
+    DROP INDEX assets_kind_sort;
+    DROP INDEX assets_sort;
+    ALTER TABLE assets DROP COLUMN sort_date;
+    DROP TABLE trash;
+    DROP TABLE face_rejects;
+    DROP TABLE faces;
+    DROP TABLE people;
+    DROP TABLE sidecars;
+    DROP TABLE ml_done;
+    DROP TABLE tags;
+    DROP INDEX assets_burst;
+    DROP INDEX assets_camera_taken;
+    ALTER TABLE assets DROP COLUMN is_selfie;
+    ALTER TABLE assets DROP COLUMN taken_sub_ms;
+    ALTER TABLE roots DROP COLUMN smart;
+    DROP TABLE gone_paths;
+    DROP INDEX assets_content;
+    DROP INDEX assets_missing;
+    DROP INDEX asset_paths_file;
+    ALTER TABLE assets DROP COLUMN content_id;
+    ALTER TABLE assets DROP COLUMN missing_since;
+    ALTER TABLE roots DROP COLUMN volume;
+    ALTER TABLE asset_paths DROP COLUMN file_key;";
 
 /// Why the catalog did not open.
 #[derive(Debug)]
@@ -238,6 +354,7 @@ pub fn open(dir: &Path, busy: Duration) -> Result<(Writer, Opened), Error> {
     let device = device_id(&conn)?;
     // what the running scans saw: a temporary table (memory / temp file, never the log), so an
     // unchanged rescan writes nothing to the catalog (100k paths: no 34 MB of log per start)
+    conn.set_prepared_statement_cache_capacity(64);
     conn.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS seen(root INT, rel BLOB, PRIMARY KEY(root, rel)) WITHOUT ROWID",
     )?;
@@ -246,6 +363,7 @@ pub fn open(dir: &Path, busy: Duration) -> Result<(Writer, Opened), Error> {
             conn,
             device,
             _lock: lock,
+            held: Vec::new(),
         },
         opened,
     ))
@@ -389,8 +507,13 @@ pub struct Facts {
     pub duration_ms: Option<u64>,
     /// When it was taken (wall clock seconds, EXIF), else `None`.
     pub taken_at: Option<i64>,
+    /// EXIF `SubSecTimeOriginal`, 0..=999.
+    pub taken_sub_ms: Option<u16>,
     pub modified_at: i64,
     pub camera: Option<String>,
+    pub lens: Option<String>,
+    pub is_screenshot: bool,
+    pub is_selfie: bool,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
@@ -404,12 +527,34 @@ pub struct Facts {
 /// One row from a scan.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    /// A new or changed file: its asset and its path.
+    /// A new or changed file: its facts, and the item they belong to ([`identity`] decides).
     Put {
         root: i64,
         rel: PathBuf,
         mtime: i64,
         facts: Box<Facts>,
+        /// The OS's key of the file ([`identity::filekey`]), when it gives one.
+        key: Option<Vec<u8>>,
+    },
+    /// A path the catalog already knows the file of (it came back, or was renamed or moved: same
+    /// size and time, same OS key): it joins its item and nothing was read.
+    Rejoin {
+        root: i64,
+        rel: PathBuf,
+        mtime: i64,
+        size: u64,
+        key: Option<Vec<u8>>,
+    },
+    /// A new path whose sidecar carries `nyra:AssetId` of an item (AC-TAG-16 rule 3b): when that
+    /// item is missing, the path is its file again (the user's data comes back); else it is a
+    /// [`Row::Put`].
+    Claim {
+        root: i64,
+        rel: PathBuf,
+        mtime: i64,
+        facts: Box<Facts>,
+        key: Option<Vec<u8>>,
+        asset_id: String,
     },
     /// An unchanged file: only marked as seen by this scan.
     Seen { root: i64, rel: PathBuf },
@@ -421,10 +566,27 @@ pub struct Writer {
     device: String,
     /// The single-instance guard (unlocked when the writer is dropped).
     _lock: File,
+    /// Changed files [`identity::put`] held back until the scan has seen every path (settled by
+    /// [`Writer::sweep`]; dropped by [`Writer::forget`], the next scan reads them again).
+    held: Vec<Row>,
+}
+
+/// Makes the pass re-read and rewrite the sidecar of `asset_id` (size and mtime no longer match what
+/// the pass stored; `written_hash` stays, so a foreign edit is still told from our own write).
+pub(crate) fn stale_sidecars_of(conn: &Connection, asset_id: &str) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE sidecars SET size = -1, mtime = -1 \
+         WHERE name = 0 AND EXISTS (\
+             SELECT 1 FROM asset_paths p \
+             WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path \
+             AND p.asset_id = ?1)",
+    )?
+    .execute(params![asset_id])?;
+    Ok(())
 }
 
 /// A JSON string literal of `s` (the change log's payloads; no serde_json in the binary).
-fn js(s: &str) -> String {
+pub(crate) fn js(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
@@ -439,6 +601,23 @@ fn js(s: &str) -> String {
     out
 }
 
+/// One `change_log` row (every mutation writes one; Phase 7 sync replays them).
+pub(crate) fn log_change(
+    conn: &Connection,
+    device: &str,
+    entity: &str,
+    id: &str,
+    op: &str,
+    payload: Option<&str>,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+    )?
+    .execute(params![entity, id, op, payload, now_ms(), device])?;
+    Ok(())
+}
+
 impl Writer {
     /// The connection (tests, integrity checks).
     pub fn conn(&self) -> &Connection {
@@ -450,13 +629,7 @@ impl Writer {
     }
 
     fn log(&self, entity: &str, id: &str, op: &str, payload: Option<&str>) -> rusqlite::Result<()> {
-        self.conn
-            .prepare_cached(
-                "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-            )?
-            .execute(params![entity, id, op, payload, now_ms(), self.device])?;
-        Ok(())
+        log_change(&self.conn, &self.device, entity, id, op, payload)
     }
 
     /// Moves the write-ahead log into the database and empties it (after a scan: the log does not
@@ -468,6 +641,8 @@ impl Writer {
 
     /// Forgets what a scan of root `id` saw (it was cancelled: nothing is swept).
     pub fn forget(&mut self, id: i64) -> rusqlite::Result<()> {
+        self.held
+            .retain(|r| !matches!(r, Row::Put { root, .. } if *root == id));
         self.conn
             .execute("DELETE FROM temp.seen WHERE root = ?1", params![id])
             .map(|_| ())
@@ -506,27 +681,67 @@ impl Writer {
         }))
     }
 
-    /// Removes root `id`, its paths and the assets no other path keeps (the files themselves are
-    /// never touched).
+    /// Removes root `id` and its paths. The items no other path keeps are not deleted: they go
+    /// missing (hidden, their data kept) and come back when the folder is added again within the
+    /// grace period ([`missing::GRACE_MS`]). The files themselves are never touched.
     pub fn remove_root(&mut self, id: i64) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        let now = now_ms();
-        tx.execute(
-            "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
-             SELECT 'asset_path', asset_id, 'delete', NULL, ?2, ?3 FROM asset_paths WHERE root_id = ?1",
-            params![id, now, self.device],
-        )?;
-        let touched = asset_ids(&tx, "root_id = ?1", id)?;
-        tx.execute("DELETE FROM asset_paths WHERE root_id = ?1", params![id])?;
-        search::fts::reindex_all(&tx, &touched)?;
+        missing::retire(&tx, &self.device, "root_id = ?1", id, now_ms())?;
         tx.execute("DELETE FROM roots WHERE id = ?1", params![id])?;
         self.log("root", &id.to_string(), "delete", None)?;
-        self.drop_orphans()?;
         tx.commit()
     }
 
-    /// Marks asset `id` as a favourite (or not), logged. Keyed by the asset's content id, so a
-    /// rename or a move keeps it (AC-FAV-1). Returns whether an asset changed.
+    /// Deletes every missing item now ("Forget"): the one way to lose them before the grace period
+    /// ends, and only the user asks for it. Returns how many.
+    pub fn forget_missing(&mut self) -> rusqlite::Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let n = missing::forget_missing(&tx, &self.device)?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Writes one tagging result (all of it or nothing, ADR 0022 §6).
+    pub fn tag(&mut self, w: &crate::tagging::store::Write) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        crate::tagging::store::apply(&tx, w, now_ms())?;
+        tx.commit()
+    }
+
+    /// Writes one faces result (one transaction per item, `people::store`).
+    pub fn tag_faces(&mut self, w: &crate::tagging::store::FaceWrite) -> rusqlite::Result<()> {
+        use crate::tagging::store::FaceOutcome;
+        match &w.outcome {
+            FaceOutcome::Found(f) => {
+                crate::people::store::record_asset_faces(self, &w.item, &w.model, &w.content_id, f)
+                    .map(|_| ())
+            }
+            FaceOutcome::Unreadable => crate::people::store::record_asset_faces(
+                self,
+                &w.item,
+                &w.model,
+                &w.content_id,
+                &[],
+            )
+            .map(|_| ()),
+            FaceOutcome::Unchanged => {
+                crate::people::store::faces_unchanged(self, &w.item, &w.model, &w.content_id)
+            }
+        }
+    }
+
+    /// Whether root `id`'s files are tagged (Settings › Library › Smart categories › Folders).
+    /// Its existing tags stay either way (AC-TAG-6f).
+    pub fn set_smart_root(&self, id: i64, on: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE roots SET smart = ?2, updated_at = ?3 WHERE id = ?1 AND smart != ?2",
+            params![id, i64::from(on), now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Marks item `id` as a favourite (or not), logged. Keyed by the item's permanent id, so a
+    /// rename, a move or an edit keeps it (AC-FAV-1, AC-ID-1). Returns whether an asset changed.
     pub fn set_favorite(&self, id: &Id, on: bool) -> rusqlite::Result<bool> {
         let id = ident::hex(id);
         let n = self.conn.execute(
@@ -544,154 +759,217 @@ impl Writer {
         Ok(n > 0)
     }
 
-    /// Deletes (and logs) the assets no path refers to any more.
-    fn drop_orphans(&self) -> rusqlite::Result<usize> {
-        let now = now_ms();
-        self.conn.execute(
-            "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
-             SELECT 'asset', id, 'delete', NULL, ?1, ?2 FROM assets \
-             WHERE NOT EXISTS (SELECT 1 FROM asset_paths p WHERE p.asset_id = assets.id)",
-            params![now, self.device],
-        )?;
-        self.conn.execute(
-            "DELETE FROM assets WHERE NOT EXISTS \
-             (SELECT 1 FROM asset_paths p WHERE p.asset_id = assets.id)",
-            [],
-        )
-    }
-
     /// Writes `rows` of a scan in one transaction (every row's path is noted as seen).
     pub fn apply(&mut self, rows: &[Row]) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        let now = now_ms();
-        {
-            let mut seen =
-                tx.prepare_cached("INSERT OR IGNORE INTO temp.seen(root, rel) VALUES(?1, ?2)")?;
-            let mut asset = tx.prepare_cached(
-                "INSERT OR IGNORE INTO assets(id, kind, ext, size, width, height, aspect, \
-                 orientation, duration_ms, taken_at, modified_at, camera_model, title, artist, \
-                 album, track_no, disc_no, year, genre, audio_codec, updated_at) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17, ?18, ?19, ?20, ?21)",
-            )?;
-            let mut path = tx.prepare_cached(
-                "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) \
-                 VALUES(?1, ?2, ?3, ?4, ?5) \
-                 ON CONFLICT(root_id, rel_path) DO UPDATE SET asset_id = excluded.asset_id, \
-                 mtime = excluded.mtime, size = excluded.size, rekey = 0",
-            )?;
-            let mut log = tx.prepare_cached(
-                "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-            )?;
-            let device = self.device.as_str();
-            for row in rows {
-                match row {
-                    Row::Seen { root, rel } => {
-                        seen.execute(params![root, pathbytes::to_bytes(rel)])?;
-                    }
-                    Row::Put {
-                        root,
+        let cx = identity::Cx {
+            conn: &tx,
+            device: &self.device,
+            now: now_ms(),
+            gone: identity::has_gone(&tx)?,
+        };
+        let mut seen =
+            tx.prepare_cached("INSERT OR IGNORE INTO temp.seen(root, rel) VALUES(?1, ?2)")?;
+        // (a written file may have new tags to put in its XMP sidecar: the next pass looks again)
+        let mut stale_sidecar = tx.prepare_cached(
+            "UPDATE sidecars SET size = -1, mtime = -1 \
+             WHERE root_id = ?1 AND rel_path = ?2 AND name = 0",
+        )?;
+        let mut held = Vec::new();
+        for row in rows {
+            match row {
+                Row::Seen { root, rel } => {
+                    seen.execute(params![root, pathbytes::to_bytes(rel)])?;
+                }
+                Row::Put {
+                    root,
+                    rel,
+                    mtime,
+                    facts,
+                    key,
+                } => {
+                    let new = identity::NewPath {
+                        root: *root,
                         rel,
-                        mtime,
-                        facts: f,
-                    } => {
-                        let id = ident::hex(&f.id);
-                        let aspect = match (f.width, f.height) {
-                            (Some(w), Some(h)) if h > 0 => Some(f64::from(w) / f64::from(h)),
-                            _ => None,
-                        };
-                        let new = asset.execute(params![
-                            id,
-                            f.kind.as_str(),
-                            f.ext,
-                            f.size as i64,
-                            f.width,
-                            f.height,
-                            aspect,
-                            f.orientation,
-                            f.duration_ms.map(|d| d as i64),
-                            f.taken_at,
-                            f.modified_at,
-                            f.camera,
-                            f.title,
-                            f.artist,
-                            f.album,
-                            f.track_no,
-                            f.disc_no,
-                            f.year,
-                            f.genre,
-                            f.audio_codec,
-                            now,
-                        ])?;
-                        if new > 0 {
-                            let payload =
-                                format!("{{\"kind\":\"{}\",\"size\":{}}}", f.kind.as_str(), f.size);
-                            log.execute(params!["asset", id, "insert", payload, now, device])?;
-                        }
-                        let rel_bytes = pathbytes::to_bytes(rel);
-                        path.execute(params![id, root, rel_bytes, mtime, f.size as i64])?;
-                        // the search index row, from every path the asset has (this transaction)
-                        search::fts::reindex(&tx, &id)?;
-                        seen.execute(params![root, rel_bytes])?;
-                        let payload = format!(
-                            "{{\"root\":{root},\"path\":{}}}",
-                            js(&rel.to_string_lossy())
-                        );
-                        log.execute(params!["asset_path", id, "upsert", payload, now, device])?;
+                        mtime: *mtime,
+                        facts,
+                        key: key.as_deref(),
+                    };
+                    if !identity::put(&cx, &new, false)? {
+                        held.push(row.clone());
+                    }
+                    seen.execute(params![root, pathbytes::to_bytes(rel)])?;
+                    stale_sidecar.execute(params![root, pathbytes::to_bytes(rel)])?;
+                }
+                Row::Claim {
+                    root,
+                    rel,
+                    mtime,
+                    facts,
+                    key,
+                    asset_id,
+                } => {
+                    let new = identity::NewPath {
+                        root: *root,
+                        rel,
+                        mtime: *mtime,
+                        facts,
+                        key: key.as_deref(),
+                    };
+                    if !identity::claim(&cx, &new, asset_id)? && !identity::put(&cx, &new, false)? {
+                        held.push(row.clone());
+                    }
+                    seen.execute(params![root, pathbytes::to_bytes(rel)])?;
+                    stale_sidecar.execute(params![root, pathbytes::to_bytes(rel)])?;
+                }
+                Row::Rejoin {
+                    root,
+                    rel,
+                    mtime,
+                    size,
+                    key,
+                } => {
+                    if identity::rejoin(&cx, *root, rel, *mtime, *size as i64, key.as_deref())? {
+                        seen.execute(params![root, pathbytes::to_bytes(rel)])?;
                     }
                 }
             }
         }
+        drop(seen);
+        drop(stale_sidecar);
+        let burst_changed = crate::categories::bursts::update(&tx, rows)?;
+        search::fts::reindex_all(&tx, &burst_changed)?;
+        // (a new burst changes the keywords a file's sidecar should carry)
+        for id in &burst_changed {
+            stale_sidecars_of(&tx, id)?;
+        }
+        tx.commit()?;
+        self.held.extend(held);
+        Ok(())
+    }
+
+    /// The tags of these items changed (model, user, burst, rule): their sidecars are rewritten by
+    /// the next XMP pass. The one place every tag writer calls (docs/research/2026-12-18-breaker-review.md:
+    /// an edit after the first write never reached the `.xmp`).
+    pub fn mark_tags_changed(&mut self, asset_ids: &[String]) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in asset_ids {
+            stale_sidecars_of(&tx, id)?;
+        }
         tx.commit()
     }
 
-    /// After a complete scan of root `id`: the paths it did not see are gone (deleted, logged),
-    /// then the assets nothing keeps. Never called for a scan that was cancelled or whose root
-    /// was offline ([`Writer::forget`] then).
-    pub fn sweep(&mut self, id: i64) -> rusqlite::Result<usize> {
+    /// Marks previously written sidecars (`name = 0`) for recheck against current tags without
+    /// discarding `written_hash`.
+    pub fn mark_sidecars_recheck(&mut self) -> rusqlite::Result<()> {
+        self.conn
+            .execute(
+                "UPDATE sidecars SET size = -1, mtime = -1 WHERE name = 0",
+                [],
+            )
+            .map(|_| ())
+    }
+
+    /// Persists a batch of XMP sidecar reads/writes (keywords, rejections, `sidecars` metadata) in
+    /// one transaction, reindexing FTS for any asset whose tags changed. Returns `true` if any
+    /// keywords or rejections changed.
+    pub fn apply_xmp(&mut self, batch: &crate::xmp::pass::DbBatch) -> rusqlite::Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut touched = Vec::new();
+        {
+            let mut upsert = tx.prepare_cached(
+                "INSERT INTO sidecars(root_id, rel_path, name, size, mtime, written_hash) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT(root_id, rel_path, name) DO UPDATE SET \
+                 size = excluded.size, mtime = excluded.mtime, \
+                 written_hash = coalesce(excluded.written_hash, sidecars.written_hash)",
+            )?;
+            for s in &batch.sidecar_upserts {
+                let hash = s.written_hash.as_ref().map(|h| &h[..]);
+                upsert.execute(params![
+                    s.root_id, s.rel_path, s.name, s.size, s.mtime, hash
+                ])?;
+            }
+
+            for (asset_id, cats) in &batch.rejections {
+                for &cat in cats {
+                    crate::tagging::store::reject_tag(&tx, asset_id, cat)?;
+                }
+                touched.push(asset_id.clone());
+            }
+            for (asset_id, kws) in &batch.keyword_updates {
+                crate::tagging::store::replace_keywords(&tx, asset_id, kws)?;
+                touched.push(asset_id.clone());
+            }
+        }
+        touched.sort();
+        touched.dedup();
+        if !touched.is_empty() {
+            search::fts::reindex_all(&tx, &touched)?;
+        }
+        tx.commit()?;
+        Ok(!touched.is_empty())
+    }
+
+    /// After a complete scan of root `id` (`end`: what it saw): the paths it did not see are gone
+    /// (kept as gone paths), the items nothing keeps are missing, and what has been missing past
+    /// the grace period is deleted. What the scan could not look at is never swept. Never called
+    /// for a scan that was cancelled or whose root was offline ([`Writer::forget`] then).
+    pub fn sweep(&mut self, id: i64, end: &missing::ScanEnd) -> rusqlite::Result<missing::Swept> {
         let tx = self.conn.unchecked_transaction()?;
         let now = now_ms();
-        let unseen = "root_id = ?1 AND NOT EXISTS (SELECT 1 FROM temp.seen s \
-                      WHERE s.root = asset_paths.root_id AND s.rel = asset_paths.rel_path)";
+        let cx = identity::Cx {
+            conn: &tx,
+            device: &self.device,
+            now,
+            gone: identity::has_gone(&tx)?,
+        };
+        let (mine, rest) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|r| matches!(r, Row::Put { root, .. } if *root == id));
+        self.held = rest;
+        for row in mine {
+            if let Row::Put {
+                root,
+                rel,
+                mtime,
+                facts,
+                key,
+            } = &row
+            {
+                let new = identity::NewPath {
+                    root: *root,
+                    rel,
+                    mtime: *mtime,
+                    facts,
+                    key: key.as_deref(),
+                };
+                identity::put(&cx, &new, true)?;
+            }
+        }
+        let out = missing::sweep(&tx, &self.device, id, end, now)?;
+        // (a sidecar record whose file has no path any more goes with it)
         tx.execute(
-            &format!(
-                "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
-                 SELECT 'asset_path', asset_id, 'delete', NULL, ?2, ?3 FROM asset_paths \
-                 WHERE {unseen}"
-            ),
-            params![id, now, self.device],
-        )?;
-        let touched = asset_ids(&tx, unseen, id)?;
-        let gone = tx.execute(
-            &format!("DELETE FROM asset_paths WHERE {unseen}"),
+            "DELETE FROM sidecars WHERE root_id = ?1 \
+             AND NOT EXISTS (SELECT 1 FROM asset_paths p \
+             WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path)",
             params![id],
         )?;
-        tx.execute("DELETE FROM temp.seen WHERE root = ?1", params![id])?;
-        search::fts::reindex_all(&tx, &touched)?;
-        self.drop_orphans()?;
-        tx.execute(
-            "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
-        )?;
-        self.log(
-            "root",
-            &id.to_string(),
-            "update",
-            Some("{\"scanned\":true}"),
-        )?;
+        if matches!(out, missing::Swept::Gone(_)) {
+            tx.execute(
+                "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
+            self.log(
+                "root",
+                &id.to_string(),
+                "update",
+                Some("{\"scanned\":true}"),
+            )?;
+        }
         tx.commit()?;
-        Ok(gone)
+        Ok(out)
     }
-}
-
-/// The assets with a path where `cond` (one `?1`: the root) holds.
-fn asset_ids(conn: &Connection, cond: &str, root: i64) -> rusqlite::Result<Vec<String>> {
-    conn.prepare(&format!(
-        "SELECT DISTINCT asset_id FROM asset_paths WHERE {cond}"
-    ))?
-    .query_map(params![root], |r| r.get(0))?
-    .collect()
 }
 
 /// The roots in `conn`, oldest first.

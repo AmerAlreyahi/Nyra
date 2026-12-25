@@ -33,7 +33,7 @@ MAC_INSET = 0.10
 BIG = 1024          # masks are drawn at this size and scaled down (anti-aliased)
 
 # crops of the 2048 source, as (left, top, right, bottom)
-FULL = (205, 205, 1843, 1843)     # whole window with a little navy around it
+FULL = (0, 0, 2048, 2048)         # the whole picture (owner, 2026-12-17: zoomed out to 100 %)
 SMALL = (500, 300, 1500, 1300)    # the arch, the moon and the first ridge
 
 

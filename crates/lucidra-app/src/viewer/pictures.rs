@@ -9,7 +9,7 @@ pub(super) fn level(
     generation: u64,
     stage: Stage,
     px: media::Rgba,
-    flip: bool,
+    turn: Turn,
     screen: bool,
 ) -> Done {
     let (alpha, histogram) = match screen {
@@ -19,7 +19,8 @@ pub(super) fn level(
         ),
         false => (None, None),
     };
-    let px = match flip {
+    let px = unturned(px, turn.saved);
+    let px = match turn.flip {
         true => mirror(px),
         false => px,
     };
@@ -34,13 +35,36 @@ pub(super) fn level(
             stage,
             width: px.width,
             height: px.height,
-            handle: Handle::from_rgba(px.width, px.height, px.pixels),
-            flipped: flip,
+            handle: lucidra_kit::upload::handle(px.width, px.height, px.pixels),
+            flipped: turn.flip,
             alloc: None,
             backdrop,
         },
         alpha,
         histogram,
+    }
+}
+
+/// `px` of a file that has since been turned `saved` quarters, as the photo was before.
+fn unturned(px: media::Rgba, saved: u8) -> media::Rgba {
+    let back = media::orient::Orientation::UPRIGHT.turned((4 - saved % 4) % 4);
+    let (pixels, width, height) = back.apply(px.pixels, px.width, px.height);
+    media::Rgba {
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// `header` of such a file, likewise.
+pub(super) fn header_unturned(header: Header, saved: u8) -> Header {
+    match saved % 2 {
+        1 => Header {
+            width: header.height,
+            height: header.width,
+            ..header
+        },
+        _ => header,
     }
 }
 
@@ -97,7 +121,7 @@ pub(super) fn mirrored(level: &Level) -> Option<Level> {
     ));
     Some(Level {
         stage: level.stage,
-        handle: Handle::from_rgba(px.width, px.height, px.pixels),
+        handle: lucidra_kit::upload::handle(px.width, px.height, px.pixels),
         width: px.width,
         height: px.height,
         flipped: !level.flipped,

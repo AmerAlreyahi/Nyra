@@ -14,7 +14,9 @@ impl State {
 
     /// The search window is up (or fading out): the live field is in its layer, not in the bar.
     pub fn search_layer(&self) -> bool {
-        self.fades.search_look(self.modal).is_some()
+        self.fades
+            .search_look(self.modal, iced::Point::ORIGIN)
+            .is_some()
     }
 
     /// The field has the keyboard and the window shows (a click on the field, Ctrl+K, Ctrl+F);
@@ -35,6 +37,13 @@ impl State {
     /// Enter in the field: the selected row, else the typed search is kept as a recent one and
     /// the window closes on its results (the Search page).
     pub(super) fn search_submit(&mut self) -> Task<Message> {
+        if let Some(link) = self.search_link() {
+            // (a page: the window says so already)
+            return match lucidra_core::film::is_web_page(&link) {
+                true => Task::none(),
+                false => self.link_msg(links::LinkMsg::Play(link)),
+            };
+        }
         let recents = self.settings.general.recent_searches.len();
         if let Some(pick) = self.search_sel.and_then(|at| sw::pick_at(at, recents)) {
             return self.search_pick(pick);
@@ -52,6 +61,10 @@ impl State {
     /// The typed search goes first in the recent ones (saved with the settings, this machine
     /// only).
     pub(super) fn keep_search(&mut self) {
+        // (a link can hold a password: never kept)
+        if self.search.contains("://") {
+            return;
+        }
         let query = self.search.clone();
         self.settings.general.remember_search(&query);
         self.remember();

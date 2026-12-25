@@ -8,10 +8,47 @@ impl Library {
         let mut fx = Effects::default();
         let task = match msg {
             Msg::In(Inbox::Event(Event::Found(f))) => self.found(f),
+            Msg::In(Inbox::Event(Event::Category {
+                generation,
+                id,
+                items,
+                complete,
+                failed,
+            })) => {
+                self.category_found(generation, id, items, complete, failed);
+                Task::none()
+            }
             Msg::In(Inbox::Event(e)) => {
                 self.event(e);
                 Task::none()
             }
+            Msg::In(Inbox::People(generation, list)) => {
+                self.people_loaded(generation, list);
+                Task::none()
+            }
+            Msg::In(Inbox::Categories(read)) => {
+                self.categories_loaded(read);
+                Task::none()
+            }
+            Msg::In(Inbox::Person(generation, _, page)) => {
+                self.person_loaded(generation, page);
+                Task::none()
+            }
+            Msg::In(Inbox::Tag(e)) => {
+                // (a run that ended wrote tags the catalog is not loaded again for)
+                use lucidra_library::tagging::driver::Event as E;
+                if matches!(e, E::Finished { .. } | E::Stopped { .. }) {
+                    self.load_categories();
+                }
+                self.smart.on_tag(e);
+                Task::none()
+            }
+            Msg::In(Inbox::Download(d)) => {
+                self.smart.on_download(d);
+                Task::none()
+            }
+            // (routed by the app: it needs the settings; see `State::library_msg`)
+            Msg::Smart(_) => Task::none(),
             Msg::Patched(made_at, cat) => {
                 if let (Some(cat), true) = (cat, made_at == self.generation) {
                     self.set_catalog(cat);
@@ -56,6 +93,29 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::People(m) => {
+                self.people_msg(m);
+                Task::none()
+            }
+            Msg::PeopleScrolled(y, h) => {
+                self.people.scroll = (y, h);
+                Task::none()
+            }
+            Msg::CategoryFilter(f) => {
+                if self.category.filter != f {
+                    self.category.filter = f;
+                    self.rebuild_category();
+                    self.scroll.remove(&Which::Category);
+                    return (
+                        iced::widget::operation::scroll_to(
+                            CATEGORY_ID,
+                            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                        ),
+                        fx,
+                    );
+                }
+                Task::none()
+            }
             Msg::Layout(l) => {
                 settings.layout = l;
                 fx.save = true;
@@ -88,6 +148,10 @@ impl Library {
                 self.jump = Some(jump);
                 Task::none()
             }
+            Msg::Scrub(y) => {
+                self.jump = None;
+                scroll_both(y)
+            }
             Msg::PickFolder => pick_folder(),
             Msg::Picked(Some(p)) | Msg::Add(p) => {
                 self.refusal = None;
@@ -108,6 +172,10 @@ impl Library {
                 settings.skip_hidden = on;
                 fx.save = true;
                 self.send(Cmd::SkipHidden(on));
+                Task::none()
+            }
+            Msg::SetXmp(on) => {
+                self.send(Cmd::SetXmp(on));
                 Task::none()
             }
             Msg::CacheSize(gb) => {
@@ -162,7 +230,8 @@ impl Library {
                     .set(open, now);
                 Task::none()
             }
-            Msg::In(Inbox::Found(found)) => {
+            Msg::In(Inbox::Found(mut found)) => {
+                found.retain(|f| !self.declined.contains(&f.path));
                 // (only folders under the home folder start ticked)
                 self.unticked
                     .extend(found.iter().filter(|f| !f.ticked).map(|f| f.path.clone()));
@@ -230,12 +299,12 @@ impl Library {
                 self.notice = Some(crate::i18n::s().l_in_use.to_string());
                 self.set_catalog(Arc::new(Catalog::default()));
             }
-            Event::WriteFailed(why) => {
-                self.notice = Some(crate::i18n::fmt(crate::i18n::s().l_write_failed, &[&why]));
-            }
+            // (the Activity model says it: an Error notice and a stopped run, `activity::feed`)
+            Event::WriteFailed(_) => {}
             Event::Catalog(c) => {
                 let first = self.catalog.is_none();
                 self.set_catalog(c);
+                self.load_categories();
                 if first {
                     self.look_for_folders();
                 }
@@ -254,10 +323,32 @@ impl Library {
             }
             Event::Roots(states) => self.states = states.into_iter().collect(),
             Event::Progress(p) => self.progress = Some(p),
-            Event::Idle => self.progress = None,
+            Event::Idle => {
+                self.progress = None;
+                self.idles += 1;
+                // (the scan is done: what it found is tagged now, AC-TAG-6a)
+                self.smart.on_scan_idle();
+            }
+            Event::Trash(sum) => self.trash_summary = sum,
+            Event::TrashRows(g, rows) => self.trash_rows = Some((g, rows)),
+            Event::SmartRoots(off) => self.smart.set_roots_off(off),
+            // (the Activity model's: `activity::feed`)
+            Event::Unreadable { .. } => {}
+            // (the People pages read the catalog when they open, and again here)
+            Event::People(counts) => {
+                self.smart.face_counts = counts;
+                // (the People page and the sidebar's count read again: on a thread of their own)
+                if self.smart.cfg.faces {
+                    self.open_people(self.people.hidden);
+                }
+            }
             Event::Refused(r) => self.refusal = Some(r),
+            // (the sidecar pass is the Activity model's: `activity::feed`)
+            Event::SidecarProgress { .. } | Event::SidecarIdle | Event::SidecarFailed { .. } => {}
+            Event::TaggedPhotos(n) => self.tagged_photos = n,
             // (answered in `update`: it may scroll)
-            Event::Found(_) => {}
+            Event::Found(_) | Event::Category { .. } => {}
+            Event::PeopleDone(d) => self.people_done(d),
         }
     }
 
@@ -289,6 +380,7 @@ impl Library {
                 let seq: &[u32] = match from {
                     From::Search => &self.hits.ord.order,
                     From::Favorites => &self.favorites.order,
+                    From::Category => &self.category.ord.order,
                     _ => &cat.dirs[it.dir as usize].items,
                 };
                 let songs: Vec<u32> = seq
@@ -306,6 +398,7 @@ impl Library {
                     From::Timeline => &self.order,
                     From::Search => &self.hits.ord.order,
                     From::Favorites => &self.favorites.order,
+                    From::Category => &self.category.ord.order,
                     From::Folder | From::Cover => &cat.dirs[it.dir as usize].items,
                 };
                 let photos: Vec<u32> = seq

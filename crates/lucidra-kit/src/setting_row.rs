@@ -25,40 +25,12 @@ pub const ACTION: &str = "setting-row-action";
 
 /// A row's title: `ROW_TITLE` text.
 pub fn title<'a, Message: 'a>(s: impl IntoFragment<'a>) -> Element<'a, Message> {
-    let s = s.into_fragment();
-    LAST_TITLE.with(|t| *t.borrow_mut() = s.to_string());
     super::text::text(Role::ROW_TITLE, s).into()
 }
 
-// ---- Settings search (F13): the rows' own words, no second list to keep ----
-
 thread_local! {
-    /// The title of the row being built (set by `title`).
-    static LAST_TITLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    /// While `harvest` runs: every (title, description) built.
-    static HARVEST: std::cell::RefCell<Option<Vec<(String, String)>>> = const { std::cell::RefCell::new(None) };
     /// While `ruled_by_section` builds a section's rows: they draw no hairline of their own.
     static SECTION_RULES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The row title `highlighting` marks.
-    static HIGHLIGHT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Runs `build` and returns what it built plus the (title, description) of every
-/// `row` / `block` in it, in order. ponytail: a row built without `title` + `row` / `block`
-/// is not listed; add when a page needs it.
-pub fn harvest<T>(build: impl FnOnce() -> T) -> (T, Vec<(String, String)>) {
-    HARVEST.with(|h| *h.borrow_mut() = Some(Vec::new()));
-    let built = build();
-    let found = HARVEST.with(|h| h.borrow_mut().take()).unwrap_or_default();
-    (built, found)
-}
-
-/// Runs `build`; the row titled `title` is drawn marked (a search hit).
-pub fn highlighting<T>(title: Option<&str>, build: impl FnOnce() -> T) -> T {
-    HIGHLIGHT.with(|h| *h.borrow_mut() = title.map(str::to_string));
-    let built = build();
-    HIGHLIGHT.with(|h| *h.borrow_mut() = None);
-    built
 }
 
 /// Runs `build` (a section's rows): every `row` and `block` in it draws no hairline, the section rules
@@ -68,28 +40,6 @@ pub fn ruled_by_section<T>(build: impl FnOnce() -> T) -> T {
     let built = build();
     SECTION_RULES.set(before);
     built
-}
-
-/// Notes the row just built: its title is the one `title` set for it (taken here, so
-/// a row built without one is not given the last row's), for `harvest` and `highlighting`.
-fn note(desc: &str) -> bool {
-    let title = LAST_TITLE.with(|t| std::mem::take(&mut *t.borrow_mut()));
-    HARVEST.with(|h| {
-        if let Some(found) = h.borrow_mut().as_mut() {
-            found.push((title.clone(), desc.to_string()));
-        }
-    });
-    !title.is_empty() && HIGHLIGHT.with(|h| h.borrow().as_deref() == Some(title.as_str()))
-}
-
-/// A line of a page that is not a `row` (a Privacy table line, an About credit) but can be
-/// found by the search: its title and words. Draws nothing.
-pub fn indexed(title: &str, desc: &str) {
-    HARVEST.with(|h| {
-        if let Some(found) = h.borrow_mut().as_mut() {
-            found.push((title.to_string(), desc.to_string()));
-        }
-    });
 }
 
 fn text_block<'a, Message: 'a>(
@@ -109,14 +59,6 @@ fn text_block<'a, Message: 'a>(
 
 fn ruled<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    marked: bool,
-) -> Element<'a, Message> {
-    ruled_with(content, marked, true)
-}
-
-fn ruled_with<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    marked: bool,
     rule: bool,
 ) -> Element<'a, Message> {
     let in_section = SECTION_RULES.get();
@@ -127,16 +69,6 @@ fn ruled_with<'a, Message: 'a>(
         space::ROW_Y
     };
     let row = container(content).padding([pad_y, 0.0]);
-    let row = match marked {
-        true => row
-            .padding([pad_y, space::GAP])
-            .style(|_| iced::widget::container::Style {
-                background: Some(super::themes::c().accent_soft.into()),
-                border: iced::Border::default().rounded(super::tokens::radius::CONTROL),
-                ..Default::default()
-            }),
-        false => row,
-    };
     match rule {
         true => column![row, divider()].into(),
         false => row.into(),
@@ -168,7 +100,6 @@ fn row_with<'a, Message: 'a>(
     rule: bool,
 ) -> Element<'a, Message> {
     let desc = desc.into_fragment();
-    let marked = note(&desc);
     let text = container(text_block(title, desc))
         .width(Fill)
         .align_x(super::dir::start())
@@ -176,7 +107,7 @@ fn row_with<'a, Message: 'a>(
     let control = container(control)
         .id(Id::new(CONTROL))
         .width(size::CONTROL_COLUMN);
-    ruled_with(
+    ruled(
         // (the strut keeps a short row at the least height)
         crate::dir_row![
             Space::new().height(size::ROW_MIN),
@@ -185,7 +116,6 @@ fn row_with<'a, Message: 'a>(
             control
         ]
         .align_y(iced::Center),
-        marked,
         rule,
     )
 }
@@ -232,20 +162,6 @@ pub fn cancel<'a, Message: Clone + 'a>(label: &'a str, on_press: Message) -> Ele
         .into()
 }
 
-/// A row control of a field and its buttons on one line, within the
-/// control column (the field takes what the buttons leave): every "field +
-/// buttons" control (the save folder, a key), so its row keeps the normal
-/// height.
-pub fn field_with<'a, Message: 'a>(
-    field: impl Into<Element<'a, Message>>,
-    buttons: impl IntoIterator<Item = Element<'a, Message>>,
-) -> super::dir::DirRow<'a, Message> {
-    let field: Element<'a, Message> = container(field).width(Fill).into();
-    super::dir::row(std::iter::once(field).chain(buttons))
-        .spacing(super::tokens::space::GAP)
-        .align_y(iced::Center)
-}
-
 /// A block of cards (`py-2.5 space-y-2`): the text, then `content` across
 /// the row under it.
 pub fn block<'a, Message: 'a>(
@@ -253,7 +169,6 @@ pub fn block<'a, Message: 'a>(
     desc: &'a str,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let marked = note(desc);
     let gap = if SECTION_RULES.get() {
         super::tokens::settings::BLOCK_GAP
     } else {
@@ -263,6 +178,6 @@ pub fn block<'a, Message: 'a>(
         column![text_block(title, desc), content.into()]
             .spacing(gap)
             .align_x(super::dir::start()),
-        marked,
+        true,
     )
 }

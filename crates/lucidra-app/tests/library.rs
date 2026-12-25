@@ -13,7 +13,6 @@ use std::sync::OnceLock;
 mod common;
 use common::floating::{film_in_card, settle, song};
 use iced::Size;
-use iced::widget::image::Handle;
 use lucidra_app::app::{Message, Modal, SettingsPage, State};
 use lucidra_app::library::{self, Msg, Thumb};
 use lucidra_app::route::Route;
@@ -57,8 +56,12 @@ fn put(root: i64, rel: &str, kind: Kind, aspect: f32, taken: i64, ms: u64, n: us
             orientation: Some(1),
             duration_ms: (ms > 0).then_some(ms),
             taken_at: Some(taken),
+            taken_sub_ms: None,
             modified_at: taken * 1000,
             camera: None,
+            lens: None,
+            is_screenshot: false,
+            is_selfie: false,
             title: None,
             artist: None,
             album: None,
@@ -68,6 +71,7 @@ fn put(root: i64, rel: &str, kind: Kind, aspect: f32, taken: i64, ms: u64, n: us
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -162,7 +166,7 @@ fn mock_catalog(roots: bool) -> Catalog {
             .collect();
         w.apply(&rows).unwrap();
         for id in &ids {
-            w.sweep(*id).unwrap();
+            w.sweep(*id, &Default::default()).unwrap();
         }
         d
     });
@@ -255,10 +259,17 @@ fn indexing(s: &mut State) {
         done_roots: 1,
         found: 3470,
         done: 2914,
+        changed: 0,
         walked: true,
+        paused: false,
     });
-    // (the line has come in and its bar has glided to its share)
-    s.sync_indexing();
+    // (the pill has come in and its bar has glided to its share)
+    let p = s.library.progress.clone().unwrap();
+    let _ = s.update(lucidra_app::app::Message::Library(
+        lucidra_app::library::Msg::In(lucidra_app::library::Inbox::Event(
+            lucidra_library::Event::Progress(p),
+        )),
+    ));
     let _ = s.update(lucidra_app::app::Message::Tick(
         std::time::Instant::now() + std::time::Duration::from_secs(3),
     ));
@@ -578,6 +589,7 @@ fn music_catalog() -> lucidra_library::Catalog {
                     rel,
                     mtime,
                     mut facts,
+                    ..
                 } = put(
                     root,
                     &format!("{artist}/{album}/{n}.flac"),
@@ -599,11 +611,12 @@ fn music_catalog() -> lucidra_library::Catalog {
                     rel,
                     mtime,
                     facts,
+                    key: None,
                 }
             })
             .collect();
         w.apply(&rows).unwrap();
-        w.sweep(root).unwrap();
+        w.sweep(root, &Default::default()).unwrap();
         d
     });
     catalog::load(&db::open_reader(dir).unwrap()).unwrap()
@@ -785,7 +798,7 @@ fn ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru() {
     let mut s = State::new(Settings::default());
     with_library(&mut s);
     assert!(s.library.thumbs.bytes() <= library::THUMB_BUDGET);
-    let h = Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+    let h = lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]);
     for i in 0..10_000u32 {
         let mut id = [9u8; 32];
         id[..4].copy_from_slice(&i.to_le_bytes());
@@ -1113,6 +1126,7 @@ fn tile(s: &State, name: &str) -> Place {
     Place::Tile {
         item,
         id,
+        file: s.library.catalog.as_ref().unwrap().items[item as usize].file,
         from: library::From::Timeline,
     }
 }
@@ -1230,19 +1244,35 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     open_menu(&mut s, photo, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Open, AddFavorite, Copy, ShowInFolder, OpenWith]
+        [
+            Open,
+            Select,
+            AddFavorite,
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            MoveToTrash
+        ]
     );
     let m = s.ctx.as_ref().unwrap();
     assert_eq!(
         m.breaks(),
-        [false, true, true, true, false],
-        "Favorites and Copy are groups of their own"
+        [false, true, false, true, true, false, true],
+        "Select and Favorites, Copy and Move to Trash are groups of their own"
     );
     let video = tile(&s, "PXL_20261122_0614.mp4");
     open_menu(&mut s, video, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Play, AddFavorite, Copy, ShowInFolder, OpenWith],
+        [
+            Play,
+            Select,
+            AddFavorite,
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            MoveToTrash
+        ],
         "a video plays"
     );
     let root = root_dir(&s, 0);
@@ -1287,6 +1317,7 @@ fn ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with() {
     let place = Place::Tile {
         item: offline,
         id: cat.items[offline as usize].id,
+        file: cat.items[offline as usize].file,
         from: library::From::Timeline,
     };
     open_menu(&mut s, place, Point::new(10.0, 10.0));
@@ -1542,9 +1573,11 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
     // a tile whose position moved (the place says 0, its id is elsewhere)
     let (item, id) = item_named(&s, "IMG_2047.HEIC");
     assert_ne!(item, 0);
+    let file = s.library.catalog.as_ref().unwrap().items[item as usize].file;
     let moved = Place::Tile {
         item: 0,
         id,
+        file,
         from: library::From::Timeline,
     };
     let _ = s.update(Message::Ctx(ctx::Msg::Open(moved, Point::ORIGIN, false)));
@@ -1554,6 +1587,7 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
         Place::Tile {
             item,
             id,
+            file,
             from: library::From::Timeline
         }
     );
@@ -1976,7 +2010,7 @@ fn review_a_failed_thumbnail_is_not_retried_after_the_lru_forgets_it() {
         s.library.thumbs.insert(
             id,
             Thumb::Picture {
-                handle: Handle::from_rgba(1, 1, vec![0, 0, 0, 255]),
+                handle: lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]),
                 w: 1,
                 h: 1,
                 final_: true,

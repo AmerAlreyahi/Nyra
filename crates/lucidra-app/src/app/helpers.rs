@@ -25,7 +25,8 @@ pub(super) fn pick_media() -> Task<Message> {
     let images = lucidra_media::image::format::extensions();
     let music = lucidra_player::tags::EXTENSIONS;
     let videos = lucidra_player::video::EXTENSIONS;
-    let all: Vec<&str> = (images.iter().chain(music.iter()).chain(videos.iter()))
+    let lists = crate::video::m3u::EXTENSIONS;
+    let all: Vec<&str> = (images.iter().chain(music).chain(videos).chain(lists))
         .copied()
         .collect();
     let dialog = rfd::AsyncFileDialog::new()
@@ -33,7 +34,8 @@ pub(super) fn pick_media() -> Task<Message> {
         .add_filter(s.dialog_media, &all)
         .add_filter(s.dialog_images, &images)
         .add_filter(s.dialog_filter, music)
-        .add_filter(s.dialog_videos, videos);
+        .add_filter(s.dialog_videos, videos)
+        .add_filter(s.p_list_files, crate::video::m3u::EXTENSIONS);
     Task::perform(
         async move {
             dialog
@@ -111,6 +113,7 @@ pub(super) mod snap {
             {
                 let hwnd = h.hwnd.get();
                 lucidra_platform::snap::install(hwnd, geometry(), changed);
+                lucidra_platform::dropped::install(hwnd, super::drops::told);
                 return Some(hwnd);
             }
             None
@@ -140,5 +143,38 @@ pub(super) mod snap {
         let (to, from) = mpsc::unbounded();
         *TO_APP.lock().unwrap_or_else(|e| e.into_inner()) = Some(to);
         from.map(|()| Message::SnapHot(lucidra_platform::snap::hot()))
+    }
+}
+
+/// What is dropped on the window where the platform takes it itself (`lucidra_platform::dropped`, Windows).
+pub(super) mod drops {
+    use std::sync::Mutex;
+
+    use iced::futures::Stream;
+    use iced::futures::channel::mpsc;
+    use lucidra_platform::dropped::Dropped;
+
+    use super::Message;
+    use crate::app::links::LinkMsg;
+
+    static TO_APP: Mutex<Option<mpsc::UnboundedSender<Dropped>>> = Mutex::new(None);
+
+    /// The window's thread: called while the other program waits, so it only passes on.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn told(d: Dropped) {
+        if let Some(to) = TO_APP.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = to.unbounded_send(d);
+        }
+    }
+
+    pub fn stream() -> impl Stream<Item = Message> {
+        use iced::futures::StreamExt;
+        let (to, from) = mpsc::unbounded();
+        *TO_APP.lock().unwrap_or_else(|e| e.into_inner()) = Some(to);
+        from.map(|d| match d {
+            Dropped::Over(held) => Message::DropOver(held),
+            Dropped::File(path) => Message::Dropped(path),
+            Dropped::Link(link) => Message::Link(LinkMsg::Play(link)),
+        })
     }
 }

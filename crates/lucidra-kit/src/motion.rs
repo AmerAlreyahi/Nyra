@@ -78,15 +78,11 @@ pub const CROSSFADE: Duration = Duration::from_millis(250);
 /// How long the old frame of a look change may take to arrive and still be shown (a later one
 /// is dropped: the change stays instant, never a late jump back to the old look).
 pub const CROSSFADE_LATE: Duration = Duration::from_millis(50);
-/// The bar's body swapped in place (viewer <-> selection bar).
-pub const MORPH: Duration = Duration::from_millis(200);
 /// A thumbnail arriving in the grid.
 pub const THUMB_IN: Duration = Duration::from_millis(160);
 /// Media chrome appearing and hiding after its idle time (+ `CHROME_SHIFT` px slide of the bars).
 pub const CHROME_IN: Duration = Duration::from_millis(180);
 pub const CHROME_OUT: Duration = Duration::from_millis(220);
-// ponytail: the media chrome only fades (one faded layer); the 8 px slide of the bars is a token
-// (`CHROME_ENTER`) nobody applies yet; apply it when the chrome is rebuilt as top and bottom bars.
 pub const CHROME_SHIFT: f32 = 8.0;
 /// A zoom step (wheel, +/-, double-click, menu choices) glides.
 pub const ZOOM: Duration = Duration::from_millis(240);
@@ -95,10 +91,6 @@ pub const DOCK: Duration = Duration::from_millis(340);
 /// The floating player picked up by a drag grows by this much (a spring, `DOCK`'s pace).
 pub const PICK_UP: f32 = 1.04;
 pub const DRAG_SCALE: f32 = 1.04;
-/// How near a dragged widget may come to the screen's left, right and top
-/// edges, and to its bottom (the taskbar strip), design 3.4.
-pub const DRAG_EDGE: f32 = 6.0;
-pub const DRAG_EDGE_BOTTOM: f32 = 54.0;
 /// A widget's scale when closed (menus: it grows to 1 as it opens).
 pub const OPEN_SCALE: f32 = 0.92;
 /// The logo spinner's one pulse (opacity, a sine ease).
@@ -107,9 +99,36 @@ pub const SPIN: Duration = Duration::from_millis(1200);
 pub const SCROLLBAR_HOLD: Duration = Duration::from_millis(900);
 pub const SCROLLBAR_FADE: Duration = Duration::from_millis(300);
 
+// --- The sidebar's card <-> rail (`EXPAND`): what shows in which part of its openness
+/// (0 = rail, 1 = card). Words fade out before the width reaches them; counts and the storage
+/// figures, at the line's end, sooner; what only the rail has (its rules, the storage glyph)
+/// comes in as the words go.
+pub const SIDE_WORDS: (f32, f32) = (0.6, 1.0);
+pub const SIDE_COUNTS: (f32, f32) = (0.75, 1.0);
+pub const SIDE_RAIL: (f32, f32) = (0.0, 0.5);
+/// The storage glyph takes over from the figures: it starts before the rules, so the box it
+/// sits in is not left empty between the two.
+pub const SIDE_GLYPH: (f32, f32) = (0.25, 0.75);
+
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// A film that waits for its data shows the loading sign after this long (a normal open or seek is
+/// over by then).
+pub const WAIT_SHOWN: Duration = Duration::from_millis(500);
+/// The window opened with a photo or a film waits, unseen, at most this long after its first frame
+/// for the picture: longer, and it shows its dark stage first.
+pub const OPEN_HOLD: Duration = Duration::from_millis(400);
+/// A new window reports the size it keeps within this (one that opens maximised is small first).
+pub const OPEN_SETTLES: Duration = Duration::from_secs(1);
+/// Two position reports of a playing film are about a second apart: the same place twice, at
+/// least this far apart, is a stall (not a report sent again by a seek).
+pub const STUCK_AFTER: Duration = Duration::from_millis(700);
+/// The motion clock is taken for stopped when its last frame is this old (a minimised window
+/// draws none): an event's time is then the real one again.
+pub const CLOCK_STOPPED: Duration = Duration::from_millis(100);
+/// How long continued Viewer zoom input dwells on Fit or Fill before passing (docs/specs/zoom-snap.md).
+pub const ZOOM_SNAP_DWELL: Duration = Duration::from_millis(120);
 /// Pointer movement under this many px does not wake the chrome.
 pub const WAKE_SLOP: f32 = 3.0;
 /// Pointer activity: records `at` and says whether it moved far enough to wake the chrome
@@ -141,6 +160,8 @@ pub const RESUME_AFTER: Duration = Duration::from_secs(8);
 pub const NEXT_AFTER: Duration = Duration::from_secs(5);
 /// The "Copied" note stays this long.
 pub const COPIED_FOR: Duration = Duration::from_millis(1500);
+/// How long a finished indexing run shows "done" in the pill and the Activity card (ADR 0027 §6).
+pub const ACTIVITY_DONE_FOR: Duration = Duration::from_secs(5);
 /// The viewer's note (zoom level, rotation) stays this long.
 pub const NOTE_FOR: Duration = Duration::from_millis(2000);
 /// The volume indicator stays this long after the last wheel notch.
@@ -197,7 +218,6 @@ pub const STAGGER_ENTER: Enter = Enter::rise(0.9, 10.0);
 // ponytail: not yet a Morph from the tile's own rect (the grid does not report it); the tile
 // rect arrives with the hero rework, and the page leaves at once (no exit copy).
 pub const HERO_ENTER: Enter = Enter::rise(0.94, 0.0);
-pub const CHROME_ENTER: Enter = Enter::rise(1.0, CHROME_SHIFT);
 
 /// The design's easing curves (cubic Béziers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,6 +445,12 @@ impl Spring {
         *self = Spring::at_rest(value, now);
     }
 
+    /// The move in flight begins at `now`, from where and how fast it was set to start: its
+    /// clock was waiting for the first drawn frame (`fade::Fader`, AC-OL-4).
+    pub fn restart(&mut self, now: Instant) {
+        self.start = now;
+    }
+
     /// The value at `now` (a spring may be past its target for a moment).
     pub fn at(&self, now: Instant) -> f32 {
         self.state(now).0
@@ -562,6 +588,11 @@ impl Shown {
         }
     }
 
+    /// The opening or closing in flight begins at `now` (see `Spring::restart`).
+    pub fn restart(&mut self, now: Instant) {
+        self.spring.restart(now);
+    }
+
     /// Opening (or open), not closing.
     pub fn is_open(&self) -> bool {
         self.open
@@ -632,14 +663,22 @@ pub fn lerp(a: f32, b: f32, k: f32) -> f32 {
 /// The frame clock's beat: 16 ms (62.5 a second; the frame budget, #23).
 pub const FRAME: Duration = Duration::from_millis(16);
 
-/// One message per `FRAME` (its time) while subscribed: the clock every motion
-/// on the overlay steps by. A thread ticks on deadlines; a tick the app is
-/// still busy with is dropped (no backlog). Not iced's `window::frames`:
-/// with no vsync on the CPU renderer every message redraws at once, so those
-/// came as fast as a frame could be drawn (500 a second for a small motion,
-/// a core busy for nothing).
+/// One message per drawn frame (its time) while subscribed: the clock every motion on the
+/// overlay steps by. On a GPU it is the window's own redraw (`iced::window::frames`), so it
+/// follows the screen's refresh (60, 120, 144 Hz) with no beat against it: a 16 ms sleeping
+/// thread ticks at 62.5 Hz, which doubles a frame about every 400 ms on a 60 Hz panel and
+/// alternates 1 and 2 refreshes on a faster one (AC-OL-3). Nothing is subscribed while nothing
+/// moves: idle costs nothing.
+///
+/// Where the renderer is the CPU (or wgpu runs on a software adapter) there is no vsync: every
+/// message redraws at once, so those frames came as fast as one could be drawn (500 a second for
+/// a small motion, a core busy for nothing). There a thread ticks on `FRAME` deadlines instead
+/// (a tick the app is still busy with is dropped, no backlog).
 pub fn frames() -> iced::Subscription<Instant> {
-    iced::Subscription::run(|| ticks(FRAME))
+    match super::fade::cpu() {
+        false => iced::window::frames(),
+        true => iced::Subscription::run(|| ticks(FRAME)),
+    }
 }
 
 /// The slow beat of a timer on screen (a recording's `00:12`, a thumbnail's 8 s).
@@ -749,6 +788,21 @@ pub fn prefer_reduced(on: bool) {
     if USER_REDUCED.swap(on, Ordering::Relaxed) != on && on {
         REDUCE_GEN.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// Saver mode (docs/specs/saver-mode.md AC-SAVER-4): endless loops (the logo spinner, an
+/// indeterminate bar) are drawn still while this is false. One-shot transitions are not loops and
+/// are not affected (Reduce motion is their switch). On by default.
+static LOOPS: AtomicBool = AtomicBool::new(true);
+
+/// Saver mode turns the loops off (`false`) or back on.
+pub fn set_loops(on: bool) {
+    LOOPS.store(on, Ordering::Relaxed);
+}
+
+/// Whether endless loops may move. Every looping widget asks; nothing else does.
+pub fn loops() -> bool {
+    LOOPS.load(Ordering::Relaxed)
 }
 
 /// Reads the OS's animation setting again (when the overlay or a window opens).

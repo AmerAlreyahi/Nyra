@@ -503,21 +503,26 @@ fn ac_ml_5_a_drop_in_the_other_corner_starts_the_dock_glide() {
 /// failed launch says so in the failure line.
 #[test]
 fn ac_uxf_7_copied_note_and_failure_line() {
+    use crate::activity::{Msg, notices::TOAST_FOR};
     let mut s = State::new(Settings::default());
-    assert!(s.copied_at.is_none());
+    assert!(s.activity.notices.toast.is_none());
     let _ = s.update(Message::Ctx(context::Msg::Copied(Ok(
         lucidra_platform::clipboard::Copied::Files,
     ))));
-    let at = s.copied_at.expect("a copy that worked shows the note");
-    let _ = s.update(Message::CopiedTick(at + COPIED_FOR / 2));
-    assert!(s.copied_at.is_some(), "it stays a moment");
-    let _ = s.update(Message::CopiedTick(at + COPIED_FOR));
-    assert!(s.copied_at.is_none(), "and goes");
+    let (_, at) = s
+        .activity
+        .notices
+        .toast
+        .expect("a copy that worked shows the note");
+    let _ = s.update(Message::Activity(Msg::Beat(at + TOAST_FOR / 2)));
+    assert!(s.activity.notices.toast.is_some(), "it stays a moment");
+    let _ = s.update(Message::Activity(Msg::Beat(at + TOAST_FOR)));
+    assert!(s.activity.notices.toast.is_none(), "and goes");
     // the info panel's Copy path is a copy too
     s.viewer.files = vec!["/p/a.jpg".into()];
     s.viewer.shown = true;
     let _ = s.update(Message::Viewer(viewer::Msg::CopyPath));
-    assert!(s.copied_at.is_some());
+    assert!(s.activity.notices.toast.is_some());
     // a Show in folder that did not work: the failure line, with its words
     let _ = s.update(Message::Ctx(context::Msg::Launched(
         false,
@@ -551,19 +556,22 @@ fn settings_search_opens_hits_and_esc_clears_before_it_closes() {
     assert!(matches!(s.modal, Modal::Settings(_)));
     // ↓ then Enter opens the second hit's page and marks its row
     let _ = s.update(Message::SettingsPage(SettingsPage::Sources));
-    let _ = s.update(Message::SettingsSearch("density".into()));
+    let _ = s.update(Message::SettingsSearch("interface size".into()));
     let _ = s.update(Message::SearchMove(1));
     let _ = s.update(Message::SearchMove(-1));
     let _ = s.update(Message::SettingsSearchGo);
     assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
-    assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+    assert_eq!(s.mark.map(|m| m.0), Some(Spot::InterfaceSize));
     // AC-UXF-7: the query survives the page switch, and Esc clears it
-    assert!(s.find.open() && s.find.query == "density");
+    assert!(s.find.open() && s.find.query == "interface size");
     let _ = s.update(Message::SettingsPage(SettingsPage::Library));
-    assert_eq!(s.find.query, "density", "a page switch keeps the query");
+    assert_eq!(
+        s.find.query, "interface size",
+        "a page switch keeps the query"
+    );
     let _ = s.update(Message::EscapeCaptured);
     assert!(!s.find.open());
-    let _ = s.update(Message::SettingsSearch("density".into()));
+    let _ = s.update(Message::SettingsSearch("interface size".into()));
     let _ = s.update(Message::SettingsSearchGo);
     // the mark goes after a moment (the beat runs only while it is there)
     let later = Instant::now() + settings_search::MARK;
@@ -627,6 +635,25 @@ fn a_maximised_window_keeps_its_normal_size() {
     );
 }
 
+/// Owner, 2026-12-22: Windows reports a minimised window as 160 x 28 and not maximised; Nyra saved
+/// that, and the next start forgot the window. A small Player window is a real one: it counts.
+#[test]
+fn owner_2026_12_22_a_minimised_window_is_not_remembered() {
+    let mut s = State::new(Settings::default());
+    let _ = s.update(Message::Maximized(Size::new(1500.0, 900.0), false));
+    let _ = s.update(Message::Maximized(Size::new(2560.0, 1400.0), true));
+    let _ = s.update(Message::Maximized(Size::new(160.0, 28.0), false));
+    assert!(s.settings.window.maximized, "still maximised");
+    assert_eq!(
+        (s.settings.window.width, s.settings.window.height),
+        (1500.0, 900.0)
+    );
+    // the Player's least window: not maximised any more, the library's size kept
+    let _ = s.update(Message::Maximized(crate::video::PLAYER_MIN, false));
+    assert!(!s.settings.window.maximized);
+    assert_eq!(s.settings.window.size(), (1500.0, 900.0));
+}
+
 #[test]
 fn the_window_opens_on_a_screen_even_when_it_was_saved_off_one() {
     use lucidra_core::placement::Rect;
@@ -635,6 +662,7 @@ fn the_window_opens_on_a_screen_even_when_it_was_saved_off_one() {
     (settings.window.width, settings.window.height) = (1440.0, 900.0);
     let hd = Monitor {
         work: Rect::new(0.0, 0.0, 1920.0, 1032.0),
+        screen: (1920.0, 1032.0),
         primary: true,
     };
     let w = State::window_settings(&settings, &[hd]);
@@ -714,7 +742,7 @@ fn ac_uxf_1_closing_a_menu_restarts_the_idle_clock() {
     // the film's speed menu, closed by Esc
     let (mut s, _f) = film_playing();
     s.video.chrome = true;
-    let _ = s.update(Message::Video(video::Msg::Menu(video::Menu::Speed)));
+    let _ = s.update(Message::Video(video::Msg::Menu(video::Menu::More)));
     s.video.last_move = old;
     let _ = s.update(Message::Escape);
     assert!(s.video.menu.is_none());
@@ -766,11 +794,11 @@ fn ac_ml_7_the_one_frame_clock_runs_only_while_something_moves() {
     assert!(!s.animating(), "idle: no frame clock");
     let _ = s.update(Message::ToggleShortcuts);
     assert!(s.animating(), "a dialog is opening");
-    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(2)));
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(!s.animating(), "settled: the clock stops");
     let _ = s.update(Message::ToggleShortcuts);
     assert!(s.animating(), "and it is closing");
-    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(4)));
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(4)));
     assert!(!s.animating());
     // reduced motion: nothing ever runs
     lucidra_kit::motion::set_reduced(true);
@@ -780,11 +808,55 @@ fn ac_ml_7_the_one_frame_clock_runs_only_while_something_moves() {
     let _ = s.subscription();
 }
 
+/// The identity of each recipe of a subscription (what iced compares to keep or replace it).
+fn recipes<T: 'static>(sub: iced::Subscription<T>) -> Vec<u64> {
+    use iced::advanced::subscription::{Hasher, into_recipes};
+    use std::hash::Hasher as _;
+    into_recipes(sub)
+        .into_iter()
+        .map(|r| {
+            let mut h = Hasher::default();
+            r.hash(&mut h);
+            h.finish()
+        })
+        .collect()
+}
+
+/// AC-OL-3: with nothing animating the app subscribes to no frame clock at all (idle CPU ~0 %,
+/// no timer, no redraw loop); while something moves it is the window's own redraw, so animations
+/// follow the screen's refresh.
+#[test]
+fn ac_ol_3_no_frame_subscription_at_rest_and_the_screens_while_moving() {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(false);
+    let screen = recipes(iced::window::frames().map(Message::Tick));
+    let mut s = State::new(Settings::default());
+    assert!(!s.animating());
+    assert!(
+        !recipes(s.subscription()).contains(&screen[0]),
+        "at rest: no frame clock"
+    );
+    let _ = s.update(Message::ToggleShortcuts);
+    assert!(s.animating());
+    assert!(
+        recipes(s.subscription()).contains(&screen[0]),
+        "moving: the window's frames"
+    );
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+    assert!(
+        !recipes(s.subscription()).contains(&screen[0]),
+        "settled: the clock is gone again"
+    );
+}
+
 /// AC-ML-3: a navigation slides the page (`PAGE`): the page on screen and the one that left it
 /// are both drawn for the length of the switch, then only the new one; the frame clock runs
 /// exactly that long; Back comes from the other side; reduced motion is instant.
 #[test]
 fn ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after() {
+    // (a test beside this one may set the app to Arabic, where the page comes from the left)
+    let _ltr = lucidra_kit::dir::scope(false);
     let words = |s: &State| lucidra_kit::testing::shot::texts(crate::view::view(s)).join("|");
     let prep = || {
         lucidra_kit::fade::set_cpu(false);
@@ -793,7 +865,7 @@ fn ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after() {
     };
     prep();
     let mut s = State::new(Settings::default());
-    let (a, b) = (Route::Albums, Route::Trash);
+    let (a, b) = (Route::Albums, Route::Wallpapers);
     let _ = s.update(Message::Go(a));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
     assert!(!s.animating());
@@ -847,7 +919,7 @@ fn soon(route: Route) -> &'static str {
     let s = crate::i18n::s();
     match route {
         Route::Albums => s.soon_albums,
-        _ => s.soon_trash,
+        _ => s.soon_wallpapers,
     }
 }
 
@@ -875,10 +947,10 @@ fn ac_ml_3_the_sidebar_and_its_groups_animate_and_the_clock_stops() {
     lucidra_kit::motion::set_reduced(false);
 }
 
-/// AC-ML-3: the indexing line appears with the first scan event (APPEAR), its bar glides to
-/// each share (GLIDE), the line fades out after the last and the clock stops after.
+/// AC-ML-3 / AC-ACT-1d: the pill's bar glides to each share (GLIDE) and the clock stops after;
+/// the model keeps the run until the last event, which ends it.
 #[test]
-fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
+fn ac_ml_3_the_pills_bar_glides_and_the_clock_stops() {
     use crate::library::{Inbox, Msg};
     use lucidra_library::{Event, Progress};
     lucidra_kit::fade::set_cpu(false);
@@ -891,13 +963,15 @@ fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
         done_roots: 0,
         found: 100,
         done,
+        changed: 0,
         walked: true,
+        paused: false,
     };
     let at = s.now;
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
         0,
     ))))));
-    assert!(s.indexing.on() && s.animating(), "the line is coming in");
+    assert!(s.activity.indexing.is_some(), "the run is in the model");
     let _ = s.update(Message::Tick(at + Duration::from_secs(2)));
     assert!(!s.animating(), "at rest: no clock");
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
@@ -910,10 +984,12 @@ fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
     let _ = s.update(Message::Tick(t + Duration::from_secs(2)));
     assert!((s.index_share.get(0, s.now) - 0.5).abs() < 0.01);
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Idle))));
-    assert!(!s.indexing.on());
-    assert!(s.indexing.visible(s.now), "it fades out as a copy");
+    assert!(
+        s.activity.indexing.is_none(),
+        "nothing changed: no announcement"
+    );
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
-    assert!(!s.indexing.visible(s.now) && !s.animating());
+    assert!(!s.animating());
 }
 
 /// AC-ML-3 (GLIDE): the sidebar's open mark is handed from the row the page leaves to the row it
@@ -991,6 +1067,7 @@ fn ac_ml_5_the_stage_words_crossfade_on_a_track_change() {
     s.player.queue.set_current(0);
     let _ = s.update(Message::Current(current::Msg::Toggle));
     assert!(s.song_expanded() && s.stage.value().is_some());
+    let _ = s.update(Message::Tick(s.now)); // (the grow begins at its first frame, AC-OL-4)
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
     assert!(!s.animating(), "opening: no crossfade of its own");
     s.player.queue.set_current(1);
@@ -1181,6 +1258,7 @@ fn ac_ml_4_a_folder_opens_by_height_and_the_rows_below_follow() {
         date: 20_400 * 86_400,
         duration_ms: 0,
         favorite: false,
+        file: 0,
     });
     cat.timeline.push(0);
     let mut s = State::new(Settings::default());
@@ -1363,19 +1441,23 @@ fn ac_ml_4_the_drop_target_appears_while_files_are_held_over() {
     let mut s = State::new(Settings::default());
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
     assert!(!s.drop_over.visible(s.now) && !s.animating());
-    let _ = s.update(Message::DropOver(true));
+    let _ = s.update(Message::DropOver(Some(
+        lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+    )));
     assert!(s.drop_over.on() && s.animating());
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(
         s.drop_over.visible(s.now) && !s.animating(),
         "shown at rest"
     );
-    let _ = s.update(Message::DropOver(false));
+    let _ = s.update(Message::DropOver(None));
     assert!(!s.drop_over.on() && s.animating(), "it fades out");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(!s.drop_over.visible(s.now) && !s.animating());
     // a drop hides it too
-    let _ = s.update(Message::DropOver(true));
+    let _ = s.update(Message::DropOver(Some(
+        lucidra_platform::dropped::Held::Files("/p/beach.jpg".into(), 1),
+    )));
     let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
     assert!(!s.drop_over.on());
 }
@@ -1422,9 +1504,9 @@ fn ac_ml_6_the_search_hit_mark_fades_in_and_back() {
     lucidra_kit::motion::set_reduced(false);
     let mut s = State::new(Settings::default());
     let _ = s.update(Message::OpenSettings);
-    let _ = s.update(Message::SettingsSearch("density".into()));
+    let _ = s.update(Message::SettingsSearch("interface size".into()));
     let _ = s.update(Message::SettingsSearchGo);
-    assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+    assert_eq!(s.mark.map(|m| m.0), Some(Spot::InterfaceSize));
     let t = s.now;
     let a = |at| s.mark_fade.alpha(at);
     assert!(a(t) < 0.3, "starts clear: {}", a(t));
@@ -1547,6 +1629,7 @@ fn owner_2026_12_12_a_restored_unstopped_queue_shows_the_paused_pill_at_start() 
                 settings,
                 found: Found::Missing,
                 file: None,
+                opens_at: None,
             },
             &Options {
                 no_settings: true,
@@ -1885,6 +1968,7 @@ fn breaker_b4_a_cold_start_opens_what_a_forward_opens() {
             settings: Settings::default(),
             found: Found::Missing,
             file: None,
+            opens_at: None,
         },
         &Options {
             no_settings: true,
@@ -2107,4 +2191,40 @@ fn ac_mk_8_media_keys_setting_off_ignores_the_keyboard_keys() {
             .accept(lucidra_platform::os_media::Event::Toggle, s.now)
     );
     // (accept was not consumed by the update above: the setting stopped it first)
+}
+
+/// Player review 2: the shell's letter shortcuts on an Arabic layout (Ctrl+K, Ctrl+A, Ctrl+Z,
+/// K for play); a text field keeps its own.
+#[test]
+fn review_the_shells_letters_work_on_an_arabic_layout() {
+    use iced::keyboard::Modifiers;
+    use iced::keyboard::key::Code;
+    let press = crate::keys::tests::press;
+    let send = |e, st| on_event(e, st, window::Id::unique());
+    let free = event::Status::Ignored;
+    let ctrl = Modifiers::COMMAND;
+    assert!(matches!(
+        send(press("ن", Code::KeyK, ctrl), free),
+        Some(Message::FocusSearch)
+    ));
+    assert!(matches!(
+        send(press("لا", Code::KeyB, ctrl), free),
+        Some(Message::ToggleSidebar)
+    ));
+    assert!(matches!(
+        send(press("ش", Code::KeyA, ctrl), free),
+        Some(Message::Select(crate::select::Msg::AllKey))
+    ));
+    assert!(matches!(
+        send(press("ئ", Code::KeyZ, ctrl), free),
+        Some(Message::Undo(crate::undo::Msg::Last))
+    ));
+    assert!(matches!(
+        send(press("ن", Code::KeyK, Modifiers::empty()), free),
+        Some(Message::PlayerKey(PlayerKey::PlayPause))
+    ));
+    // (a focused field took it: its Ctrl+A selects its text, its letter is typed)
+    let taken = event::Status::Captured;
+    assert!(send(press("ش", Code::KeyA, ctrl), taken).is_none());
+    assert!(send(press("ن", Code::KeyK, Modifiers::empty()), taken).is_none());
 }

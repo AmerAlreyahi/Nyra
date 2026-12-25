@@ -11,7 +11,7 @@ impl Viewer {
     /// The shown photo becomes the wallpaper of `scope`, the window being at `spot`. A second
     /// request while a job runs waits for its answer (as Del does).
     pub(super) fn set_wallpaper(&mut self, scope: Scope, spot: Spot) -> Task<Msg> {
-        if self.edits.busy || self.edits.renaming.is_some() {
+        if self.at_work() || self.edits.renaming.is_some() {
             return Task::none();
         }
         let Some(photo) = self.current().cloned() else {

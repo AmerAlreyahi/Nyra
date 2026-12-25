@@ -72,10 +72,13 @@ fn ac_rot_1_the_surface_draws_a_flagged_frame_turned_clockwise() {
             let (w, _, px, _) = gpu::frame(
                 &mut r,
                 move || -> iced::Element<'_, crate::app::Message> {
-                    shader(super::Surface { frames: f })
-                        .width(Fill)
-                        .height(Fill)
-                        .into()
+                    shader(super::Surface {
+                        frames: f,
+                        radius: 0.0,
+                    })
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
                 },
                 Size::new(100.0, 100.0),
                 1.0,
@@ -114,4 +117,59 @@ fn ac_rot_1_a_turned_frame_letterboxes_with_its_sides_swapped() {
         super::letterbox(turned(landscape, 2), (1280.0, 800.0)),
         super::letterbox(landscape, (1280.0, 800.0))
     );
+}
+
+/// Owner 2026-12-23: the film in the floating card had sharp corners (a container's corners do not
+/// cut what the GPU draws). With a radius the surface leaves its corners clear; without, none.
+#[test]
+fn owner_2026_12_23_the_surface_rounds_the_films_corners() {
+    use iced::widget::shader;
+    use iced::{Fill, Size};
+    use lucidra_kit::testing::{Direction, ThemeId, gpu};
+    use lucidra_player::{Frame, Frames};
+
+    let Some(mut r) = gpu::renderer() else {
+        assert!(
+            std::env::var_os("LUCIDRA_REQUIRE_GPU").is_none_or(|v| v != "1"),
+            "LUCIDRA_REQUIRE_GPU=1 but no adapter"
+        );
+        return;
+    };
+    for (radius, square) in [(0.0f32, true), (20.0, false)] {
+        for turns in 0..2u8 {
+            let frames = Frames::new();
+            let mut back = Frame::default();
+            back.reserve(2, 2);
+            for px in back.data[..].chunks_mut(4) {
+                px.copy_from_slice(&[255, 255, 255, 0]);
+            }
+            back.turns = turns;
+            frames.publish(&mut back);
+            let mut pixels = Vec::new();
+            for _ in 0..2 {
+                let f = frames.clone();
+                pixels = gpu::frame(
+                    &mut r,
+                    move || -> iced::Element<'_, crate::app::Message> {
+                        shader(super::Surface { frames: f, radius })
+                            .width(Fill)
+                            .height(Fill)
+                            .into()
+                    },
+                    Size::new(100.0, 100.0),
+                    1.0,
+                    ThemeId::Sapphire,
+                    Direction::Ltr,
+                )
+                .2;
+            }
+            let white = |x: usize, y: usize| pixels[(y * 100 + x) * 4] > 240;
+            for (x, y) in [(1, 1), (98, 1), (1, 98), (98, 98)] {
+                assert_eq!(white(x, y), square, "corner {x},{y} at radius {radius}");
+            }
+            for (x, y) in [(50, 1), (1, 50), (50, 98), (98, 50), (10, 10)] {
+                assert!(white(x, y), "{x},{y} is the film at radius {radius}");
+            }
+        }
+    }
 }

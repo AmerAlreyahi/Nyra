@@ -13,6 +13,8 @@ use lucidra_core::settings::{Settings, ThemeMode};
 use lucidra_kit::testing::{self, Direction, ThemeId};
 
 const SIZE: Size = Size::new(1280.0, 800.0);
+/// The Settings page's scroll area.
+const SETTINGS_PAGE: &str = lucidra_app::app::SETTINGS_PAGE_ID;
 
 fn state(theme: ThemeId, dir: Direction) -> State {
     let mut settings = Settings::default();
@@ -67,6 +69,19 @@ fn check_at(
     scales: &[f32],
     prepare: impl Fn(&mut State),
 ) {
+    check_scrolled(name, size, cases, scales, None, prepare);
+}
+
+/// `check_at` with the scroll area `scrolled.0` scrolled down by `scrolled.1` first (a Settings page seen
+/// from further down: the headless draw runs no `Task`, so the page is scrolled here).
+fn check_scrolled(
+    name: &str,
+    size: Size,
+    cases: &[(ThemeId, Direction)],
+    scales: &[f32],
+    scrolled: Option<(&'static str, f32)>,
+    prepare: impl Fn(&mut State),
+) {
     if !testing::goldens_comparable() {
         return;
     }
@@ -76,8 +91,19 @@ fn check_at(
         let mut s = state(theme, dir);
         prepare(&mut s);
         for &scale in scales {
-            let (w, h, px) =
-                testing::render_rgba(|| lucidra_app::view::view(&s), size, scale, theme, dir);
+            let (w, h, px) = match scrolled {
+                None => {
+                    testing::render_rgba(|| lucidra_app::view::view(&s), size, scale, theme, dir)
+                }
+                Some(to) => testing::render_rgba_scrolled(
+                    || lucidra_app::view::view(&s),
+                    size,
+                    scale,
+                    theme,
+                    dir,
+                    to,
+                ),
+            };
             let path = file(&format!(
                 "shell-{name}-{}-{}@{scale}x",
                 theme.id(),
@@ -204,7 +230,8 @@ fn ac_oled_7_surfaces_render_exactly_black() {
         for (what, x, y) in [
             ("window (title bar)", 1000, 24),
             ("window (left gutter)", 7, 400),
-            ("sidebar card", 200, 666),
+            // (y 500: the space above the Storage row, which has its own words at the old 666)
+            ("sidebar card", 200, 500),
             ("main card", 774, 200),
         ] {
             assert_eq!(at(x, y), [0, 0, 0, 255], "{dir:?} {what} at {x},{y}");
@@ -1166,5 +1193,323 @@ fn ac_swt_5_cover_is_at_the_same_height_open_and_closed() {
                 size.height / 2.0
             );
         }
+    }
+}
+
+/// AC-SET2-8: Settings v0.2's new goldens (docs/specs/settings-v02.md): General seen from its
+/// foot, the update row in each drawn state, the reset confirm card, Player's foot, and
+/// Library's Storage. Files `shell-settings-<page>-<what>-<theme>-<dir>@1x.png`.
+#[test]
+fn ac_set2_8_settings_v02_goldens() {
+    use lucidra_app::prefs::UpdateRow;
+    use lucidra_app::prefs::updates_row::Why;
+    let page = |s: &mut State, p: SettingsPage| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(p));
+    };
+    let all = [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Rtl),
+    ];
+    let end = Some((SETTINGS_PAGE, 1.0e6));
+    check_scrolled("settings-general-end", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::General);
+        s.prefs.update_row = UpdateRow::UpToDate {
+            checked: 1_765_962_720,
+            now: 1_765_962_720 + 3600,
+        };
+    });
+    let rows = [
+        (
+            "ready",
+            UpdateRow::Ready {
+                version: "0.3.0".into(),
+            },
+        ),
+        ("checking", UpdateRow::Checking),
+        ("offline", UpdateRow::Offline),
+        (
+            "available",
+            UpdateRow::Available {
+                version: "0.3.0".into(),
+                mb: 48,
+                why: Why::Saver,
+            },
+        ),
+    ];
+    for (name, row) in rows {
+        check_scrolled(
+            &format!("settings-general-updates-{name}"),
+            SIZE,
+            &all,
+            &[1.0],
+            end,
+            |s| {
+                page(s, SettingsPage::General);
+                s.prefs.update_row = row.clone();
+            },
+        );
+    }
+    check_scrolled("settings-general-reset", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::General);
+        let _ = s.update(Message::Prefs(lucidra_app::prefs::Msg::ResetAsk));
+    });
+    check_scrolled("settings-player-end", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::Player)
+    });
+    check_scrolled("settings-library-end", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::Library)
+    });
+}
+
+/// A catalog with three library folders (the Library page lists them; the Smart categories section
+/// ticks them) and 12,480 photos' worth of nothing: the counts come from `Smart::status`.
+fn three_folders() -> lucidra_library::Catalog {
+    use lucidra_library::db;
+    let d = std::env::temp_dir().join(format!("lucidra-smart-golden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let (mut w, _) = db::open(&d, db::BUSY).unwrap();
+    for p in [
+        "/home/amer/Pictures",
+        "/media/amer/Phone backup",
+        "/mnt/NAS/Media",
+    ] {
+        w.add_root(std::path::Path::new(p)).unwrap();
+    }
+    lucidra_library::catalog::load(&db::open_reader(&d).unwrap()).unwrap()
+}
+
+/// AC-TAG-12a/b: Settings › Library › Smart categories in every state of its status row (and the
+/// confirm card), Daylight and Sapphire, LTR and RTL: the section on its own (the dialog scrolls, the
+/// render does not). The boards are `SettingsLibrary-SmartCategories-v02-*`; the differences are
+/// listed in the PR.
+#[test]
+fn ac_tag_12_settings_library_smart_categories() {
+    use lucidra_app::smart::Status;
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
+    let states: [(&str, Status, bool, Option<u64>); 10] = [
+        (
+            "running",
+            Status::Running {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            Some(25),
+        ),
+        (
+            "paused",
+            Status::Paused {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            None,
+        ),
+        ("loading", Status::Loading, false, None),
+        ("done", Status::Done { total: 12480 }, false, None),
+        ("error", Status::Unreadable { files: 3 }, false, None),
+        (
+            "saver",
+            Status::Saver {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            None,
+        ),
+        ("off", Status::Off, false, None),
+        ("needs-download", Status::NeedsDownload, false, None),
+        (
+            "downloading",
+            Status::Downloading {
+                got: 12_000_000,
+                total: 31_829_333,
+            },
+            false,
+            None,
+        ),
+        ("confirm-download", Status::Off, true, None),
+    ];
+    let mut failed = Vec::new();
+    for (name, status, confirm, eta) in states {
+        for theme in ThemeId::ALL {
+            for dir in Direction::ALL {
+                let mut s = state(theme, dir);
+                s.library.show(three_folders());
+                s.settings.smart.categories = !matches!(status, Status::Off);
+                s.library.smart.show(status, confirm, eta);
+                // (the download's confirm is the shared confirm card over the window's Settings)
+                let (w, h, px) = if confirm {
+                    let _ = s.update(Message::OpenSettings);
+                    let _ = s.update(Message::SettingsPage(SettingsPage::Library));
+                    testing::render_rgba(|| lucidra_app::view::view(&s), SIZE, 1.0, theme, dir)
+                } else {
+                    testing::render_rgba(
+                        || {
+                            iced::widget::container(lucidra_app::view::settings::smart_section(
+                                &s,
+                                lucidra_app::i18n::s(),
+                            ))
+                            .into()
+                        },
+                        Size::new(760.0, 640.0),
+                        1.0,
+                        theme,
+                        dir,
+                    )
+                };
+                let n = format!(
+                    "shell-settings-library-smart-{name}-{}-{}@1x",
+                    theme.id(),
+                    dir.id()
+                );
+                let path = file(&n);
+                if update {
+                    testing::write_png(&path, w, h, &px).unwrap();
+                } else if let Err(e) = testing::golden::compare_at(&path, "shell", &n, w, h, &px) {
+                    failed.push(e.to_string());
+                }
+            }
+        }
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// Owner, 2026-12-22: Settings has no close button. A press on the dim round the dialog closes
+/// it, a press inside it does not, and Esc closes it (LTR and RTL).
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn owner_2026_12_22_settings_closes_on_the_dim_and_esc_without_a_close_button() {
+    use iced::Point;
+    use lucidra_kit::testing::shot;
+    for dir in [Direction::Ltr, Direction::Rtl] {
+        let mut s = state(ThemeId::Sapphire, dir);
+        let _ = s.update(Message::OpenSettings);
+        settle(&mut s);
+        let at = |s: &State, x: f32, y: f32| -> Vec<String> {
+            shot::click(lucidra_app::view::view(s), SIZE, Point::new(x, y))
+                .iter()
+                .map(|m| format!("{m:?}"))
+                .collect()
+        };
+        // the dim on both sides of the frame, and below it (the title bar's own buttons stay live)
+        for (x, y) in [
+            (40.0, 400.0),
+            (SIZE.width - 40.0, 400.0),
+            (640.0, SIZE.height - 8.0),
+        ] {
+            assert!(
+                at(&s, x, y).iter().any(|m| m == "CloseModal"),
+                "{dir:?}: a press on the dim at ({x}, {y}) closes Settings: {:?}",
+                at(&s, x, y)
+            );
+        }
+        // inside the dialog: the page and the list keep it open
+        for (x, y) in [(640.0, 420.0), (200.0, 600.0)] {
+            assert!(
+                !at(&s, x, y).iter().any(|m| m == "CloseModal"),
+                "{dir:?}: a press inside the dialog at ({x}, {y}) leaves it open"
+            );
+        }
+        let _ = s.update(Message::Escape);
+        assert_eq!(s.modal, Modal::None, "{dir:?}: Esc closes Settings");
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::EscapeCaptured);
+        assert_eq!(
+            s.modal,
+            Modal::None,
+            "{dir:?}: Esc in the empty search field closes it too"
+        );
+    }
+}
+
+/// AC-PF-13: Settings › Player, further down: the subtitles' look with its preview, the equaliser with
+/// its sound, the outputs.
+#[test]
+fn ac_pf_13_settings_player_further_down() {
+    let cases = [
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+    ];
+    for (name, down) in [("subtitles", 640.0), ("sound", 1180.0)] {
+        let name = format!("settings-player-{name}");
+        let to = Some((SETTINGS_PAGE, down));
+        check_scrolled(&name, SIZE, &cases, &[1.0], to, |s| {
+            s.settings.video.sub_style.colour = lucidra_core::film::SubColour::Yellow;
+            s.settings.video.equaliser.on = true;
+            s.settings.video.equaliser.preset = lucidra_core::film::Preset::Bass;
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+        });
+    }
+}
+
+/// AC-PF-12, AC-PF-14, AC-PF-15: the Open button's menu, a link in the search, something held over the
+/// window.
+#[test]
+fn ac_pf_14_the_ways_in_without_a_film() {
+    let cases = [
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+    ];
+    for (name, route) in [("open-videos", Route::Videos), ("open-music", Route::Music)] {
+        check_cases(name, &cases, &[1.0], |s| {
+            s.window_size = SIZE;
+            let _ = s.update(Message::Go(route));
+            // (where the button is drawn, as `anchor::find_one` answers)
+            let x = if s.rtl() { 24.0 } else { 1178.0 };
+            let b = iced::Rectangle::new(iced::Point::new(x, 86.0), Size::new(78.0, 36.0));
+            let _ = s.update(Message::OpenMenuAt(Some(b)));
+        });
+    }
+    check_cases("search-link", &cases, &[1.0], |s| {
+        s.window_size = SIZE;
+        s.modal = lucidra_app::app::Modal::Search;
+        let _ = s.update(Message::Search("https://radio.example.com/live.mp3".into()));
+    });
+    let page = "https://youtu.be/DEu5EJ18wP8";
+    check_cases("search-page", &cases, &[1.0], |s| {
+        s.window_size = SIZE;
+        s.modal = lucidra_app::app::Modal::Search;
+        let _ = s.update(Message::Search(page.into()));
+    });
+    check_cases("link-page", &cases, &[1.0], |s| {
+        let _ = s.update(Message::Link(lucidra_app::app::links::LinkMsg::Play(
+            page.into(),
+        )));
+    });
+    use lucidra_platform::dropped::Held;
+    let link = Held::Link("https://example.com/live/coast.m3u8?key=1".into());
+    let photos = Held::Files("/p/A day at the beach.jpg".into(), 3);
+    for (name, held) in [("drop", link), ("drop-files", photos)] {
+        check_cases(name, &cases, &[1.0], |s| {
+            s.window_size = SIZE;
+            let _ = s.update(Message::DropOver(Some(held.clone())));
+            s.now += std::time::Duration::from_secs(2);
+        });
+    }
+}
+
+/// AC-PF-13: the page in the smallest window: every row has its words, and nothing runs out of the dialog.
+#[test]
+fn ac_pf_13_settings_player_in_a_small_window() {
+    let (w, h) = lucidra_core::settings::Window::MIN;
+    let small = Size::new(w, h);
+    let cases = [(ThemeId::Sapphire, Direction::Ltr)];
+    for (name, down) in [("small", 560.0), ("small-sound", 2010.0)] {
+        let name = format!("settings-player-{name}");
+        let to = Some((SETTINGS_PAGE, down));
+        check_scrolled(&name, small, &cases, &[1.0], to, |s| {
+            s.window_size = small;
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+        });
     }
 }

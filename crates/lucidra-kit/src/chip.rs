@@ -16,8 +16,6 @@ const SMALL: f32 = 4.0;
 
 /// Padding of the player status chip (`ab_chip`, design `player-ab-loop`).
 const AB_PAD: [f32; 2] = [4.0, 10.0];
-/// Horizontal spacing beside each player status chip in the transport row.
-pub const AB_GAP: f32 = 4.0;
 
 /// Player status chip (`A–B`, `A…`, `Loop`; design `player-ab-loop`): `Role::CONTROL` accent text
 /// on `accent_soft`, padded 4×10 px, pill-rounded. Shared by the design crate and the app.
@@ -31,16 +29,6 @@ pub fn ab_chip<'a, Message: 'a>(label: impl Into<String>) -> Element<'a, Message
                 .border(Border::default().rounded(radius::FULL))
         })
         .into()
-}
-
-/// Measured logical width of [`ab_chip`] for `label` (text width + horizontal padding).
-pub fn ab_chip_width(label: &str) -> f32 {
-    (super::text::width(
-        label,
-        super::text::size(Role::CONTROL),
-        super::text::font(Role::CONTROL),
-    ) + 2.0 * AB_PAD[1])
-        .ceil()
 }
 
 /// Mono on `accent_soft` (the setup's version): 10.5 px / 500, 2x8 px, 20 px tall.
@@ -168,7 +156,7 @@ pub fn logo<'a, Message: 'a>(
     label: impl Into<String>,
     logo: iced::widget::image::Handle,
 ) -> Element<'a, Message> {
-    let mark = iced::widget::image(logo)
+    let mark = super::fade::picture(logo)
         .width(size::ICON_SMALL)
         .height(size::ICON_SMALL);
     marked(mark, label)
@@ -352,36 +340,6 @@ pub fn floating<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// The editing toolbar's Drag chip (`SnipDragHandle`: `.oc-btn`, 63x30, radius
-/// 12): the grip dots in `accent` and "Drag". A press starts the OS drag of the
-/// image (a button reacts on release, too late); the edge turns `accent`
-/// under the cursor.
-pub fn drag_out<'a, Message: Clone + 'a>(on_down: Message, word: &'a str) -> Element<'a, Message> {
-    use iced::widget::{hover, mouse_area};
-    let look = |edge: Color, ink: Color| {
-        let dots = text(super::icon::Icon::Grip.glyph())
-            .font(super::icon::FONT)
-            .size(14)
-            .color(c().accent);
-        let label = text(word).size(11).font(weight(Weight::Medium)).color(ink);
-        container(row![dots, label].spacing(space::GAP).align_y(Center))
-            .center_x(63)
-            .center_y(30)
-            .style(move |_| container::Style {
-                background: Some(c().elevated.into()),
-                border: Border::default().rounded(12).width(1).color(edge),
-                ..container::Style::default()
-            })
-    };
-    mouse_area(hover(
-        look(c().elevated_border, c().text_sub),
-        look(c().accent, c().text),
-    ))
-    .on_press(on_down) // mouse only: drags the picture out
-    .interaction(iced::mouse::Interaction::Grab)
-    .into()
-}
-
 /// A readout's height (Snip's size chip; the toolbar's is the same).
 pub const READOUT_H: f32 = 26.0;
 
@@ -484,11 +442,6 @@ pub fn size_pill<'a, Message: Clone + 'a>(
     grab(label, live, on_down)
 }
 
-/// `size_pill` at rest, no drag (OS drag-out unavailable, or capturing).
-pub fn size_pill_static<'a, Message: 'a>(label: String, live: bool) -> Element<'a, Message> {
-    size_face(&label, live, false).into()
-}
-
 fn grab<'a, Message: Clone + 'a>(
     label: String,
     live: bool,
@@ -500,7 +453,7 @@ fn grab<'a, Message: Clone + 'a>(
         size_face(&label, live, true),
     ))
     .on_press(on_down) // mouse only: drags the picture out
-    .interaction(iced::mouse::Interaction::Grab)
+    .interaction(super::drag::grab())
     .into()
 }
 
@@ -627,7 +580,7 @@ pub fn avatar_ring<'a, Message: 'a>(
     diameter: f32,
 ) -> Element<'a, Message> {
     const RING: f32 = 2.0;
-    let photo = iced::widget::image(handle)
+    let photo = super::fade::picture(handle)
         .width(diameter)
         .height(diameter)
         .content_fit(iced::ContentFit::Cover);

@@ -42,12 +42,39 @@ pub fn frame_damage(
 pub fn paint<Message>(
     view: Element<'_, Message>,
     renderer: &mut iced::Renderer,
-    (width, height): (u32, u32),
+    size: (u32, u32),
     scale: f32,
     background: Color,
 ) -> Vec<u8> {
+    paint_scrolled(view, renderer, size, scale, background, None)
+}
+
+/// [`paint`] with the scroll area `scrolled.0` first scrolled to `scrolled.1` px down (past its
+/// end: its end), a page seen from its foot.
+pub fn paint_scrolled<Message>(
+    view: Element<'_, Message>,
+    renderer: &mut iced::Renderer,
+    (width, height): (u32, u32),
+    scale: f32,
+    background: Color,
+    scrolled: Option<(&'static str, f32)>,
+) -> Vec<u8> {
+    use iced::advanced::widget::{Id, operation::scrollable::scroll_to};
+    use iced::widget::scrollable::AbsoluteOffset;
     let logical = Size::new(width as f32 / scale, height as f32 / scale);
     let mut ui = UserInterface::build(view, logical, Cache::default(), renderer);
+    if let Some((id, y)) = scrolled {
+        ui.operate(
+            renderer,
+            &mut scroll_to(
+                Id::new(id),
+                AbsoluteOffset {
+                    x: Some(0.0),
+                    y: Some(y),
+                },
+            ),
+        );
+    }
     let style = renderer::Style {
         text_color: Color::WHITE,
     };
@@ -99,55 +126,6 @@ pub fn drawn_width<Message>(view: Element<'_, Message>, width: usize, height: us
         height as u32,
     );
     ink_width(&px, width, height)
-}
-
-/// `view` drawn whole, then drawn again over it within
-/// `damage` only, as a window redraws what changed: (first, second).
-pub fn render_twice<Message>(
-    view: Element<'_, Message>,
-    width: u32,
-    height: u32,
-    damage: Rectangle,
-) -> (Vec<u8>, Vec<u8>) {
-    let mut renderer = renderer();
-    let size = Size::new(width as f32, height as f32);
-    let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
-    let style = renderer::Style {
-        text_color: Color::WHITE,
-    };
-    ui.draw(
-        &mut renderer,
-        &Theme::Dark,
-        &style,
-        mouse::Cursor::Unavailable,
-    );
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).unwrap();
-    let mut mask = tiny_skia::Mask::new(width, height).unwrap();
-    let viewport = Viewport::with_physical_size(Size::new(width, height), 1.0);
-    let background = crate::themes::c().bg;
-    // iced draws B, G, R, A.
-    let rgba = |p: &tiny_skia::Pixmap| -> Vec<u8> {
-        (p.data().as_chunks::<4>().0.iter())
-            .flat_map(|p| [p[2], p[1], p[0], p[3]])
-            .collect()
-    };
-    let all = Rectangle::with_size(size);
-    cpu(&mut renderer).draw(
-        &mut pixmap.as_mut(),
-        &mut mask,
-        &viewport,
-        &[all],
-        background,
-    );
-    let first = rgba(&pixmap);
-    cpu(&mut renderer).draw(
-        &mut pixmap.as_mut(),
-        &mut mask,
-        &viewport,
-        &[damage],
-        background,
-    );
-    (first, rgba(&pixmap))
 }
 
 /// `view` after `events` (a hover, a press, a click that focuses), drawn whole
@@ -289,61 +267,6 @@ pub fn redrawn<'a, Message: 'a>(
     (rgba(&window), fresh.unwrap_or_default())
 }
 
-/// The time each of `views` takes to reach the pixels, as a window does it: build the
-/// user interface (layout), draw it (the widget tree), and rasterise only the damaged
-/// part (the CPU renderer). Milliseconds: (layout + draw, raster) per frame, one renderer
-/// for all (its picture cache is warm from the second frame on). Measurements only.
-pub fn frame_times<'a, Message: 'a>(
-    mut views: impl FnMut(usize) -> Option<Element<'a, Message>>,
-    size: Size,
-) -> Vec<(f64, f64)> {
-    use iced::advanced::graphics::damage;
-    let mut renderer = renderer();
-    let (w, h) = (size.width.round() as u32, size.height.round() as u32);
-    let viewport = Viewport::with_physical_size(Size::new(w, h), 1.0);
-    let mut mask = tiny_skia::Mask::new(w, h).unwrap();
-    let background = crate::themes::c().bg;
-    let all = Rectangle::with_size(size);
-    let style = renderer::Style {
-        text_color: Color::WHITE,
-    };
-    let mut window = tiny_skia::Pixmap::new(w, h).unwrap();
-    let (mut last, mut out) = (None::<Vec<iced_tiny_skia::Layer>>, Vec::new());
-    let mut i = 0;
-    loop {
-        let t0 = std::time::Instant::now();
-        let Some(view) = views(i) else { break };
-        let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
-        ui.draw(
-            &mut renderer,
-            &Theme::Dark,
-            &style,
-            mouse::Cursor::Unavailable,
-        );
-        let t1 = std::time::Instant::now();
-        let layers = cpu(&mut renderer).layers().to_vec();
-        let changed = match &last {
-            Some(last) => frame_damage(last, &layers),
-            None => vec![all],
-        };
-        let changed = damage::group(changed, all);
-        if !changed.is_empty() {
-            cpu(&mut renderer).draw(
-                &mut window.as_mut(),
-                &mut mask,
-                &viewport,
-                &changed,
-                background,
-            );
-        }
-        let t2 = std::time::Instant::now();
-        out.push(((t1 - t0).as_secs_f64() * 1e3, (t2 - t1).as_secs_f64() * 1e3));
-        last = Some(layers);
-        i += 1;
-    }
-    out
-}
-
 /// One frame of `frames_of`: layout + draw and raster milliseconds, and what was redrawn.
 pub struct Frame {
     pub draw_ms: f64,
@@ -457,6 +380,10 @@ pub fn damage<'a, Message: 'a>(
 }
 
 /// The messages one left click at `at` produces (press then release) in `view`.
+///
+/// Both events go to ONE built view, so a host that changes its tree between the press and the
+/// release (a list that closes on the press) looks fine here and breaks in the app (owner,
+/// 2026-12-17: Artist needed two presses). To prove such a host use [`click_live`].
 pub fn click<Message>(view: Element<'_, Message>, size: Size, at: iced::Point) -> Vec<Message> {
     use iced::advanced::clipboard;
     use iced::{Event, mouse::Button, mouse::Event as Mouse};
@@ -476,6 +403,43 @@ pub fn click<Message>(view: Element<'_, Message>, size: Size, at: iced::Point) -
         &mut messages,
     );
     messages
+}
+
+/// A left click at `at` as the runtime delivers it (AC-FD-3): the pointer moves, the press goes in,
+/// `update` applies every message it produced to `state`, the view is built again from `state` on
+/// the same `Cache` (the widgets keep their state), and only then does the release go in and
+/// its messages get applied. A host whose tree changes shape on the press loses the press here,
+/// exactly as in the app.
+pub fn click_live<S, M>(
+    state: &mut S,
+    view: impl for<'a> Fn(&'a S) -> Element<'a, M>,
+    mut update: impl FnMut(&mut S, M),
+    size: Size,
+    at: iced::Point,
+) {
+    use iced::advanced::clipboard;
+    use iced::{Event, mouse::Button, mouse::Event as Mouse};
+    let mut renderer = renderer();
+    let mut cache = Cache::default();
+    for event in [
+        Event::Mouse(Mouse::CursorMoved { position: at }),
+        Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+        Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+    ] {
+        let mut ui = UserInterface::build(view(state), size, cache, &mut renderer);
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[event],
+            mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        cache = ui.into_cache();
+        for m in messages {
+            update(state, m);
+        }
+    }
 }
 
 /// The messages the pointer produces by coming to `at` in `view` (no button).
@@ -838,22 +802,6 @@ pub fn typing(text: &str) -> Vec<iced::Event> {
         .collect()
 }
 
-/// Ctrl+`c` (the modifier change, the press as the OS sends it - the control
-/// character as its text - and the release of the modifier).
-pub fn chord(c: char) -> Vec<iced::Event> {
-    use iced::keyboard::{Event, Modifiers};
-    let control = char::from(c as u8 & 0x1f);
-    vec![
-        iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::CTRL)),
-        press(
-            iced::keyboard::Key::Character(c.to_string().into()),
-            control,
-            true,
-        ),
-        iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::empty())),
-    ]
-}
-
 /// A named key (Esc, Tab, Enter, Space); Space also types its character.
 pub fn named(key: iced::keyboard::key::Named, shift: bool) -> Vec<iced::Event> {
     use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
@@ -1024,57 +972,6 @@ pub fn right_edge<Message>(view: Element<'_, Message>, size: Size) -> f32 {
     let mut widest = Widest(0.0);
     ui.operate(&renderer, &mut widest);
     widest.0
-}
-
-/// The texts of `view` laid out in `size` that the user can't bring into
-/// view: squeezed to nothing, or outside the window and not in a scroll area.
-pub fn out_of_reach<Message>(view: Element<'_, Message>, size: Size) -> Vec<String> {
-    use iced::advanced::widget::{Id, Operation, operation::Scrollable};
-    struct Reach {
-        window: Rectangle,
-        /// One entry per traversal level: inside a scroll area there.
-        scrolled: Vec<bool>,
-        next_scrolls: bool,
-        lost: Vec<String>,
-    }
-    impl Operation for Reach {
-        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-            let inside = std::mem::take(&mut self.next_scrolls)
-                || self.scrolled.last().copied().unwrap_or(false);
-            self.scrolled.push(inside);
-            operate(self);
-            self.scrolled.pop();
-        }
-        fn scrollable(
-            &mut self,
-            _: Option<&Id>,
-            _: Rectangle,
-            _: Rectangle,
-            _: iced::Vector,
-            _: &mut dyn Scrollable,
-        ) {
-            self.next_scrolls = true;
-        }
-        fn text(&mut self, _: Option<&Id>, bounds: Rectangle, text: &str) {
-            let scrolled = self.scrolled.last().copied().unwrap_or(false);
-            // A column out of room squeezes its texts to nothing.
-            let squeezed = bounds.height < 1.0 && !text.trim().is_empty();
-            let shown = bounds.shrink(0.5).is_within(&self.window);
-            if squeezed || !scrolled && !shown {
-                self.lost.push(text.to_string());
-            }
-        }
-    }
-    let mut renderer = renderer();
-    let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
-    let mut reach = Reach {
-        window: Rectangle::with_size(size),
-        scrolled: Vec::new(),
-        next_scrolls: false,
-        lost: Vec::new(),
-    };
-    ui.operate(&renderer, &mut reach);
-    reach.lost
 }
 
 /// The texts of `view` laid out in `size` whose glyphs are drawn outside their
@@ -1263,40 +1160,6 @@ pub fn focus_walk<'a, Message>(
         cache = ui.into_cache();
     }
     (messages, focused)
-}
-
-/// Style E's ring, in pixels: down some column of the middle third, the first
-/// `track` row is the tray (`pad` counts its 1 px rim), the row where `pad - 1`
-/// rows of it end is the raised segment's edge, and the next is `widget`. `old` styles (a `widget` tray, no
-/// raised segment) have no such column.
-pub fn two_tone_column(
-    px: &[u8],
-    width: u32,
-    height: u32,
-    theme: &super::super::themes::Theme,
-    pad: f32,
-) -> bool {
-    let at = |x: u32, y: u32| {
-        let i = ((y * width + x) * 4) as usize;
-        [px[i], px[i + 1], px[i + 2]]
-    };
-    let is = |p: [u8; 3], col: Color| {
-        let t = col.into_rgba8();
-        (0..3).all(|k| p[k].abs_diff(t[k]) <= 3)
-    };
-    let pad = pad as u32;
-    (width / 3..2 * width / 3).any(|x| {
-        (0..height.saturating_sub(pad + 3))
-            .find(|&y| is(at(x, y), theme.c.track))
-            .is_some_and(|y| {
-                // (the tray's 1 px rim sits above `y`; `pad` counts it)
-                let edge = at(x, y + pad - 1);
-                is(at(x, y + pad - 2), theme.c.track)
-                    && !is(edge, theme.c.track)
-                    && !is(edge, theme.c.widget)
-                    && is(at(x, y + pad), theme.c.widget)
-            })
-    })
 }
 
 /// The messages `events` produce in `view`, the cursor at `at` (each event on its own, as a

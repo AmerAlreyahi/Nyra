@@ -6,7 +6,7 @@ use lucidra_media::image::testing::solid_jpeg;
 use std::time::Duration;
 
 /// Tests that start a pool share the one results slot: one at a time.
-fn serial() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn serial() -> std::sync::MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
     ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -576,7 +576,7 @@ fn ac_view_4_a_level_replaces_the_shown_one_only_when_better() {
     let generation = v.images.peek(&path).unwrap().generation;
     let preview = Level {
         stage: Stage::Preview,
-        handle: Handle::from_rgba(1, 1, vec![0; 4]),
+        handle: lucidra_kit::upload::handle(1, 1, vec![0; 4]),
         width: 1,
         height: 1,
         flipped: false,
@@ -625,6 +625,32 @@ fn ac_view_4_a_preview_alone_is_followed_by_the_screen_level() {
     }
     let _ = w.want();
     assert!(w.slot().unwrap().ticket.is_none());
+}
+
+/// The window grew before its photo was sharp enough (it opens small, then fills the screen): the
+/// larger screen level is asked for, never all the photo's pixels beside it (76 MB, 2026-12-24).
+#[test]
+fn a_window_that_grew_asks_for_a_larger_screen_level_not_for_everything() {
+    let _one = serial();
+    let mut v = Viewer {
+        viewport: Size::new(900.0, 600.0),
+        ..Viewer::default()
+    };
+    v.show_decoded(
+        vec![PathBuf::from("/p/0.jpg")],
+        0,
+        header(4000, 5000),
+        (500, 625, vec![0; 500 * 625 * 4]),
+        None,
+    );
+    let _ = v.update(
+        Msg::Viewport(Size::new(5120.0, 1440.0)),
+        &mut settings::Viewer::default(),
+        false,
+    );
+    let slot = v.slot().unwrap();
+    assert!(slot.ticket.is_some(), "a larger screen level");
+    assert!(!slot.full_asked, "and nothing else");
 }
 
 #[test]
@@ -837,12 +863,14 @@ fn ac_view_7_zen_and_the_order_of_esc() {
     let mut s = settings::Viewer::default();
     let _ = v.update(Msg::Key(Key::Zen), &mut s, false);
     assert!(v.zen && !v.chrome);
-    // any move ends zen (the owner's pointer bug: a click hid both and a move did nothing)
+    // a real move ends zen (`crate::hide`)
     let _ = v.update(Msg::Moved(Point::new(600.0, 300.0)), &mut s, false);
+    let _ = v.update(Msg::Moved(Point::new(660.0, 300.0)), &mut s, false);
     assert!(!v.zen && v.chrome);
     v.zen = true;
     v.chrome = false;
-    // Esc (AC-UXF-3): the menu, the panel, then zen, then fullscreen, then the Viewer closes
+    // Esc (AC-UXF-3): the menu, the panel, full screen with the hidden controls (one Esc, owner
+    // 2026-12-23), then the Viewer closes
     s.info = true;
     v.zen = true;
     v.fullscreen = true;
@@ -852,9 +880,7 @@ fn ac_view_7_zen_and_the_order_of_esc() {
     let _ = v.escape(&mut s);
     assert!(!s.info && v.zen);
     let _ = v.escape(&mut s);
-    assert!(!v.zen && v.fullscreen);
-    let _ = v.escape(&mut s);
-    assert!(!v.fullscreen && v.shown);
+    assert!(!v.zen && !v.fullscreen && v.chrome && v.shown);
     let _ = v.escape(&mut s);
     assert!(!v.shown, "the last Esc returns to the library");
 }
@@ -945,7 +971,7 @@ fn ac_uxf_2_hide_on_purpose() {
     v.chrome = false;
     let _ = v.update(Msg::Click, &mut s, false);
     assert!(!v.zen && v.chrome);
-    // the pair of a double-click: Click, Click (undo), then the fullscreen
+    // the pair of a double-click: Click, Click (undo), then the zoom
     let (mut v, mut s) = live(3);
     let _ = v.update(Msg::Click, &mut s, false);
     let _ = v.update(Msg::Click, &mut s, false);
@@ -1121,7 +1147,7 @@ fn ac_view_10_a_bad_file_shows_its_error_and_the_others_still_open() {
 fn lvl(stage: Stage, w: u32, h: u32) -> Level {
     Level {
         stage,
-        handle: Handle::from_rgba(1, 1, vec![0; 4]),
+        handle: lucidra_kit::upload::handle(1, 1, vec![0; 4]),
         width: w,
         height: h,
         flipped: false,
@@ -1486,7 +1512,7 @@ fn rereview_low_leave_full_does_not_cancel_non_raw_without_header() {
 
 fn cover(w: u32, h: u32) -> Cover {
     Cover {
-        handle: Handle::from_rgba(w, h, vec![200; (w * h * 4) as usize]),
+        handle: lucidra_kit::upload::handle(w, h, vec![200; (w * h * 4) as usize]),
         w,
         h,
     }
@@ -1524,7 +1550,14 @@ fn ac_fo_1_the_photo_opens_as_its_grid_thumbnail() {
     let mut v = v;
     let p = v.current().cloned().unwrap();
     let g = generation(&v, &p);
+    // (never by one with fewer pixels, AC-OL-5: the 160 px embedded preview waits for the screen
+    // level)
     v.allocated(&p, g, lvl(Stage::Preview, 160, 120));
+    assert_eq!(
+        v.slot().unwrap().level.as_ref().unwrap().stage,
+        Stage::Thumb
+    );
+    v.allocated(&p, g, lvl(Stage::Preview, 640, 427));
     assert_eq!(
         v.slot().unwrap().level.as_ref().unwrap().stage,
         Stage::Preview
@@ -1662,7 +1695,9 @@ fn ac_uxf_1_pointer_activity_shows_the_pointer_and_the_controls_and_idle_hides_t
             }
         }
         assert!(v.pointer_hidden(), "{how}: hidden with the controls");
+        // (from where the mouse was: the click's own shake does not count, a real move does)
         let _ = v.update(Msg::Moved(Point::new(300.0, 200.0)), &mut s, false);
+        let _ = v.update(Msg::Moved(Point::new(360.0, 200.0)), &mut s, false);
         assert!(!v.pointer_hidden(), "{how}: a move shows the pointer");
         if v.slideshow.active {
             assert!(v.slideshow.controls, "{how}: and the controls");
@@ -1672,4 +1707,167 @@ fn ac_uxf_1_pointer_activity_shows_the_pointer_and_the_controls_and_idle_hides_t
         hide(&mut v, &mut s);
         assert!(v.pointer_hidden(), "{how}: idle hides both again");
     }
+}
+
+#[test]
+fn ac_zs_3_wheel_pinch_and_keys_all_snap_and_never_block() {
+    let _one = serial();
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(false);
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let at = Point::new(640.0, 400.0);
+
+    // 1. Keys (+ / -): 20% -> + steps to 25% (6.25% from Fit, outside ±4%), next + snaps to Fit (26.7%),
+    // dwell holds, after 120 ms -> Fill (32%).
+    let mut v = shown(3, 0);
+    v.clock = Some(t0);
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.20)), false);
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Scale(0.25));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+    v.clock = Some(ms(60));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit, "dwell holds under 120 ms");
+    v.clock = Some(ms(120));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(240));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Scale(0.33));
+
+    // 2. Wheel notch out: 67% -> -1 -> 50% -> -1 (33% is within ±4% of Fill 32%) -> Fill, dwell, then Fit.
+    v.clock = Some(ms(300));
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.67)), false);
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Scale(0.50));
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(360));
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(420));
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+
+    // 3. Continuous trackpad / pinch: snaps to Fill, direct (no glide), passes after 120 ms.
+    v.clock = Some(ms(500));
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.34)), false);
+    send(&mut v, Msg::Wheel { notches: -0.15, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    assert!(!v.gliding(), "continuous wheel/pinch stays direct");
+    v.clock = Some(ms(550));
+    send(&mut v, Msg::Wheel { notches: -0.15, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(620));
+    send(&mut v, Msg::Wheel { notches: -0.15, at }, false);
+    assert!(matches!(v.view.mode, zoom::Mode::Scale(z) if z < 0.32));
+}
+
+#[test]
+fn ac_zs_4_rtl_agnostic_and_zero_timers_when_idle() {
+    let _one = serial();
+    use crate::app::{Message, State};
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let at = Point::new(400.0, 300.0);
+
+    let run = |rtl: bool| {
+        let mut v = shown(2, 0);
+        v.clock = Some(t0);
+        send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.20)), rtl);
+        send(&mut v, Msg::Wheel { notches: 0.9, at }, rtl);
+        let first = v.view;
+        v.clock = Some(ms(60));
+        send(&mut v, Msg::Wheel { notches: 0.3, at }, rtl);
+        let held = v.view;
+        v.clock = Some(ms(120));
+        send(&mut v, Msg::Wheel { notches: 0.3, at }, rtl);
+        (first, held, v.view)
+    };
+    assert_eq!(run(false), run(true), "zoom snap is RTL-agnostic");
+
+    // Idle after continuous snap: no frame clock / animating() is false.
+    let mut app = State::new(settings::Settings::default());
+    app.viewer.clock = Some(t0);
+    app.viewer.viewport = Size::new(1280.0, 800.0);
+    app.viewer.show_decoded(
+        vec![PathBuf::from("/p/0.jpg")],
+        0,
+        header(4000, 3000),
+        (40, 30, vec![128; 40 * 30 * 4]),
+        None,
+    );
+    let _ = app.update(Message::Viewer(Msg::Zoom(zoom::Mode::Scale(0.34))));
+    let _ = app.update(Message::Viewer(Msg::Wheel { notches: -0.15, at }));
+    assert_eq!(app.viewer.view.mode, zoom::Mode::Fill);
+    assert!(!app.viewer.gliding());
+    assert!(!app.animating(), "no timers when idle during snap dwell");
+}
+
+#[test]
+fn ac_zs_5_reduced_motion_snaps_instantly_with_no_glide() {
+    let _one = serial();
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(true);
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+
+    let mut v = shown(2, 0);
+    v.clock = Some(t0);
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.25)), false);
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+    assert!(!v.gliding() && v.drawn.is_none(), "reduced motion: instant");
+
+    v.clock = Some(ms(60));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(
+        v.view.mode,
+        zoom::Mode::Fit,
+        "dwell still holds under 120 ms"
+    );
+
+    v.clock = Some(ms(120));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    assert!(!v.gliding() && v.drawn.is_none(), "reduced motion: instant");
+
+    lucidra_kit::motion::set_reduced(false);
+}
+
+/// Owner 2026-12-23 (as the Windows Photos app): over a zoomed photo the arrows move the photo; at
+/// its edge, and over a fitted one, ← and → go to the next photo. One Esc leaves full screen even
+/// with the controls hidden.
+#[test]
+fn owner_2026_12_23_arrows_move_a_zoomed_photo() {
+    let _one = serial();
+    let (mut v, mut s) = live(3);
+    s.loop_ends = false;
+    v.viewport = Size::new(400.0, 300.0);
+    let at = v.index;
+    let _ = v.update(Msg::Key(Key::Down), &mut s, false);
+    assert_eq!(v.index, at, "fitted: ↓ does nothing");
+    let image = v.turned().expect("a photo");
+    let over = (400.0 / image.width).max(300.0 / image.height) * 2.0;
+    v.view.mode = zoom::Mode::Scale(over);
+    let _ = v.update(Msg::Key(Key::Right), &mut s, false);
+    assert!(v.view.pan.x < 0.0 && v.index == at, "zoomed: → moves it");
+    let _ = v.update(Msg::Key(Key::Down), &mut s, false);
+    assert!(v.view.pan.y < 0.0);
+    for _ in 0..40 {
+        if v.index != at {
+            break;
+        }
+        let _ = v.update(Msg::Key(Key::Right), &mut s, false);
+    }
+    assert_eq!(v.index, at + 1, "at the edge it goes on");
+    // Esc
+    v.fullscreen = true;
+    let _ = v.update(Msg::Key(Key::Zen), &mut s, false);
+    let _ = v.escape(&mut s);
+    assert!(!v.fullscreen && v.chrome && !v.zen);
 }

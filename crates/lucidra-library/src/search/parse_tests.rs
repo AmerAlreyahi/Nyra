@@ -193,3 +193,39 @@ fn ac_sa2_5_the_typed_filters_of_the_search_window_parse() {
     // (a range of anything but years is `date:`'s: here it is text)
     is_text("year:2020-06..2023", &["year:2020-06..2023"]);
 }
+
+#[test]
+fn ac_tag_2_a_tag_and_is_tokens() {
+    assert_eq!(f("tag:cat"), Filter::Tag("cat".into()));
+    assert_eq!(f("tag:Cat"), Filter::Tag("cat".into()));
+    assert_eq!(f("tag:قطة"), Filter::Tag("cat".into()));
+    assert_eq!(
+        parse("tag:ultrawide").expr,
+        Some(Expr::And(vec![
+            Expr::Filter(Filter::Ratio(cmp(Op::Ge, 2.2))),
+            Expr::Filter(Filter::Ratio(cmp(Op::Lt, 3.4))),
+        ]))
+    );
+    assert_eq!(
+        parse("tag:screenshot").expr,
+        Some(Expr::Or(vec![
+            Expr::Filter(Filter::Is(Flag::Screenshot)),
+            Expr::Filter(Filter::Tag("screenshot".into())),
+        ]))
+    );
+    assert_eq!(
+        parse("tag:selfie").expr,
+        Some(Expr::Or(vec![
+            Expr::Filter(Filter::Is(Flag::Selfie)),
+            Expr::Filter(Filter::Tag("selfie".into())),
+        ]))
+    );
+    assert_eq!(f("is:selfie"), Filter::Is(Flag::Selfie));
+    assert_eq!(f("is:burst"), Filter::Is(Flag::Burst));
+    assert_eq!(f("is:panorama"), Filter::Is(Flag::Panorama));
+    assert_eq!(
+        parse("-tag:cat").expr,
+        Some(Expr::Not(Box::new(Expr::Filter(Filter::Tag("cat".into())))))
+    );
+    is_text("tag:does_not_exist", &["tag:does_not_exist"]);
+}

@@ -33,6 +33,12 @@ pub const FORMAT_NODE_MAP: c_int = 8;
 /// `mpv_render_param_type` values (render.h).
 pub const RENDER_PARAM_INVALID: c_int = 0;
 pub const RENDER_PARAM_API_TYPE: c_int = 1;
+#[cfg(windows)]
+pub const RENDER_PARAM_OPENGL_INIT: c_int = 2;
+#[cfg(windows)]
+pub const RENDER_PARAM_OPENGL_FBO: c_int = 3;
+#[cfg(windows)]
+pub const RENDER_PARAM_SKIP_RENDERING: c_int = 13;
 pub const RENDER_PARAM_SW_SIZE: c_int = 17;
 pub const RENDER_PARAM_SW_FORMAT: c_int = 18;
 pub const RENDER_PARAM_SW_STRIDE: c_int = 19;
@@ -59,6 +65,7 @@ pub const EVENT_HOOK: c_int = 25;
 
 pub const END_EOF: c_int = 0;
 pub const END_ERROR: c_int = 4;
+pub const END_REDIRECT: c_int = 5;
 
 #[repr(C)]
 pub struct mpv_event {
@@ -82,6 +89,8 @@ pub struct mpv_event_end_file {
     pub reason: c_int,
     pub error: c_int,
     pub playlist_entry_id: i64,
+    /// `END_REDIRECT`: the first entry of the list the file turned out to be.
+    pub playlist_insert_id: i64,
 }
 
 /// `mpv_event_hook`: a hook the client registered is running; mpv waits for
@@ -211,6 +220,19 @@ pub unsafe fn node_i64(node: &mpv_node) -> Option<i64> {
 
 /// # Safety
 /// `node` must be a valid node.
+pub unsafe fn node_f64(node: &mpv_node) -> Option<f64> {
+    // SAFETY: the union member that `format` names.
+    unsafe {
+        match node.format {
+            FORMAT_DOUBLE if node.u.double_.is_finite() => Some(node.u.double_),
+            FORMAT_INT64 => Some(node.u.int64 as f64),
+            _ => None,
+        }
+    }
+}
+
+/// # Safety
+/// `node` must be a valid node.
 pub unsafe fn node_flag(node: &mpv_node) -> Option<bool> {
     match node.format {
         // SAFETY: a FLAG node holds `flag`.
@@ -234,6 +256,7 @@ type WaitEvent = unsafe extern "C" fn(*mut mpv_handle, c_double) -> *mut mpv_eve
 type Wakeup = unsafe extern "C" fn(*mut mpv_handle);
 type ErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type Free = unsafe extern "C" fn(*mut c_void);
+type FreeNode = unsafe extern "C" fn(*mut mpv_node);
 type ClientApiVersion = unsafe extern "C" fn() -> c_ulong;
 type SetProperty =
     unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int;
@@ -268,6 +291,7 @@ pub struct Lib {
     pub wakeup: Wakeup,
     pub error_string: ErrorString,
     pub free: Free,
+    pub free_node_contents: FreeNode,
     /// What only the video engine needs (ADR 0012 §2): `None` when this libmpv lacks one of
     /// them, so music still plays and video says the library is too old.
     pub video: Option<VideoApi>,
@@ -374,6 +398,7 @@ fn resolve(lib: Library, from: &Path) -> Result<Lib, libloading::Error> {
             wakeup: *lib.get(b"mpv_wakeup\0")?,
             error_string: *lib.get(b"mpv_error_string\0")?,
             free: *lib.get(b"mpv_free\0")?,
+            free_node_contents: *lib.get(b"mpv_free_node_contents\0")?,
             video: video_api(&lib),
             from: from.to_path_buf(),
             api: ((v >> 16) as u32, (v & 0xffff) as u32),

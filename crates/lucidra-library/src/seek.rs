@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The scrubber's seek previews (docs/specs/seek-previews.md): which slot of a film a position
-//! belongs to, which slots to make around it, and the disk cache `cache/seek-thumbs/{id}/{slot}.jpg`
+//! belongs to, which slots to make around it, and the disk cache `cache/seek-thumbs/{id}/{ms}ms.jpg`
 //! (160 px JPEGs, written beside then renamed, owner-only, trimmed with the thumbnails: [`files`]
 //! joins `thumbs::trim`'s list, `thumbs::clear` removes [`root`]). Pure and blocking; no frame is
 //! made here: the app asks the grab helper (ADR 0018) and hands the JPEG to [`make`].
@@ -17,17 +17,23 @@ use crate::ident::{self, Id};
 pub const WIDTH: u32 = 160;
 /// Slots made around the hovered one (each side) once the pointer is on the scrubber.
 pub const AHEAD: u32 = 5;
-/// A film shorter than this has a slot every 10 s; longer, every 20 s (the design's table).
+/// A film shorter than this has slots of at most 10 s; longer, at most 20 s (the design's table).
 const LONG_FILM: f64 = 3600.0;
 /// A cached preview larger than this is not read (a replaced file is a miss, never a big read).
 const MAX_BYTES: u64 = 256 << 10;
 
-/// Seconds between slots for a film of `duration` seconds.
+/// The finest slot: a short recording's preview changes as its picture does.
+const FINEST: f64 = 0.5;
+
+/// Seconds a slot lasts in a film of `duration` seconds: 1/600 of it (a scrubber is about that
+/// many pixels wide), never under [`FINEST`] (a 5 s recording has ten slots, not one) nor over
+/// the table's 10 s / 20 s.
 pub fn step(duration: f64) -> f64 {
-    match duration < LONG_FILM {
+    let most = match duration < LONG_FILM {
         true => 10.0,
         false => 20.0,
-    }
+    };
+    (duration / 600.0).clamp(FINEST, most)
 }
 
 /// How many slots a film has (at least one).
@@ -64,27 +70,39 @@ pub fn root(cache: &Path) -> PathBuf {
     cache.join("seek-thumbs")
 }
 
-/// Where slot `slot` of film `id` lives.
-pub fn file(cache: &Path, id: &Id, slot: u32) -> PathBuf {
-    root(cache).join(ident::hex(id)).join(format!("{slot}.jpg"))
+/// Where the preview of film `id` at `secs` lives: the key is the time itself (ms), so a change of
+/// the slots never serves a picture of another time.
+pub fn file(cache: &Path, id: &Id, secs: f64) -> PathBuf {
+    let ms = (secs.max(0.0) * 1000.0).round() as u64;
+    root(cache).join(ident::hex(id)).join(format!("{ms}ms.jpg"))
 }
 
-/// The film's id for the cache: its quick id (`ident`), from the file's head, middle and tail.
+/// The film's id for the cache: its quick id (`ident`: size plus the file's head, middle and tail)
+/// and its modification time, so a film written again at the same path gets new previews.
 pub fn film_id(path: &Path) -> io::Result<Id> {
     let mut f = fs::File::open(path)?;
-    let size = f.metadata()?.len();
+    let meta = f.metadata()?;
+    let size = meta.len();
+    // (a file system with no modification time: the content id alone)
+    let modified = (meta.modified().ok())
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
     let mut first = Vec::new();
     (&mut f)
         .take(ident::CHUNK.min(size))
         .read_to_end(&mut first)?;
     f.rewind()?;
-    ident::quick_id(&mut f, size, &first, &mut Vec::new())
+    let quick = ident::quick_id(&mut f, size, &first, &mut Vec::new())?;
+    let mut h = blake3::Hasher::new();
+    h.update(&quick);
+    h.update(&modified.to_le_bytes());
+    Ok(*h.finalize().as_bytes())
 }
 
-/// The cached preview of a slot, if there is one that is still a preview: decoded, at most
+/// The cached preview at `secs`, if there is one that is still a preview: decoded, at most
 /// [`thumb::SIDE`] px. Marks it used (the trim's clock).
-pub fn read(cache: &Path, id: &Id, slot: u32) -> Option<Rgba> {
-    let path = file(cache, id, slot);
+pub fn read(cache: &Path, id: &Id, secs: f64) -> Option<Rgba> {
+    let path = file(cache, id, secs);
     let mut bytes = Vec::new();
     fs::File::open(&path)
         .ok()?
@@ -107,9 +125,9 @@ pub fn make(jpeg: Vec<u8>) -> Option<(Rgba, Vec<u8>)> {
     Some((small, bytes))
 }
 
-/// Keeps `bytes` as slot `slot` of film `id` (beside, then renamed; folders and file owner-only).
-pub fn store(cache: &Path, id: &Id, slot: u32, bytes: &[u8]) -> io::Result<()> {
-    let path = file(cache, id, slot);
+/// Keeps `bytes` as the preview at `secs` of film `id` (beside, then renamed; folders and file owner-only).
+pub fn store(cache: &Path, id: &Id, secs: f64, bytes: &[u8]) -> io::Result<()> {
+    let path = file(cache, id, secs);
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let mut made = fs::DirBuilder::new();
     made.recursive(true);

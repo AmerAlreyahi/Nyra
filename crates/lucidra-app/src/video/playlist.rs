@@ -72,6 +72,34 @@ impl Playlist {
         }
     }
 
+    /// The films of a playlist file, in its order (AC-PF-10); what the library knows of each.
+    pub fn listed(cat: Option<&Catalog>, paths: Vec<PathBuf>) -> Playlist {
+        let entries: Vec<Entry> = paths
+            .into_iter()
+            .map(|path| {
+                let it = cat.and_then(|c| c.find(&path).map(|i| &c.items[i as usize]));
+                Entry {
+                    id: it.map_or([0; 32], |it| it.id),
+                    length: it
+                        .filter(|it| it.duration_ms > 0)
+                        .map(|it| f64::from(it.duration_ms) / 1000.0),
+                    height: it.map_or(0, |it| it.height),
+                    path,
+                }
+            })
+            .collect();
+        let at = (!entries.is_empty()).then_some(0);
+        Playlist { entries, at }
+    }
+
+    /// `path` plays now (listed twice: the place nearest after the last one's).
+    pub fn follow(&mut self, path: &Path) {
+        let from = self.at.unwrap_or(0);
+        let places = || (self.entries.iter().enumerate()).filter(|(_, e)| e.path == path);
+        let next = places().map(|(i, _)| i).find(|i| *i >= from);
+        self.at = next.or_else(|| places().map(|(i, _)| i).next_back());
+    }
+
     /// No film is listed (the playing one is not in the library).
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -80,6 +108,9 @@ impl Playlist {
 
 /// A film's name without its extension (the title everywhere: the card, the list).
 pub fn title_of(path: &Path) -> String {
+    if lucidra_core::film::is_link(path) {
+        return lucidra_core::film::link_name(&path.to_string_lossy());
+    }
     path.file_stem()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()

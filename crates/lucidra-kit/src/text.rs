@@ -180,9 +180,22 @@ pub fn cut(s: &str, size: f32, font: Font, room: f32) -> String {
 /// at the reading start. The cut is cached per (text, size, font, room): a frame that changes
 /// nothing shapes nothing.
 pub fn line<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Element<'a, M> {
+    placed_line(role, s, colour, super::dir::start())
+}
+
+/// [`line`] in the middle of its room (a caption under a round picture).
+pub fn line_centred<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Element<'a, M> {
+    placed_line(role, s, colour, iced::alignment::Horizontal::Center)
+}
+
+fn placed_line<'a, M: 'a>(
+    role: Role,
+    s: &str,
+    colour: iced::Color,
+    at: iced::alignment::Horizontal,
+) -> iced::Element<'a, M> {
     let full = based(s.into(), role.mono).into_owned();
     let (px, font) = (size(role), font(role));
-    let start = super::dir::start();
     iced::widget::responsive(move |room| {
         let shown = cut_cached(&full, px, font, room.width);
         iced::widget::container(
@@ -193,7 +206,7 @@ pub fn line<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Elemen
                 .wrapping(iced::widget::text::Wrapping::None),
         )
         .width(iced::Fill)
-        .align_x(start)
+        .align_x(at)
         .into()
     })
     .width(iced::Fill)
@@ -257,17 +270,6 @@ pub fn cut_middle(s: &str, size: f32, font: Font, room: f32) -> String {
         }
     }
     with(lo)
-}
-
-/// The first of `texts` (longest first) that fits `room` px on one line at
-/// `size` in the UI font, else the last: a placeholder is never cut off.
-pub fn fitting<'a>(texts: &[&'a str], size: f32, room: f32) -> &'a str {
-    let fits = |t: &&str| width(t, size, ui_font()) <= room;
-    texts
-        .iter()
-        .copied()
-        .find(fits)
-        .unwrap_or(texts[texts.len() - 1])
 }
 
 /// How many lines `s` takes at `size` px in `font`, wrapped at `wrap` px.
@@ -409,12 +411,35 @@ pub fn sub<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
     text(role, s).color(themes::current().c.text_sub)
 }
 
+/// `s` broken at spaces into lines at most `room` px wide in `role` (a word longer than the
+/// room keeps its own line): a line with a Latin name in Arabic can be laid out wider than its room by the
+/// text engine (PORTING.md, known gaps).
+pub fn broken(role: Role, s: &str, room: f32) -> Vec<String> {
+    let (px, font) = (size(role), font(role));
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in s.split_whitespace() {
+        let next = match line.is_empty() {
+            true => word.to_string(),
+            false => format!("{line} {word}"),
+        };
+        if !line.is_empty() && width(&next, px, font) > room {
+            out.push(std::mem::replace(&mut line, word.to_string()));
+        } else {
+            line = next;
+        }
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
+}
+
 /// A wrapped paragraph in a box as wide as its room (a card's lines): right
 /// to left it fills the room and starts at its right edge, where a column
 /// that is not start-aligned would leave it at the left. Left to right it is
-/// as it was. (The lines themselves wrap inside the room: a line with a Latin
-/// name in Arabic was laid out wider than its room by the text engine until
-/// its vendored fix, `vendor/cosmic-text`.)
+/// as it was. (A line with a Latin name in Arabic
+/// can run past its room: `broken`.)
 pub fn paragraph(line: Text<'_>) -> Text<'_> {
     match super::dir::rtl() {
         true => line
@@ -443,55 +468,6 @@ pub fn error<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
 /// clips it (text fields): Arabic with every vowel mark stays inside
 /// (Noto Sans Arabic inks about 1.6 times its size).
 pub const LINE: f32 = 1.7;
-
-/// The line height of `styled` text (times its size).
-pub const LINKED_LINE: f32 = 1.65;
-
-/// How a run of `styled` text is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ink {
-    /// The secondary text colour.
-    Plain,
-    /// The main text colour, 600 (a bold label).
-    Strong,
-    /// A key or name (inline code): mono on `hover`, radius 4.
-    Key,
-}
-
-/// Notes text (the What's new card): runs of `Ink`, links in the accent that
-/// reach `on_link` only when clicked, in `role`, wrapped.
-pub fn styled<'a, Message: 'a>(
-    parts: impl IntoIterator<Item = (&'a str, Ink, Option<&'a str>)>,
-    role: Role,
-    on_link: impl Fn(String) -> Message + 'a,
-) -> iced::Element<'a, Message> {
-    use iced::widget::{rich_text, span};
-    let c = &themes::current().c;
-    let spans: Vec<iced::widget::text::Span<'a, String>> = (parts.into_iter())
-        .map(|(s, ink, link)| {
-            let run = match ink {
-                Ink::Plain => span(s).color(c.text_sub),
-                Ink::Strong => span(s).color(c.text).font(weight(Weight::Semibold)),
-                Ink::Key => span(s)
-                    .color(c.text)
-                    .font(mono(Weight::Medium))
-                    .background(c.hover)
-                    .border(iced::Border::default().rounded(4.0))
-                    .padding([0.0, 3.0]),
-            };
-            match link {
-                Some(url) => run.color(c.accent).underline(true).link(url.to_string()),
-                None => run,
-            }
-        })
-        .collect();
-    rich_text(spans)
-        .size(role.size)
-        .font(font(role))
-        .line_height(LINKED_LINE)
-        .on_link_click(on_link)
-        .into()
-}
 
 /// `s` in `role` with the byte ranges `marks` (the words a search matched) in the accent, bold
 /// (the search card's title). No marks: plain `text`.

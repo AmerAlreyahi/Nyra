@@ -135,3 +135,25 @@ fn ac_ll_5_the_setting_round_trips_through_the_file() {
     assert_eq!(Lang::of(&old.appearance.language), Lang::EN);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Player review 6: the skip interval drives music only, and the row says so in every language.
+#[test]
+fn review_the_skip_interval_says_music_only() {
+    let words = [
+        ("en", "in music only"),
+        ("ar", "في الموسيقى فقط"),
+        ("de", "nur bei Musik"),
+        ("es", "solo en música"),
+        ("fr", "pour la musique seulement"),
+        ("id", "hanya untuk musik"),
+        ("it", "solo per la musica"),
+        ("ms", "untuk muzik sahaja"),
+        ("pt-BR", "somente em músicas"),
+        ("tr", "yalnızca müzikte"),
+    ];
+    assert_eq!(words.len(), LANGUAGES.len());
+    for (code, only) in words {
+        let line = language(code).strings.skip_interval_d;
+        assert!(line.ends_with(only), "{code}: {line}");
+    }
+}

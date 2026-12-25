@@ -46,10 +46,23 @@ impl Viewer {
 
     /// The stage in device px (what the screen level must cover).
     pub(super) fn room(&self) -> (u32, u32) {
-        (
-            (self.viewport.width * self.scale).ceil().max(1.0) as u32,
-            (self.viewport.height * self.scale).ceil().max(1.0) as u32,
-        )
+        let px = |side: f32| (side * self.scale).ceil().max(1.0) as u32;
+        let (w, h) = (px(self.viewport.width), px(self.viewport.height));
+        match self.opening {
+            Some((at, until)) if Instant::now() < until => (w.max(at.0), h.max(at.1)),
+            _ => (w, h),
+        }
+    }
+
+    /// The window is about to open with a stage of `size` px at `scale`: photos are decoded for it
+    /// from now on.
+    pub fn opens_at(&mut self, size: Size, scale: f32) {
+        self.scale = scale;
+        self.viewport = size;
+        self.opening = Some((
+            self.room(),
+            Instant::now() + lucidra_kit::motion::OPEN_SETTLES,
+        ));
     }
 
     /// Asks the pool for what the window lacks, cancels what left it, trims the LRU.
@@ -82,6 +95,10 @@ impl Viewer {
         self.images.reweigh(Slot::bytes);
         let mut jobs = Vec::new();
         for (path, priority) in &window {
+            // (asked for once its file is whole again)
+            if self.saving(path) {
+                continue;
+            }
             if !self.images.contains(path) {
                 self.next_generation += 1;
                 let slot = Slot {
@@ -115,7 +132,7 @@ impl Viewer {
             // (a screen level decoded for this stage already: never asked again, even if a
             // decoder gave fewer pixels than the fit; a preview alone is always followed up)
             let asked_enough = slot.asked.0 >= room.0 && slot.asked.1 >= room.1;
-            if covered || (screen.is_some() && asked_enough) {
+            if covered || ((screen.is_some() || slot.coming) && asked_enough) {
                 continue;
             }
             slot.asked = room;
@@ -132,6 +149,7 @@ impl Viewer {
         // the full level, when the zoom asks for more pixels than the screen level has
         if let Some(path) = current
             && self.needs_full()
+            && !self.saving(&path)
             && let Some(slot) = self.images.get_mut(&path)
             && !slot.full_asked
             && slot.error.is_none()
@@ -156,6 +174,10 @@ impl Viewer {
         let (Some(level), Some(h)) = (&slot.level, slot.header) else {
             return false;
         };
+        // (a screen level for another stage size is on its way: the window opened larger, or grew)
+        if slot.ticket.is_some() {
+            return false;
+        }
         // (a preview alone says nothing: the screen level is on its way; the full one is never
         // asked for before it; nor when it would give no more pixels than the screen level. For
         // RAW, Stage::Screen is the embedded JPEG preview, so zooming past its resolution still
@@ -191,7 +213,7 @@ impl Viewer {
         priority: u8,
         room: (u32, u32),
     ) -> Ticket {
-        let flip = self.turns.get(path).is_some_and(|t| t.flip);
+        let turn = self.turns.get(path).copied().unwrap_or_default();
         let (pool, to) = self.pool();
         let (path, failed_path) = (path.to_path_buf(), path.to_path_buf());
         let failed_to = to.clone();
@@ -216,18 +238,21 @@ impl Viewer {
                         crate::trace::mark(format_args!("{n} ({})", path.display()));
                     }
                     let done = match step {
-                        Ok(Step::Header(h)) => Done::Header(path.clone(), generation, h),
+                        Ok(Step::Header(h)) => {
+                            let h = header_unturned(h, turn.saved);
+                            Done::Header(path.clone(), generation, h)
+                        }
                         Ok(Step::Meta(m)) => Done::Meta(path.clone(), generation, m),
                         Ok(Step::Preview(px)) => {
-                            level(&path, generation, Stage::Preview, px, flip, false)
+                            level(&path, generation, Stage::Preview, px, turn, false)
                         }
                         Ok(Step::Screen(px)) => {
                             sent_level = true;
-                            level(&path, generation, Stage::Screen, px, flip, true)
+                            level(&path, generation, Stage::Screen, px, turn, true)
                         }
                         Ok(Step::Full(px)) => {
                             sent_level = true;
-                            level(&path, generation, Stage::Full, px, flip, true)
+                            level(&path, generation, Stage::Full, px, turn, true)
                         }
                         Ok(Step::Animated(info, source)) => {
                             Done::Animated(path.clone(), generation, info, source)
@@ -255,7 +280,7 @@ impl Viewer {
     }
 
     pub(super) fn submit_full(&mut self, path: &Path, generation: u64) -> Ticket {
-        let flip = self.turns.get(path).is_some_and(|t| t.flip);
+        let turn = self.turns.get(path).copied().unwrap_or_default();
         let (pool, to) = self.pool();
         let (path, failed_path) = (path.to_path_buf(), path.to_path_buf());
         let failed_to = to.clone();
@@ -265,7 +290,7 @@ impl Viewer {
                 media::full(&path, ticket, |step| {
                     let done = match step {
                         Ok(Step::Full(px)) => {
-                            level(&path, generation, Stage::Full, px, flip, false)
+                            level(&path, generation, Stage::Full, px, turn, false)
                         }
                         Ok(_) => return,
                         Err(e) => Done::Failed(path.clone(), generation, e, Stage::Full),
@@ -393,6 +418,7 @@ impl Viewer {
                 };
                 if (level.stage == Stage::Screen || level.stage == Stage::Full) && alpha.is_some() {
                     slot.ticket = None;
+                    slot.coming = true;
                     slot.open_allows_develop = false;
                     slot.preview_missing = false;
                 }
@@ -425,21 +451,15 @@ impl Viewer {
                     );
                     return Task::none();
                 }
-                return allocate(level.handle.clone()).map(move |result| {
-                    let mut level = level.clone();
-                    match result {
-                        Ok(a) => level.alloc = Some(a),
-                        Err(e) => eprintln!("nyra: uploading an image: {e}"),
-                    }
-                    Msg::Allocated(path.clone(), generation, level)
-                });
+                return self.upload(path, generation, level);
             }
         }
         Task::none()
     }
 
     /// A level is on the GPU: it replaces the shown one unless that is better (a late preview
-    /// never covers the screen level) or already mirrored as the view wants.
+    /// never covers the screen level, nor a smaller one a sharper one: `upload::better`) or
+    /// already mirrored as the view wants.
     pub(super) fn allocated(&mut self, path: &PathBuf, generation: u64, level: Level) {
         crate::trace::mark(format_args!(
             "{:?} level uploaded ({}x{})",
@@ -449,14 +469,8 @@ impl Viewer {
         let Some(slot) = self.live_slot(path, generation) else {
             return;
         };
-        let better = match &slot.level {
-            None => true,
-            Some(shown) => {
-                (level.flipped == want_flip && shown.flipped != want_flip)
-                    || (level.flipped == want_flip && level.stage >= shown.stage)
-            }
-        };
-        if better {
+        slot.coming &= level.stage < Stage::Screen;
+        if upload::better(slot.level.as_ref(), &level, want_flip) {
             slot.flip_asked = false;
             let old = slot.level.replace(level);
             let now = slot.level.as_ref().expect("just put");
@@ -522,7 +536,7 @@ impl Viewer {
         let backdrop = (stage != Stage::Full).then(|| lucidra_kit::glass::backdrop_copy(&px, w, h));
         let level = Level {
             stage,
-            handle: Handle::from_rgba(w, h, px),
+            handle: lucidra_kit::upload::handle(w, h, px),
             width: w,
             height: h,
             flipped: false,
@@ -546,6 +560,31 @@ impl Viewer {
             ..Slot::default()
         };
         self.images.insert(path, slot, bytes);
+    }
+
+    /// A test: `pixels` as the level `stage` of `path`, made as the pool makes it (its histogram,
+    /// its glass copy), for the slot's generation: what `Msg::Done` carries. `None`: no such slot.
+    #[doc(hidden)]
+    pub fn decoded_level(
+        &self,
+        path: &Path,
+        stage: Stage,
+        pixels: (u32, u32, Vec<u8>),
+    ) -> Option<Done> {
+        let generation = self.images.peek(&path.to_path_buf())?.generation;
+        let (width, height, pixels) = pixels;
+        Some(level(
+            path,
+            generation,
+            stage,
+            media::Rgba {
+                width,
+                height,
+                pixels,
+            },
+            Turn::default(),
+            stage != Stage::Preview,
+        ))
     }
 
     /// A test: the Flip button's effect on the shown level, at once (the pool's mirror job and the

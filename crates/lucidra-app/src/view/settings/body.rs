@@ -4,8 +4,7 @@
 use super::*;
 use iced::widget::column;
 
-/// The right card: the page scrolling under its title, the close button in the top end corner
-/// (the card's last layer: the last Tab stop).
+/// The right card: the page scrolling under its title.
 pub(super) fn body<'a>(
     state: &'a State,
     page: SettingsPage,
@@ -18,19 +17,7 @@ pub(super) fn body<'a>(
             .view(state.now, |p| page_content(state, *p, s)),
         false => page_content(state, page, s),
     };
-    let close = lucidra_kit::tooltip::hint_for(
-        Icon::Close,
-        icon_button::icon_button(
-            Icon::Close.glyph(),
-            icon_button::State::default(),
-            Some(Message::CloseModal),
-        ),
-        s.close,
-        Why::Keys("Esc"),
-        iced::widget::tooltip::Position::Bottom,
-    );
-    let close = container(close).padding(12).width(Fill).align_x(dir::end());
-    container(stack![content, close].width(Fill).height(Fill))
+    container(content)
         .width(Fill)
         .height(Fill)
         .style(|_| card(CARD_RADIUS))

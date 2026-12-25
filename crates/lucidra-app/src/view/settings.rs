@@ -14,13 +14,12 @@ use iced::font::Weight;
 use std::borrow::Cow;
 
 pub use super::settings_mode::{MODE_ORDER, lists_colour_themes, mode_words};
-use iced::widget::{Space, button, container, opaque, stack, text_input};
+use iced::widget::{Space, button, container, opaque, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
-use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
+use lucidra_core::settings::{GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
-use lucidra_kit::icon_button;
 use lucidra_kit::scroll::scroll;
 use lucidra_kit::segmented;
 use lucidra_kit::setting_row;
@@ -109,6 +108,7 @@ fn frame_style() -> container::Style {
 
 /// The dialog: the frame (centred, at most `FRAME`) and its two cards.
 pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    widgets::window_is(state.window_size.width);
     let cards = dir::row([nav(state, page, s), body(state, page, s)])
         .spacing(GAP)
         .height(Fill);
@@ -119,7 +119,8 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
         .max_width(FRAME.0)
         .max_height(FRAME.1)
         .style(|_| frame_style());
-    // (only the frame takes presses: one on the dim round it closes the dialog)
+    // (no close button, owner 2026-12-22: Esc or a press on the dim round the frame closes it;
+    // only the frame takes presses)
     container(opaque(frame)).padding(MARGIN).center(Fill).into()
 }
 
@@ -135,6 +136,7 @@ mod network_page;
 mod player_page;
 mod search;
 mod shortcuts_page;
+mod smart_page;
 mod widgets;
 
 use self::about_page::*;
@@ -149,6 +151,7 @@ use self::network_page::*;
 use self::player_page::*;
 use self::search::*;
 use self::shortcuts_page::*;
+pub use self::smart_page::{people_confirm, smart_section};
 use self::widgets::*;
 
 #[cfg(test)]
@@ -157,3 +160,6 @@ mod pages_tests;
 #[cfg(test)]
 #[path = "settings_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "settings_v02_tests.rs"]
+mod v02_tests;

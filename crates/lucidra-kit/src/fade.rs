@@ -29,8 +29,9 @@ use iced::{Color, Element, Point, Rectangle, Transformation, Vector, mouse};
 use super::themes::{Colours, Theme};
 use super::wrap;
 
-/// Opacity steps a fade is quantised to (1/32: below what the eye sees in a 140 ms fade).
-pub const STEPS: u8 = 32;
+/// Opacity steps a fade is quantised to (1/96: more than the frames of a 300 ms fade at 240 Hz has
+/// room for, so none repeats the one before; 1/32 stood still for frames at a time there).
+pub const STEPS: u8 = 96;
 
 /// How a scope moves its subtree's drawing: by `offset` (px), scaled by `scale` about `origin`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,6 +159,16 @@ pub fn alpha() -> f32 {
 /// A fade is open (something is drawn at less than full opacity).
 pub fn fading() -> bool {
     STEP.get() < STEPS
+}
+
+/// A picture at the open scope's opacity: every picture that can be inside a fade is made here
+/// (iced draws a picture at its own opacity, so one made with `iced::widget::image` stands there
+/// solid while the card around it is still coming in; owner 2026-12-23). `fade_tests` holds the
+/// app and the kit to it.
+pub fn picture(
+    handle: impl Into<iced::widget::image::Handle>,
+) -> iced::widget::Image<iced::widget::image::Handle> {
+    iced::widget::image(handle.into()).opacity(alpha())
 }
 
 /// `c` at the open scope's opacity (fixed tokens: the chrome's faces, a scrim).
@@ -399,6 +410,9 @@ pub struct Fader {
     /// How open at the last `set` / `tick` (past 1 a little while a spring settles).
     pos: f32,
     at: std::time::Instant,
+    /// A move was set with `set_when_drawn` and no frame has been drawn since: its clock starts
+    /// at the next `tick` (AC-OL-4).
+    armed: bool,
 }
 
 impl Fader {
@@ -408,6 +422,7 @@ impl Fader {
             shown: super::motion::Shown::at_rest(pace, on, now),
             pos: if on { 1.0 } else { 0.0 },
             at: now,
+            armed: false,
         }
     }
 
@@ -428,13 +443,31 @@ impl Fader {
         true
     }
 
+    /// [`Self::set`] for a move that must not start before it is seen (AC-OL-4): its clock begins
+    /// at the next `tick`, the first frame drawn after the event. The click's own update, the
+    /// first frame's layout, text shaping and glass (30-60 ms, more when cold) would otherwise come
+    /// out of the move's length, and its first drawn frame would be part-way there, a jump. Used
+    /// for the open grow, whose first frame is the heaviest of the session.
+    // ponytail: only the open grow asks for it; the other faders' first frames are cheap (opacity,
+    // small shifts). Make it the default of `set` if one of them shows the same jump, and give the
+    // tests that tick right after a `set` a first tick at the event's time.
+    pub fn set_when_drawn(&mut self, on: bool, now: std::time::Instant) -> bool {
+        let moved = self.set(on, now);
+        self.armed = moved && self.moving();
+        moved
+    }
+
     /// Show or hide at once (a chosen menu item: the result is seen immediately).
     pub fn jump(&mut self, on: bool, now: std::time::Instant) {
         *self = Fader::new(self.shown.pace(), on, now);
     }
 
-    /// A frame at `now`: the opacity steps on.
+    /// A frame at `now`: the opacity steps on. The first frame after a `set_when_drawn` is where
+    /// the move begins (AC-OL-4).
     pub fn tick(&mut self, now: std::time::Instant) {
+        if std::mem::take(&mut self.armed) {
+            self.shown.restart(now);
+        }
         self.pos = self.shown.at(now);
         self.at = now;
     }

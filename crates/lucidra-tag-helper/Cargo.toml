@@ -1,0 +1,23 @@
+[package]
+name = "lucidra-tag-helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The on-device tagging helper process (ADR 0022): its own executable so `nyra` does not link tract."
+
+[[bin]]
+name = "nyra-tag"
+path = "src/main.rs"
+
+[dependencies]
+# The helper's code (tract, the cached-thumbnail decode): the only crate that turns `infer` on.
+lucidra-tag = { path = "../lucidra-tag", features = ["infer"] }
+
+[dev-dependencies]
+# The test hooks of the helper (a fake model, a planted crash): the `nyra-tag` the tests spawn.
+lucidra-tag = { path = "../lucidra-tag", features = ["infer", "testing"] }
+lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
+lucidra-library = { path = "../lucidra-library" }
+libc = "0.2"

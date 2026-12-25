@@ -15,15 +15,15 @@ fn ac_bg_8_on_close_decides_for_every_input() {
     use OnClose::*;
     let song = Some(Item::Song);
     // (keep, item, tray) -> action
-    assert_eq!(on_close(true, song, true), Hide);
-    assert_eq!(on_close(true, song, false), Minimise);
-    assert_eq!(on_close(false, song, true), Quit);
-    assert_eq!(on_close(false, song, false), Quit);
+    assert_eq!(on_close(true, song, true, false), Hide);
+    assert_eq!(on_close(true, song, false, false), Minimise);
+    assert_eq!(on_close(false, song, true, false), Quit);
+    assert_eq!(on_close(false, song, false, false), Quit);
     for tray in [true, false] {
-        assert_eq!(on_close(true, None, tray), Quit);
-        assert_eq!(on_close(true, Some(Item::Video), tray), Quit);
-        assert_eq!(on_close(false, Some(Item::Video), tray), Quit);
-        assert_eq!(on_close(false, None, tray), Quit);
+        assert_eq!(on_close(true, None, tray, false), Quit);
+        assert_eq!(on_close(true, Some(Item::Video), tray, false), Quit);
+        assert_eq!(on_close(false, Some(Item::Video), tray, false), Quit);
+        assert_eq!(on_close(false, None, tray, false), Quit);
     }
 }
 
@@ -130,8 +130,13 @@ fn ac_bg_2_close_with_nothing_loaded_quits() {
 #[test]
 fn ac_bg_3_switch_off_makes_close_quit_with_the_teardown() {
     let (mut s, media, _, id) = app(true);
-    let _ = s.update(Message::KeepPlaying(false));
-    assert!(!s.settings.player.background_music);
+    let _ = s.update(Message::Prefs(crate::prefs::Msg::Close(
+        lucidra_core::settings_v02::Close::Quit,
+    )));
+    assert_eq!(
+        s.settings.general.close(),
+        lucidra_core::settings_v02::Close::Quit
+    );
     let _ = s.update(Message::CloseRequested(id));
     assert!(!s.bg.hidden);
     assert!(!s.os_media.registered());
@@ -182,4 +187,46 @@ fn ac_bg_6_the_song_ending_while_hidden_keeps_the_app_running() {
         s.bg.hidden,
         "still hidden, still running (ponytail: quit from the tray)"
     );
+}
+
+/// AC-SET2-2: Keep in tray hides while a song plays; Quit always quits (and with nothing loaded
+/// Keep in tray quits too, so a staged update installs).
+#[test]
+fn ac_set2_2_close_choice_decides_the_close() {
+    use lucidra_core::settings_v02::Close;
+    let (mut s, _, _, id) = app(true);
+    assert_eq!(s.settings.general.close(), Close::Tray);
+    let _ = s.update(Message::Prefs(crate::prefs::Msg::Close(Close::Quit)));
+    let _ = s.update(Message::CloseRequested(id));
+    assert!(!s.bg.hidden, "Quit always quits");
+    let (mut s, _, _, id) = app(true);
+    let _ = s.update(Message::CloseRequested(id));
+    assert!(s.bg.hidden, "Keep in tray hides while a song is loaded");
+}
+
+/// AC-SET2-2: `--tray` (the log-in entry) starts with the window hidden behind the tray.
+#[test]
+fn ac_set2_2_a_tray_start_hides_the_window_that_opens() {
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.bg.pretend = true;
+    s.tray_start = true;
+    let _ = s.update(Message::Opened(window::Id::unique()));
+    assert!(s.bg.hidden && !s.tray_start);
+    // a normal start shows it
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.bg.pretend = true;
+    let _ = s.update(Message::Opened(window::Id::unique()));
+    assert!(!s.bg.hidden);
+}
+
+/// AC-TAG-11: a tagging run the user wants kept going keeps the process like a song does (the tray
+/// where there is one, a minimised window where there is not); without it, closing quits.
+#[test]
+fn ac_tag_11_close_keeps_the_process_for_a_background_run() {
+    use OnClose::*;
+    assert_eq!(on_close(false, None, true, true), Hide);
+    assert_eq!(on_close(false, None, false, true), Minimise);
+    assert_eq!(on_close(false, None, true, false), Quit);
+    assert_eq!(on_close(true, Some(Item::Video), true, false), Quit);
+    assert_eq!(on_close(true, Some(Item::Song), true, false), Hide);
 }

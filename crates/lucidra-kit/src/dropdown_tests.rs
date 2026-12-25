@@ -373,12 +373,30 @@ fn ac_ml_8_the_menu_asks_for_no_frames_when_motion_is_reduced() {
     for ask in [&first, &frame] {
         assert_eq!(*ask, window::RedrawRequest::Wait, "reduced: no frame");
     }
-    let (_, done) = send(
+    let (c, done) = send(
         Event::Window(window::Event::RedrawRequested(t + Duration::from_secs(3))),
         at,
         cache,
     );
     assert_eq!(done, window::RedrawRequest::Wait, "settled: no frame asked");
+    // Esc closes the open list, and says so, once; the next Esc is somebody else's
+    use iced::keyboard::{self, key};
+    let esc = || {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key::Named::Escape),
+            modified_key: keyboard::Key::Named(key::Named::Escape),
+            physical_key: key::Physical::Code(key::Code::Escape),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        })
+    };
+    assert!(!super::took_escape());
+    let (c, _) = send(esc(), at, c);
+    assert!(super::took_escape() && !super::took_escape());
+    let _ = send(esc(), at, c);
+    assert!(!super::took_escape(), "the list was closed");
     crate::motion::set_reduced(false);
 }
 

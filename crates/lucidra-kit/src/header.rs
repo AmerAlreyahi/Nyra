@@ -34,10 +34,6 @@ pub enum Caption {
 const PAD: f32 = 14.0;
 const LOGO_GAP: f32 = 10.0;
 
-/// Where a menu bar's first opener starts, from the header's start edge (what
-/// a menu hung under an opener aligns to).
-pub const MENU_X: f32 = PAD + size::ICON + LOGO_GAP;
-
 pub fn regular<'a, Message: Clone + 'a>(
     logo: image::Handle,
     title: &'a str,
@@ -46,28 +42,6 @@ pub fn regular<'a, Message: Clone + 'a>(
     on: impl Fn(Caption) -> Message,
 ) -> Element<'a, Message> {
     bar(logo, None, title, false, None, status, maximise, on)
-}
-
-/// `regular` with `chip` (the version) after the title (Settings round 2).
-pub fn regular_with_chip<'a, Message: Clone + 'a>(
-    logo: image::Handle,
-    title: &'a str,
-    chip: Element<'a, Message>,
-    status: impl Into<Element<'a, Message>>,
-    maximise: Option<bool>,
-    on: impl Fn(Caption) -> Message,
-) -> Element<'a, Message> {
-    bar_sized(
-        super::tokens::settings::HEADER,
-        logo,
-        None,
-        title,
-        false,
-        Some(chip),
-        status,
-        maximise,
-        on,
-    )
 }
 
 /// `regular` with a menu bar (`menu`) between the logo and the title (Studio:
@@ -124,7 +98,9 @@ fn bar_sized<'a, Message: Clone + 'a>(
     const STATUS_GAP: f32 = 8.0;
     const DOT: f32 = 6.0;
     const GLYPH: f32 = 12.0;
-    let mark = image(logo).width(size::ICON).height(size::ICON);
+    let mark = super::fade::picture(logo)
+        .width(size::ICON)
+        .height(size::ICON);
     let name_text = text(title)
         .size(12)
         .font(weight(Weight::Semibold))
@@ -310,8 +286,6 @@ pub struct WindowButtonNames<'a> {
 pub const WINDOW_BUTTON: (f32, f32) = (40.0, 32.0);
 /// Between two window buttons.
 pub const WINDOW_BUTTON_GAP: f32 = 2.0;
-/// The three window buttons side by side.
-pub const WINDOW_BUTTONS_W: f32 = 3.0 * WINDOW_BUTTON.0 + 2.0 * WINDOW_BUTTON_GAP;
 
 fn rounded_caption<'a, Message: Clone + 'a>(
     glyph: Icon,
@@ -431,28 +405,6 @@ fn edges<'a, Message: Clone + 'a>(on: &impl Fn(Event) -> Message) -> Element<'a,
         corner(Direction::SouthEast, Down),
     ];
     column![top, middle, bottom].into()
-}
-
-/// What a header keeps clear on each side of the window's middle for a centred part: the title and the
-/// logo at the left, the caption buttons (and a status) at the right; the same both sides, so the part
-/// is centred on the window itself.
-pub const CENTRE_MARGIN: f32 = 200.0;
-
-/// `header` with `centre` EXACTLY on the window's middle, as wide as `widest` and narrower when the window
-/// is (never reaching the title or the buttons): a layer over the whole header that takes only the
-/// presses of the part itself. `margin`: what it keeps clear on each side (at least `CENTRE_MARGIN`); the part
-/// narrows (the window's smallest width leaves it 100 px) before it would reach anything.
-pub fn with_centre<'a, Message: 'a>(
-    header: Element<'a, Message>,
-    centre: Element<'a, Message>,
-    widest: f32,
-    margin: f32,
-) -> Element<'a, Message> {
-    let part = container(centre).max_width(widest).width(Fill);
-    let layer = container(part).padding([0.0, margin]).center(Fill);
-    stack![header, layer]
-        .height(super::tokens::settings::HEADER)
-        .into()
 }
 
 #[cfg(test)]

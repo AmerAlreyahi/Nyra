@@ -69,11 +69,41 @@ impl VideoEngine for Fake {
     fn set_subtitle_position(&self, percent: u32) {
         self.log(format!("sub-pos {percent}"));
     }
+    fn set_subtitle_delay(&self, secs: f64) {
+        self.log(format!("sub-delay {secs}"));
+    }
+    fn set_subtitle_scale(&self, scale: f64) {
+        self.log(format!("sub-scale {scale}"));
+    }
     fn set_view(&self, view: lucidra_player::View) {
         self.log(format!(
             "view {:?} {:.3} {:.3} {:.3}",
             view.size, view.zoom, view.pan.0, view.pan.1
         ));
+    }
+    fn set_second_subtitle(&self, id: Option<i64>) {
+        self.log(format!("sid2 {id:?}"));
+    }
+    fn set_subtitle_style(&self, style: &lucidra_core::film::SubStyle) {
+        self.log(format!("sub-style {style:?}"));
+    }
+    fn set_look(&self, look: &lucidra_core::film::Look, smooth: bool) {
+        self.log(format!("look {look:?} {smooth}"));
+    }
+    fn set_equaliser(&self, gains: Option<lucidra_core::film::Gains>) {
+        self.log(format!("eq {gains:?}"));
+    }
+    fn set_audio_delay(&self, secs: f64) {
+        self.log(format!("audio-delay {secs}"));
+    }
+    fn set_audio_device(&self, name: &str) {
+        self.log(format!("audio-device {name}"));
+    }
+    fn watch_devices(&self) {
+        self.log("devices".into());
+    }
+    fn save_picture(&self, to: &Path) {
+        self.log(format!("save {}", to.display()));
     }
     fn want_position(&self, wanted: bool) {
         self.wanted
@@ -135,6 +165,33 @@ fn ac_video_1_open_loads_the_film_playing_and_makes_the_engine_once() {
     assert_eq!(calls(&fake), ["load b.mkv 0 false"]);
 }
 
+/// Owner, 2026-12-24: the engine opens the film while the window is still being made. Then it is only
+/// let go, not asked again; another film, or the same from another place, is loaded as ever.
+#[test]
+fn an_engine_that_opens_the_film_already_is_not_asked_again() {
+    let mut s = Settings::default();
+    let asked = |name: &str, start: f64| {
+        Some(Asked {
+            path: PathBuf::from(format!("/films/{name}")),
+            start,
+            paused: false,
+        })
+    };
+    for (film, want) in [
+        (asked("a.mkv", 0.0), "pause false"),
+        (asked("b.mkv", 0.0), "load a.mkv 0 false"),
+        (asked("a.mkv", 9.0), "load a.mkv 0 false"),
+        (None, "load a.mkv 0 false"),
+    ] {
+        let mut v = Video::default();
+        let _ = v.open(PathBuf::from("/films/a.mkv"), &mut s);
+        let (fake, g) = (Arc::new(Fake::default()), v.generation);
+        let started = Msg::Started(g, Ok(Engine(fake.clone(), film.clone())));
+        send(&mut v, started, &mut s);
+        assert_eq!(calls(&fake), [want], "{film:?}");
+    }
+}
+
 #[test]
 fn ac_video_2_a_stale_engine_and_stale_events_are_dropped() {
     let mut s = Settings::default();
@@ -156,7 +213,7 @@ fn ac_video_2_a_stale_engine_and_stale_events_are_dropped() {
     );
     assert!(v.generation > g);
     let late = Arc::new(Fake::default());
-    send(&mut v, Msg::Started(g, Ok(Engine(late))), &mut s);
+    send(&mut v, Msg::Started(g, Ok(Engine(late, None))), &mut s);
     assert!(
         v.engine.is_none(),
         "an engine made for a closed Player is dropped"
@@ -164,7 +221,7 @@ fn ac_video_2_a_stale_engine_and_stale_events_are_dropped() {
 }
 
 #[test]
-fn ac_video_3_the_chrome_hides_after_idle_but_not_while_paused_over_or_in_a_menu() {
+fn ac_video_3_the_chrome_hides_after_idle_but_not_while_over_or_in_a_menu() {
     let mut s = Settings::default();
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
     assert!(v.chrome && v.may_hide());
@@ -182,11 +239,13 @@ fn ac_video_3_the_chrome_hides_after_idle_but_not_while_paused_over_or_in_a_menu
     assert!(!v.chrome);
     send(&mut v, Msg::Moved(Point::new(112.0, 100.0)), &mut s);
     assert!(v.chrome);
-    for hold in [
-        Msg::Engine(VideoEvent::Paused(true)),
-        Msg::Over(region::CARD, true),
-        Msg::Menu(Menu::Speed),
-    ] {
+    // paused it hides too (owner 2026-12-23: a still frame can be looked at bare)
+    let (mut p, _f) = playing("a.mkv", 100.0, &mut s);
+    send(&mut p, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+    p.idle_since(t0);
+    send(&mut p, Msg::Beat(t0 + IDLE), &mut s);
+    assert!(!p.chrome && !p.needs_beat());
+    for hold in [Msg::Over(region::CARD, true), Msg::Menu(Menu::More)] {
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, hold, &mut s);
         v.idle_since(t0);
@@ -195,7 +254,7 @@ fn ac_video_3_the_chrome_hides_after_idle_but_not_while_paused_over_or_in_a_menu
     }
     // a menu picked under the pointer: its hover goes with it, the chrome may hide again
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
-    send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+    send(&mut v, Msg::Menu(Menu::More), &mut s);
     send(&mut v, Msg::Over(region::MENU, true), &mut s);
     send(&mut v, Msg::Speed(2.0), &mut s);
     assert!(!v.over.any() && v.may_hide());
@@ -249,7 +308,6 @@ fn ac_uxf_1_the_video_chrome_stays_while_used() {
             fine: false,
         }),
         Msg::Speed(1.5),
-        Msg::StagePress,
     ] {
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         v.idle_since(t0 - IDLE * 3);
@@ -379,7 +437,7 @@ fn ac_video_4_the_keys_map_and_ignore_what_a_widget_took() {
         (".", Key::Frame { forward: true }),
         ("]", Key::Faster),
         ("\\", Key::NormalSpeed),
-        ("c", Key::SubtitleMenu),
+        ("c", Key::Captions),
         ("v", Key::NextSubtitle),
         ("a", Key::AudioMenu),
         ("f", Key::Fullscreen),
@@ -442,7 +500,7 @@ fn ac_video_6_speed_steps_within_the_range() {
         send(&mut v, Msg::Key(Key::Slower), &mut s);
     }
     assert_eq!(v.speed, SPEED_MIN);
-    send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+    send(&mut v, Msg::Menu(Menu::More), &mut s);
     send(&mut v, Msg::Speed(1.5), &mut s);
     assert_eq!(v.menu, None, "picking closes the menu");
     assert_eq!(calls(&f).last().unwrap(), "speed 1.5");
@@ -489,14 +547,17 @@ fn ac_video_7_tracks_menus_and_v_cycles_with_off() {
     );
     assert_eq!(v.next_subtitle(), None, "Off after the last");
     send(&mut v, Msg::Key(Key::NextSubtitle), &mut s);
-    send(&mut v, Msg::Key(Key::SubtitleMenu), &mut s);
+    send(&mut v, Msg::Menu(Menu::Subtitles), &mut s);
     assert_eq!(v.menu, Some(Menu::Subtitles));
     send(&mut v, Msg::Key(Key::AudioMenu), &mut s);
     assert_eq!(v.menu, Some(Menu::Audio), "one menu at a time");
     send(&mut v, Msg::Audio(Some(2)), &mut s);
     assert_eq!(v.menu, None);
     v.add_subtitle(Path::new("/films/a.en.srt"));
-    assert_eq!(calls(&f), ["sid None", "aid Some(2)", "sub-add a.en.srt"]);
+    assert_eq!(
+        calls(&f),
+        ["sid None", "devices", "aid Some(2)", "sub-add a.en.srt"]
+    );
 }
 
 #[test]
@@ -785,35 +846,34 @@ fn breaker10_an_audio_only_file_shows_the_error_card() {
     assert!(calls(&f).contains(&"stop".to_string()), "its sound stops");
 }
 
-/// AC-UXF-5: a single click plays / pauses; a double click is fullscreen and leaves the
-/// playback as it was.
+/// Owner 2026-12-23 (was AC-UXF-5): a click on the picture never plays or pauses; two are full
+/// screen and back, the playback untouched.
 #[test]
-fn ac_uxf_5_a_click_toggles_and_a_double_click_does_not() {
+fn owner_2026_12_23_a_click_never_pauses_and_a_double_click_is_full_screen() {
     let mut s = Settings::default();
     let (mut v, f) = playing("a.mkv", 100.0, &mut s);
     send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(calls(&f), ["pause true"], "one click pauses");
-    // (the engine reports it, then a lone click later plays again)
-    send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
-    v.last_press = None;
+    assert!(!v.chrome && v.away && !v.fullscreen, "one click hides them");
     send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(calls(&f), ["pause false"], "and plays");
-    // a double click: the first toggled, the second puts it back and goes fullscreen
-    send(&mut v, Msg::Engine(VideoEvent::Paused(false)), &mut s);
-    v.last_press = None;
-    send(&mut v, Msg::StagePress, &mut s);
-    send(&mut v, Msg::StagePress, &mut s);
-    assert_eq!(
-        calls(&f),
-        ["pause true", "pause false"],
-        "net: still playing"
+    assert!(
+        v.fullscreen && v.chrome,
+        "two: full screen, the controls as they were"
     );
-    assert!(v.fullscreen);
+    send(&mut v, Msg::StagePress, &mut s);
+    assert!(v.fullscreen, "a third click is a first again");
+    send(&mut v, Msg::StagePress, &mut s);
+    assert!(!v.fullscreen, "and back");
+    // two slow clicks are not a double click
+    send(&mut v, Msg::StagePress, &mut s);
+    v.last_press = Some(Instant::now() - DOUBLE_CLICK * 2);
+    send(&mut v, Msg::StagePress, &mut s);
+    assert!(!v.fullscreen);
     // the click that closes a menu closes it only
     v.last_press = None;
-    send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+    send(&mut v, Msg::Menu(Menu::More), &mut s);
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.menu.is_none() && calls(&f).is_empty());
+    assert!(v.menu.is_none() && v.last_press.is_none());
+    assert!(calls(&f).is_empty(), "the film played on all along");
 }
 
 /// AC-UXF-5: the wheel is the volume (with an indicator that goes by itself), Shift+wheel
@@ -914,29 +974,28 @@ fn ac_uxf_5_a_hostile_wheel_delta_changes_nothing_dangerous() {
     assert!(v.wheel_px.is_finite(), "the remainder stays a number");
 }
 
-/// AC-UXF-5 (break B6): a double click on an ended film or over the resume card does not
-/// replay or throw the saved place away: the second click puts both back.
+/// AC-UXF-5 (break B6): clicks on an ended film or over the resume card neither replay nor throw
+/// the saved place away.
 #[test]
-fn ac_uxf_5_a_double_click_keeps_the_ended_state_and_the_resume_card() {
+fn ac_uxf_5_clicks_keep_the_ended_state_and_the_resume_card() {
     let mut s = Settings::default();
     let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
     send(&mut v, Msg::Engine(VideoEvent::Position(100.0)), &mut s);
     send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
     send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
-    assert!(v.ended);
-    v.last_press = None;
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(!v.ended, "one click replays");
+    assert!(v.ended, "one click");
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.ended && v.fullscreen, "a double click is fullscreen only");
+    assert!(v.ended && v.fullscreen, "two");
     // the resume card
     let mut s = Settings::default();
     s.video.remember("/films/r.mkv", Some(60.0));
-    let (mut v, _f) = playing("r.mkv", 100.0, &mut s);
-    assert!(v.resume_shown());
+    let (mut v, f) = playing("r.mkv", 100.0, &mut s);
     send(&mut v, Msg::StagePress, &mut s);
+    assert!(v.resume_shown(), "one click: the card stays");
     send(&mut v, Msg::StagePress, &mut s);
-    assert!(v.resume_shown() && v.fullscreen, "the card stays");
+    assert!(v.resume_shown() && v.fullscreen, "two: too");
+    assert!(calls(&f).is_empty());
 }
 
 /// AC-UXF-5 (break B9): a film with no audio or subtitle track still takes the remembered
@@ -1190,4 +1249,263 @@ fn ac_rot_1_the_subtitle_lift_uses_the_turned_shape() {
         upright,
         "portrait is taller than the stage: no bar to lift over"
     );
+}
+
+/// AC-VIDEO-9 (player review 1): while the resume card shows, play in any form is Resume; only
+/// Start over plays from 0, so the saved place is not lost.
+#[test]
+fn ac_video_9_play_on_the_resume_card_resumes() {
+    for msg in [Msg::Key(Key::PlayPause), Msg::PlayPause] {
+        let mut s = Settings::default();
+        s.video.remember("/films/r.mkv", Some(60.0));
+        let (mut v, f) = playing("r.mkv", 100.0, &mut s);
+        assert!(v.resume_shown());
+        send(&mut v, msg.clone(), &mut s);
+        assert_eq!(calls(&f), ["seek 60 true", "pause false"], "{msg:?}");
+        assert!(v.resume.is_none() && v.position == 60.0, "{msg:?}");
+        // left at once: the place is still there
+        let _ = v.close(&mut s);
+        assert_eq!(s.video.resume_at("/films/r.mkv"), Some(60.0), "{msg:?}");
+    }
+}
+
+/// AC-VIDEO-4 (player review 4): a key seek and an A-B point count from where the film is now,
+/// not from the last whole-second report; paused, the report is exact.
+#[test]
+fn ac_video_4_keys_count_from_the_estimated_position() {
+    let mut s = Settings::default();
+    let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+    let shift_on = Msg::Key(Key::Seek {
+        forward: true,
+        fine: true,
+    });
+    let target = |f: &Fake| -> f64 {
+        let c = calls(f);
+        let seek = c.iter().find(|c| c.starts_with("seek ")).unwrap();
+        seek.split(' ').nth(1).unwrap().parse().unwrap()
+    };
+    let wait = || std::thread::sleep(Duration::from_millis(400));
+    send(&mut v, Msg::Engine(VideoEvent::Position(50.0)), &mut s);
+    wait();
+    send(&mut v, shift_on.clone(), &mut s);
+    let t = target(&f);
+    assert!((51.4..52.2).contains(&t), "{t}");
+    // twice the speed, twice the distance
+    v.speed = 2.0;
+    send(&mut v, Msg::Engine(VideoEvent::Position(20.0)), &mut s);
+    wait();
+    send(&mut v, Msg::AbLoop(abloop::Action::CycleAb), &mut s);
+    let a = v.abloop.a.unwrap();
+    assert!((20.8..22.1).contains(&a), "{a}");
+    // never more than one report's worth (a stalled or buffering film), never past the end
+    v.speed = 1.0;
+    send(&mut v, Msg::Engine(VideoEvent::Position(30.0)), &mut s);
+    std::thread::sleep(Duration::from_millis(1500));
+    f.take();
+    send(&mut v, shift_on.clone(), &mut s);
+    let t = target(&f);
+    assert!((31.9..=32.0).contains(&t), "{t}");
+    // paused: exactly the report; unpausing does not count the pause
+    send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+    send(&mut v, Msg::Engine(VideoEvent::Position(40.0)), &mut s);
+    wait();
+    f.take();
+    send(&mut v, shift_on.clone(), &mut s);
+    assert_eq!(target(&f), 41.0);
+    send(&mut v, Msg::Engine(VideoEvent::Position(40.0)), &mut s);
+    wait();
+    send(&mut v, Msg::Engine(VideoEvent::Paused(false)), &mut s);
+    f.take();
+    send(&mut v, shift_on, &mut s);
+    assert_eq!(target(&f), 41.0);
+}
+
+/// AC-VIDEO-5 (player review 5): the volume and mute keys show the volume indicator.
+#[test]
+fn ac_video_5_volume_keys_show_the_indicator() {
+    for key in [Key::VolumeUp, Key::VolumeDown, Key::Mute] {
+        let mut s = Settings::default();
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        send(&mut v, Msg::Key(key), &mut s);
+        assert!(v.volume_note.is_some(), "{key:?}");
+    }
+}
+
+/// Owner 2026-12-23 (as VLC): a click or H hides the controls and the pointer at once; the mouse
+/// moved, a click or H brings them back. (The Viewer: the same rule, `crate::hide`.)
+#[test]
+fn owner_2026_12_23_a_click_hides_and_a_move_shows() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    for hide in [Msg::StagePress, Msg::Key(Key::Hide), Msg::Hide] {
+        send(&mut v, Msg::Moved(Point::new(600.0, 300.0)), &mut s);
+        v.last_press = None;
+        send(&mut v, hide.clone(), &mut s);
+        assert!(!v.chrome && !v.needs_beat(), "{hide:?}: away, no clock");
+        send(&mut v, Msg::Moved(Point::new(610.0, 306.0)), &mut s);
+        assert!(!v.chrome, "{hide:?}: a shaking hand is no move");
+        send(&mut v, Msg::Moved(Point::new(660.0, 330.0)), &mut s);
+        assert!(v.chrome && !v.away, "{hide:?}: a move shows them");
+    }
+    // a click while hidden, and H, bring them back
+    for back in [Msg::StagePress, Msg::Key(Key::Hide)] {
+        send(&mut v, Msg::Hide, &mut s);
+        v.last_press = None;
+        send(&mut v, back, &mut s);
+        assert!(v.chrome && !v.away);
+    }
+}
+
+/// Owner's approved design, 2026-12-23: a key says what it did, with the controls away too.
+#[test]
+fn design_a_a_key_answers_in_a_few_words() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 7200.0, &mut s);
+    v.position = 100.0;
+    v.position_at = None;
+    v.tracks = vec![track(TrackKind::Subtitle, 1, false)];
+    v.labels = vec!["English".into()];
+    let seek = |forward, fine| Key::Seek { forward, fine };
+    for (key, says) in [
+        (seek(true, false), "\u{2066}+5 s · 0:01:45\u{2069}"),
+        (seek(false, true), "\u{2066}\u{2212}1 s · 0:01:44\u{2069}"),
+        (
+            Key::Jump { forward: true },
+            "\u{2066}+10 s · 0:01:54\u{2069}",
+        ),
+        (Key::Faster, "1.25×"),
+        (Key::NextSubtitle, "Subtitles: English"),
+        (Key::LoopFile, "Loop this video: On"),
+    ] {
+        send(&mut v, Msg::Key(key), &mut s);
+        assert_eq!(v.said.as_deref(), Some(says), "{key:?}");
+        assert!(v.volume_note.is_some());
+    }
+    // the volume takes the place back, and the line goes by itself
+    send(&mut v, Msg::Key(Key::VolumeUp), &mut s);
+    assert!(v.said.is_none() && v.volume_note.is_some());
+    send(&mut v, Msg::Key(Key::Faster), &mut s);
+    send(
+        &mut v,
+        Msg::Beat(Instant::now() + VOLUME_NOTE_FOR * 2),
+        &mut s,
+    );
+    assert!(v.said.is_none() && v.volume_note.is_none());
+}
+
+/// The loading sign: not for a normal open or seek, yes for a slow one and for a film that stops
+/// getting its data; never at rest (no beat then).
+#[test]
+fn design_a_the_loading_sign_waits_half_a_second() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    let now = Instant::now();
+    assert!(!v.loading(now + WAIT_SHOWN * 4), "loaded: no wait");
+    send(&mut v, Msg::Engine(VideoEvent::Waiting(true)), &mut s);
+    assert!(!v.loading(Instant::now()) && v.needs_beat());
+    assert!(v.loading(Instant::now() + WAIT_SHOWN));
+    send(&mut v, Msg::Engine(VideoEvent::Waiting(false)), &mut s);
+    assert!(!v.loading(Instant::now() + WAIT_SHOWN));
+    // the same place a second later, playing: stalled; it moves on: not
+    send(&mut v, Msg::Engine(VideoEvent::Position(5.0)), &mut s);
+    v.position_at = Some(Instant::now() - Duration::from_secs(1));
+    send(&mut v, Msg::Engine(VideoEvent::Position(5.0)), &mut s);
+    assert!(v.loading(Instant::now() + WAIT_SHOWN), "stalled");
+    send(&mut v, Msg::Engine(VideoEvent::Position(6.0)), &mut s);
+    assert!(!v.loading(Instant::now() + WAIT_SHOWN));
+    // a new film: waiting until it is loaded
+    let _ = v.open(PathBuf::from("/films/slow.mkv"), &mut s);
+    assert!(v.loading(Instant::now() + WAIT_SHOWN));
+}
+
+/// Subtitle timing goes in 0.1 s steps and is the film's; the size is every film's.
+#[test]
+fn design_a_subtitle_timing_and_size() {
+    use lucidra_core::settings_v02::SubSize;
+    let mut s = Settings::default();
+    let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+    let _ = calls(&f);
+    for _ in 0..3 {
+        send(&mut v, Msg::SubDelay(true), &mut s);
+    }
+    send(&mut v, Msg::SubDelay(false), &mut s);
+    assert_eq!(v.sub_delay, 0.2);
+    send(&mut v, Msg::SubSize(SubSize::Large), &mut s);
+    assert_eq!(
+        calls(&f),
+        [
+            "sub-delay 0.1",
+            "sub-delay 0.2",
+            "sub-delay 0.3",
+            "sub-delay 0.2",
+            "sub-scale 1.35"
+        ]
+    );
+    assert_eq!(s.video.sub_size, SubSize::Large);
+    // the next film: its own timing (none), the same size (the engine has it already)
+    let _ = v.open(PathBuf::from("/films/b.mkv"), &mut s);
+    let c = calls(&f);
+    assert!(c.contains(&"sub-delay 0".to_string()), "{c:?}");
+    assert!(!c.iter().any(|x| x.starts_with("sub-scale")), "{c:?}");
+}
+
+/// The preview names the chapter under the pointer.
+#[test]
+fn design_a_chapters_reach_the_seek_bar() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    let list = vec![
+        (0.0, Some("One".into())),
+        (40.0, None),
+        (60.0, Some("Three".into())),
+    ];
+    send(&mut v, Msg::Engine(VideoEvent::Chapters(list)), &mut s);
+    assert_eq!(v.chapter_at(10.0), Some("One"));
+    assert_eq!(v.chapter_at(50.0), None);
+    assert_eq!(v.chapter_at(99.0), Some("Three"));
+}
+
+/// Owner 2026-12-23 (familiar keys): C turns the subtitles on (the preferred track) and off, 0–9
+/// go to that many tenths, Ctrl+arrows to the chapters (a minute without any), I to the small
+/// player.
+#[test]
+fn owner_2026_12_23_familiar_keys_act() {
+    let mut s = Settings::default();
+    s.video.sub_lang = "ara".into();
+    let (mut v, f) = playing("a.mkv", 1000.0, &mut s);
+    let sub = |id, lang: &str, on| Track {
+        lang: Some(lang.into()),
+        ..track(TrackKind::Subtitle, id, on)
+    };
+    v.tracks = vec![sub(1, "eng", false), sub(2, "ara", false)];
+    v.labels = vec!["English".into(), "العربية".into()];
+    let _ = calls(&f);
+    send(&mut v, Msg::Key(Key::Captions), &mut s);
+    assert_eq!(calls(&f), ["sid Some(2)"]);
+    assert_eq!(v.said.as_deref(), Some("Subtitles: العربية"));
+    v.tracks[1].selected = true;
+    send(&mut v, Msg::Key(Key::Captions), &mut s);
+    assert_eq!(calls(&f), ["sid None"]);
+    assert_eq!(v.said.as_deref(), Some("Subtitles: Off"));
+    // tenths
+    send(&mut v, Msg::Key(Key::Tenth(3)), &mut s);
+    assert_eq!(v.position, 300.0);
+    // no chapters: a minute
+    v.paused = true;
+    send(&mut v, Msg::Key(Key::Chapter { forward: true }), &mut s);
+    assert_eq!(v.position, 360.0);
+    // chapters: on, this one's start, then the one before
+    v.chapters = vec![(0.0, None), (200.0, Some("Two".into())), (500.0, None)];
+    let go = |v: &mut Video, forward, s: &mut Settings| {
+        send(v, Msg::Key(Key::Chapter { forward }), s);
+        v.position
+    };
+    assert_eq!(go(&mut v, true, &mut s), 500.0);
+    assert_eq!(go(&mut v, true, &mut s), 500.0, "the last one");
+    assert_eq!(go(&mut v, false, &mut s), 200.0);
+    assert!(v.said.as_deref().is_some_and(|w| w.starts_with("Two")));
+    v.position = 240.0;
+    assert_eq!(go(&mut v, false, &mut s), 200.0, "its own start first");
+    send(&mut v, Msg::Key(Key::Mini), &mut s);
+    assert!(v.mini);
 }

@@ -14,7 +14,8 @@ impl State {
     /// The search field holds a query and the library has something to search: the Search page
     /// shows instead of the page of the route (Esc or an empty field brings that page back).
     pub fn searching(&self) -> bool {
-        self.library.searching() && !self.library.empty()
+        // (or a link to play, which needs no library: AC-PF-15)
+        (self.library.searching() && !self.library.empty()) || self.search_link().is_some()
     }
 
     /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
@@ -32,6 +33,11 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
+            Route::Category(_) | Route::Person(_)
+                if !self.library.category.ord.order.is_empty() =>
+            {
+                Some(Which::Category)
+            }
             _ => None,
         }
     }
@@ -47,13 +53,11 @@ impl State {
         let mode = self.shape_of(which);
         let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
             let width = crate::view::library::grid_width(self.content_width(), true).floor();
-            (
-                w,
-                self.library.generation,
-                self.library.filter,
-                mode,
-                width as u32,
-            )
+            let filter = match w {
+                Which::Category => self.library.category.filter,
+                _ => self.library.filter,
+            };
+            (w, self.library.generation, filter, mode, width as u32)
         });
         let before = std::mem::replace(&mut self.grid_seen, seen);
         let (Some(before), Some(seen)) = (before, seen) else {
@@ -98,6 +102,11 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
+            Route::Category(_) | Route::Person(_)
+                if !self.library.category.ord.order.is_empty() =>
+            {
+                Some(Which::Category)
+            }
             _ => None,
         }
     }
@@ -251,24 +260,7 @@ impl State {
     }
 
     /// A message for the library; what it asks of the app (open, save) is done here.
-    /// The indexing line follows the library's progress: it appears with the first scan event,
-    /// its bar glides to each new share, and the line fades out when the scan is idle.
-    pub fn sync_indexing(&mut self) {
-        let now = self.now;
-        match self.library.progress.clone() {
-            Some(p) => {
-                self.index_share.set([p.share()], now);
-                match self.indexing.on() {
-                    true => self.indexing.refresh(p),
-                    false => self.indexing.show(p, now),
-                }
-            }
-            None if self.indexing.on() => self.indexing.hide(now),
-            None => {}
-        }
-    }
-
-    pub(super) fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+    pub(crate) fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         // (a year card's cover opens nothing: it zooms to that year's months)
         if let library::Msg::Open(item, _, library::From::Cover) = msg {
             return match self
@@ -279,6 +271,46 @@ impl State {
                 None => Task::none(),
             };
         }
+        // (naming a person: the field takes the keyboard at once)
+        if let library::Msg::People(library::people::PeopleMsg::StartName(_)) = msg {
+            self.library.update_people_only(msg);
+            return iced::widget::operation::focus(crate::view::people::NAME_FIELD);
+        }
+        if let library::Msg::Smart(m) = msg {
+            let out = self.library.smart.update(m, &mut self.settings.smart);
+            for cmd in out.cmds {
+                self.library.send(cmd);
+            }
+            if out.save {
+                self.remember();
+            }
+            return Task::none();
+        }
+        // (a run that ends while the window is hidden for it: nothing keeps the process now)
+        let ended = matches!(
+            msg,
+            library::Msg::In(library::Inbox::Tag(
+                lucidra_library::tagging::driver::Event::Finished { .. }
+                    | lucidra_library::tagging::driver::Event::Stopped { .. }
+                    | lucidra_library::tagging::driver::Event::Failed { .. }
+                    | lucidra_library::tagging::driver::Event::ModelBad(_)
+            ))
+        );
+        // (what the pill, the notices and the Storage row follow: fed after the library took it)
+        let event = match &msg {
+            library::Msg::In(library::Inbox::Event(
+                e @ (lucidra_library::Event::Progress(_)
+                | lucidra_library::Event::Idle
+                | lucidra_library::Event::WriteFailed(_)
+                | lucidra_library::Event::Unreadable { .. }
+                | lucidra_library::Event::SidecarProgress { .. }
+                | lucidra_library::Event::SidecarIdle
+                | lucidra_library::Event::SidecarFailed { .. }
+                | lucidra_library::Event::Roots(_)
+                | lucidra_library::Event::Catalog(_)),
+            )) => Some(e.clone()),
+            _ => None,
+        };
         let before = (self.library.filter, self.settings.library.layout);
         let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
@@ -288,8 +320,19 @@ impl State {
         if fx.save {
             self.remember();
         }
-        self.sync_indexing();
         let task = task.map(Message::Library);
+        let status = match event {
+            Some(e) => self.feed_library(e),
+            None => Task::none(),
+        };
+        let task = if ended && self.bg.hidden && self.current_item() != Some(Item::Song) {
+            Task::batch([
+                task,
+                self.close(self.window.unwrap_or_else(window::Id::unique)),
+            ])
+        } else {
+            task
+        };
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
                 let size = self.window_size;
@@ -311,6 +354,6 @@ impl State {
             }
             None => Task::none(),
         };
-        Task::batch([task, open])
+        Task::batch([task, status, open])
     }
 }

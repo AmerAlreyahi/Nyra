@@ -10,7 +10,9 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     let title = s.timeline;
     let kind = Body::of(lib);
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
+    let switch = (kind == Body::Grid).then(|| {
+        crate::select::view::head_end(state, s, Which::Timeline, || layout_switch(state, s, mode))
+    });
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),
@@ -40,7 +42,18 @@ pub fn dated_page<'a>(
     empty: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
+    // (the Videos page can open what is not in it: a file, a link, a playlist)
+    let opens = which == Which::Videos;
+    let switch = match kind {
+        Body::Grid => Some(crate::select::view::head_end(state, s, which, || {
+            let layout = layout_switch(state, s, mode);
+            match opens {
+                true => crate::view::link::beside(layout, s),
+                false => layout,
+            }
+        })),
+        _ => opens.then(|| crate::view::link::open_button(s)),
+    };
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),
@@ -74,13 +87,13 @@ pub fn layout_switch<'a>(
     )
 }
 
-/// The chips and the grid under the Timeline's title.
-pub(super) fn timeline_body<'a>(
+/// Filter chips (`All media`, `Photos`, `Videos`) padded to the grid's start edge.
+pub fn media_chips<'a>(
     state: &'a State,
     s: &'static Strings,
-    mode: GridLayout,
+    active: Filter,
+    on_pick: impl Fn(Filter) -> Msg + 'a,
 ) -> Element<'a, Message> {
-    let lib = &state.library;
     let chips = crate::lively::chips(
         state,
         &[
@@ -88,13 +101,23 @@ pub(super) fn timeline_body<'a>(
             (Filter::Photos, s.l_photos),
             (Filter::Videos, s.videos),
         ],
-        lib.filter,
-        |f| lm(Msg::Filter(f)),
+        active,
+        move |f| lm(on_pick(f)),
     );
-    let chips = container(chips)
+    container(chips)
         .width(Fill)
         .align_x(dir::start())
-        .padding([0.0, PAD_X]);
+        .padding([0.0, PAD_X])
+        .into()
+}
+
+/// The chips and the grid under the Timeline's title.
+pub(super) fn timeline_body<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    let chips = media_chips(state, s, state.library.filter, Msg::Filter);
     let grid = responsive(move |size| timeline_grid(state, s, size, mode));
     column![chips, Space::new().height(8), grid]
         .width(Fill)
@@ -151,6 +174,7 @@ pub fn dated_grid<'a>(
             Which::Videos => library::VIDEOS_ID,
             Which::Search => library::RESULTS_ID,
             Which::Favorites => library::FAVORITES_ID,
+            Which::Category => library::CATEGORY_ID,
             _ => library::TIMELINE_ID,
         })
         .on_scroll(move |v| {
@@ -168,7 +192,8 @@ pub fn dated_grid<'a>(
         Zoom::Years => Space::new().width(RAIL_W).into(),
         _ => rail(state, s, &grid, which, shape, y, h),
     };
-    let body = container(dir::row([area.into(), rail])).padding(dir::pad(Padding {
+    let area = crate::select::view::sweepable(state, which, area);
+    let body = container(dir::row([area, rail])).padding(dir::pad(Padding {
         top: 0.0,
         right: RAIL_END,
         bottom: 0.0,

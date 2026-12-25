@@ -17,6 +17,7 @@ pub(super) fn scroll_both(y: f32) -> Task<Msg> {
         to(VIDEOS_ID),
         to(RESULTS_ID),
         to(FAVORITES_ID),
+        to(CATEGORY_ID),
     ])
 }
 
@@ -53,16 +54,23 @@ pub(super) fn inbox(channel: &u64) -> impl Stream<Item = Inbox> + use<> {
 /// The system's folder dialog (rfd, as Ctrl+O's): the picked folder becomes a root.
 // ponytail: the dialog has no parent window (not modal to Lucidra's), as Ctrl+O's.
 pub(super) fn pick_folder() -> Task<Msg> {
+    pick_folder_with(Msg::Picked)
+}
+
+/// [`pick_folder`] for another page (the welcome guide's Add folder): the answer as `to` makes it.
+pub fn pick_folder_with<M: Send + 'static>(
+    to: impl Fn(Option<PathBuf>) -> M + Send + 'static,
+) -> Task<M> {
     let dialog = rfd::AsyncFileDialog::new().set_title(crate::i18n::s().dialog_add_folder);
     Task::perform(
         async move { dialog.pick_folder().await.map(|h| h.path().to_path_buf()) },
-        Msg::Picked,
+        to,
     )
 }
 
 /// `a` and `b` are the same folder, or one is inside the other (the library's `add` refuses
 /// those as `Duplicate` and `Nested`; Windows' file systems ignore case).
-pub(super) fn overlaps(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub fn overlaps(a: &std::path::Path, b: &std::path::Path) -> bool {
     let fold = |p: &std::path::Path| match cfg!(windows) {
         true => PathBuf::from(p.to_string_lossy().to_lowercase()),
         false => p.to_path_buf(),

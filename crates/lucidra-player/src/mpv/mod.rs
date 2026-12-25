@@ -10,6 +10,8 @@
 mod ffi;
 pub mod grab;
 pub mod video;
+#[cfg(windows)]
+mod vulkan;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -63,6 +65,8 @@ pub fn library() -> Result<&'static ffi::Lib, Error> {
                 ffi::candidates(exe.as_deref().and_then(Path::parent))
             }
         };
+        #[cfg(windows)]
+        vulkan::stand_in();
         let lib = ffi::load(&candidates).map_err(|tried| match tried.is_empty() {
             true => Error::Missing(format!("{}: not found", candidates[0].display())),
             false => Error::Missing(tried),
@@ -91,6 +95,37 @@ pub fn library_info() -> Option<(PathBuf, (u32, u32))> {
     library().ok().map(|l| (l.from.clone(), l.api))
 }
 
+/// The sound outputs there are (mpv's name and the one to show), without a film: an mpv of its own, made
+/// and gone within this call. Blocking (~50 ms). Nothing where there is no libmpv.
+pub fn outputs() -> Vec<(String, String)> {
+    let Ok(lib) = library() else {
+        return Vec::new();
+    };
+    // SAFETY: mpv_create has no preconditions; NULL means it failed. The handle is this call's alone and is
+    // destroyed once, at its end; the node is mpv's until it is freed, once, and read in between.
+    unsafe {
+        let handle = (lib.create)();
+        if handle.is_null() {
+            return Vec::new();
+        }
+        for (name, value) in [(c"config", c"no"), (c"vo", c"null"), (c"idle", c"yes")] {
+            (lib.set_option_string)(handle, name.as_ptr(), value.as_ptr());
+        }
+        let mut list = Vec::new();
+        if (lib.initialize)(handle) >= 0 {
+            let mut node = std::mem::zeroed::<ffi::mpv_node>();
+            let name = c"audio-device-list".as_ptr();
+            let to = (&raw mut node).cast::<c_void>();
+            if (lib.get_property)(handle, name, ffi::FORMAT_NODE, to) >= 0 {
+                list = video::devices(&node);
+                (lib.free_node_contents)(&raw mut node);
+            }
+        }
+        (lib.terminate_destroy)(handle);
+        list
+    }
+}
+
 /// A file the caller asked mpv to play (`load`) or to continue with (`set_next`), matched to
 /// mpv's playlist entry by the id `loadfile` replies with, so every event names the right file
 /// even when loads race mpv (fast next / previous, a broken file replaced at once).
@@ -108,6 +143,8 @@ struct Asked {
     replied: bool,
     /// Where to start (loads only).
     start: f64,
+    /// The film already playing, opened again with its table (`video::quick`): the app is not told.
+    again: bool,
 }
 
 impl Asked {
@@ -450,6 +487,9 @@ fn cstring(s: &str) -> CString {
 // make one) is converted lossily and fails to open with mpv's message; pass it as a
 // `\\?\` wide path once mpv's API takes one.
 fn path_c(path: &Path) -> CString {
+    if lucidra_core::film::is_link(path) {
+        return cstring(&path.to_string_lossy());
+    }
     // mpv opens the file later on its own thread; resolve a relative path against the caller's
     // working directory now, so a later directory change cannot break it (CI run 47661723831).
     let abs = std::path::absolute(path);
@@ -485,6 +525,7 @@ impl PlaybackEngine for Mpv {
             s.replies += 1;
             s.load = Some(Asked {
                 reply: s.replies,
+                again: false,
                 path: p.clone(),
                 file: path.to_path_buf(),
                 id: None,
@@ -511,6 +552,7 @@ impl PlaybackEngine for Mpv {
             let reply = s.replies;
             s.next = next.clone().map(|c| Asked {
                 reply,
+                again: false,
                 path: c,
                 file: path.map(Path::to_path_buf).unwrap_or_default(),
                 id: None,
@@ -575,6 +617,7 @@ impl PlaybackEngine for Mpv {
 }
 
 /// How long until the position's next whole second (a timecode changes then), at least 50 ms.
+#[allow(clippy::disallowed_methods)] // (never more than a second, whatever `t` is)
 fn to_next_second(t: f64) -> Duration {
     let left = (t.floor() + 1.0 - t).max(0.05) + 0.005;
     Duration::from_secs_f64(left)

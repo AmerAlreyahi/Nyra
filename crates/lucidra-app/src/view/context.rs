@@ -10,6 +10,8 @@ use lucidra_kit::option_list;
 use lucidra_kit::scale::len;
 use lucidra_kit::tokens::widget_e;
 
+use crate::activity::notices::What;
+use crate::activity::upd::Act;
 use crate::app::{Message, State};
 use crate::context::{Menu, Msg, card_size, sub_rows, vocab};
 use crate::i18n::Strings;
@@ -56,12 +58,12 @@ pub fn layer<'a>(
 }
 
 /// The menu's rows' (label, hint, submenu).
-fn labels(menu: &Menu, s: &'static Strings) -> Vec<(&'static str, Option<&'static str>, bool)> {
+fn labels<'a>(menu: &'a Menu, s: &'static Strings) -> Vec<(&'a str, Option<&'static str>, bool)> {
     menu.rows
         .iter()
         .map(|r| {
             let v = vocab(r.action, s);
-            (v.label, v.key, v.submenu)
+            (menu.label(r.action, s), v.key, v.submenu)
         })
         .collect()
 }
@@ -74,7 +76,13 @@ pub fn placed(menu: &Menu, state: &State, s: &'static Strings) -> Rectangle {
     let size = card_size(&labels(menu, s), breaks, min);
     let room = state.window_size;
     let size = Size::new(size.width, size.height.min(room.height - 2.0 * kit::MARGIN));
-    Rectangle::new(kit::place(menu.at, size, room, rtl), size)
+    // (a button's menu ends where the button ends, at the page's end)
+    let from = match (matches!(menu.place, crate::context::Place::OpenButton), rtl) {
+        (false, _) => menu.at,
+        (true, false) => Point::new(menu.at.x - size.width, menu.at.y),
+        (true, true) => Point::new(menu.at.x + size.width, menu.at.y),
+    };
+    Rectangle::new(kit::place(from, size, room, rtl), size)
 }
 
 fn cards<'a>(
@@ -106,7 +114,7 @@ fn cards<'a>(
         }
         items.push(kit::row(kit::Row {
             icon: v.icon,
-            label: v.label,
+            label: menu.label(r.action, s),
             hint: if v.submenu { None } else { v.key },
             submenu: v.submenu,
             checked: r.checked,
@@ -170,32 +178,61 @@ fn note_bottom(state: &State) -> f32 {
     }
 }
 
+/// `note` at the window's bottom centre, over everything (the one place the notes sit: Copied, a
+/// failed launch, the updater's toast).
+pub(crate) fn note_at_bottom<'a>(
+    state: &State,
+    note: Element<'a, Message>,
+) -> Element<'a, Message> {
+    iced::widget::container(note)
+        .width(iced::Fill)
+        .height(iced::Fill)
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .padding(
+            iced::Padding::ZERO
+                .bottom(note_bottom(state))
+                .top(24)
+                .left(24)
+                .right(24),
+        )
+        .into()
+}
+
+fn act(a: Act) -> Message {
+    Message::Activity(crate::activity::Msg::Update(a))
+}
+
 /// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7); it rises in and
 /// fades out as a copy (AC-ML-5).
 pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     use lucidra_kit::toast::{self, Tone};
     Some(crate::notes::drawn(
         &state.notes.copied,
-        state.copied_at.map(|_| ()),
+        state.toast_wanted().then_some(()),
         state.now,
         |_| {
-            iced::widget::container(toast::toast(
-                s.m_copied,
-                Tone::Ok,
-                lucidra_kit::tokens::radius::FULL,
-            ))
-            .width(iced::Fill)
-            .height(iced::Fill)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(
-                iced::Padding::ZERO
-                    .bottom(note_bottom(state))
-                    .top(24)
-                    .left(24)
-                    .right(24),
-            )
-            .into()
+            // (the notice's own words; while it fades out it is gone: the plain "Copied")
+            let notice = state.activity.notices.toast_notice();
+            let words = match notice {
+                Some(n) => crate::view::activity::words::title(n, s),
+                None => s.m_copied.to_string(),
+            };
+            let radius = lucidra_kit::tokens::radius::FULL;
+            // (R2: "Nyra 0.2.0 is ready · Restart now · Later", AC-ACT-4c)
+            let toast = match notice.map(|n| &n.what) {
+                Some(What::UpdateReady { .. }) => toast::with_actions(
+                    words,
+                    Tone::Neutral,
+                    radius,
+                    vec![
+                        (s.act_restart_now, act(Act::Restart)),
+                        (s.act_later, act(Act::Later)),
+                    ],
+                ),
+                _ => toast::toast(words, Tone::Ok, radius),
+            };
+            note_at_bottom(state, toast)
         },
     ))
 }
@@ -212,19 +249,5 @@ pub fn failure<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, 
         s.m_dismiss,
         cm(Msg::DismissFailure),
     );
-    Some(
-        iced::widget::container(line)
-            .width(iced::Fill)
-            .height(iced::Fill)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(
-                iced::Padding::ZERO
-                    .bottom(note_bottom(state))
-                    .top(24)
-                    .left(24)
-                    .right(24),
-            )
-            .into(),
-    )
+    Some(note_at_bottom(state, line))
 }

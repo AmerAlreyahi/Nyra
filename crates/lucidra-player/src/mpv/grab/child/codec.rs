@@ -18,7 +18,7 @@ pub(super) const MEM_LIMIT: u64 = 4 << 30;
 /// An idle helper exits (frees libmpv's ~60 MB and FFmpeg's heap); the app starts one in ~100 ms.
 pub(super) const IDLE_EXIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Bumped whenever the frames change.
-const PROTOCOL: u32 = 2;
+const PROTOCOL: u32 = 3;
 /// The largest frame: a JPEG at [`super::super::MAX_FRAME`] plus slack.
 pub(super) const MAX_FRAME: usize = super::super::MAX_FRAME as usize + (1 << 20);
 

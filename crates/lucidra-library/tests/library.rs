@@ -40,6 +40,7 @@ struct Harness {
     progress: Option<Progress>,
     write_failed: Vec<String>,
     found: Vec<lucidra_library::search::worker::Found>,
+    unreadable: Vec<(i64, u64, Vec<PathBuf>)>,
 }
 
 impl Harness {
@@ -68,6 +69,7 @@ impl Harness {
             progress: None,
             write_failed: Vec::new(),
             found: Vec::new(),
+            unreadable: Vec::new(),
         }
     }
 
@@ -86,7 +88,24 @@ impl Harness {
                     self.progress = Some(p);
                 }
                 Ok(Event::WriteFailed(e)) => self.write_failed.push(e),
+                Ok(Event::Unreadable {
+                    root,
+                    count,
+                    sample,
+                }) => self.unreadable.push((root, count, sample)),
                 Ok(Event::Found(f)) => self.found.push(f),
+                Ok(
+                    Event::Category { .. }
+                    | Event::SidecarProgress { .. }
+                    | Event::SidecarIdle
+                    | Event::SidecarFailed { .. }
+                    | Event::TaggedPhotos(_)
+                    | Event::Trash(_)
+                    | Event::TrashRows(..)
+                    | Event::SmartRoots(_)
+                    | Event::People(_)
+                    | Event::PeopleDone(_),
+                ) => {}
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
                 Err(_) => panic!("timed out waiting for {what}"),
@@ -226,6 +245,7 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
     // the catalog as the first slice left it: schema 2, the 1 MiB id, no `rekey` column, no search index
     {
         let c = rusqlite_conn(&data);
+        c.execute_batch(db::UNDO_MIGRATION_5).unwrap();
         c.execute_batch(&format!(
             "PRAGMA foreign_keys = OFF;
              UPDATE assets SET id = '{old}';
@@ -268,9 +288,13 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
         .unwrap();
     assert_eq!(
         assets,
-        vec![hex(&new_id)],
-        "the old asset is gone, the new one there"
+        vec![hex(&old_id)],
+        "the item keeps its permanent id (ADR 0024): no new asset, no lost favourite"
     );
+    let content: String = c
+        .query_row("SELECT content_id FROM assets", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(content, hex(&new_id), "its content id is the new quick id");
     let path: (String, i64, i64, i64) = c
         .query_row(
             "SELECT asset_id, root_id, mtime, rekey FROM asset_paths",
@@ -280,7 +304,7 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
         .unwrap();
     assert_eq!(
         path,
-        (hex(&new_id), root_before, mtime_before, 0),
+        (hex(&old_id), root_before, mtime_before, 0),
         "the path is kept"
     );
     let log: Vec<(String, String, String)> = c
@@ -295,9 +319,9 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
             .any(|l| (l.0.as_str(), l.1.as_str(), l.2.as_str()) == (e, id, op))
     };
     assert!(has("catalog", "quick_id", "rekey"), "{log:?}");
-    assert!(has("asset", &hex(&new_id), "insert"), "{log:?}");
-    assert!(has("asset_path", &hex(&new_id), "upsert"), "{log:?}");
-    assert!(has("asset", &hex(&old_id), "delete"), "{log:?}");
+    assert!(has("asset", &hex(&old_id), "update"), "{log:?}");
+    assert!(has("asset_path", &hex(&old_id), "upsert"), "{log:?}");
+    assert!(!has("asset", &hex(&old_id), "delete"), "{log:?}");
     assert!(db::integrity_ok(&c).unwrap());
     // and the next rescan finds it unchanged again (no re-key twice)
     let before = log.len();
@@ -714,5 +738,154 @@ fn ac_fav_1_a_favourite_is_written_off_thread_and_survives_a_rename_and_a_restar
             .as_ref()
             .is_some_and(|c| c.items.iter().all(|i| !i.favorite))
     });
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// AC-ACT-6d: the catalog sums its bytes by kind and by root as it is built (no extra I/O).
+#[test]
+fn ac_act_6d_catalog_sizes_sum_by_kind_and_root() {
+    let base = temp("sizes");
+    let pics = base.join("Pictures");
+    media(&pics, 40);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::AddRoot(pics));
+    h.settle(40);
+    let cat = h.catalog.clone().unwrap();
+    let bytes: u64 = cat.items.iter().map(|i| i.size).sum();
+    assert!(bytes > 0);
+    assert_eq!(cat.sizes.by_kind, [bytes, 0, 0], "photos only");
+    assert_eq!(cat.sizes.by_root, vec![bytes]);
+    assert_eq!(cat.sizes.total(), bytes);
+}
+
+/// AC-ACT-3c: Pause holds the scan before its next file; Resume lets it go on and finish.
+#[test]
+fn ac_act_3c_pause_holds_the_scan_and_resume_lets_it_go() {
+    let base = temp("pause");
+    let pics = base.join("Pictures");
+    media(&pics, 40);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::Pause);
+    h.lib.send(Cmd::AddRoot(pics));
+    std::thread::sleep(Duration::from_millis(600));
+    while let Ok(e) = h.rx.try_recv() {
+        if let Event::Progress(p) = e {
+            h.progress = Some(p);
+        }
+    }
+    assert_eq!(h.items(), 0, "nothing is written while paused");
+    assert!(h.progress.as_ref().is_none_or(|p| p.done == 0));
+    h.lib.send(Cmd::Resume);
+    h.settle(40);
+}
+
+/// AC-ACT-3c: Stop while paused ends the run at once (the queue is cleared, the hold is let go).
+#[test]
+fn ac_act_3c_stop_while_paused_ends_the_run() {
+    let base = temp("stop-paused");
+    let pics = base.join("Pictures");
+    media(&pics, 40);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::Pause);
+    h.lib.send(Cmd::AddRoot(pics));
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    h.lib.send(Cmd::Cancel);
+    h.idle = false;
+    h.until("idle after Stop", |h| h.idle);
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+}
+
+/// AC-ACT-5b: a file that cannot be read is counted and sampled, once per finished scan; a
+/// scan with none reports 0 (that clears the notice).
+#[cfg(unix)]
+#[test]
+fn ac_act_5b_unreadable_files_are_reported_per_root() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = temp("unreadable");
+    let pics = base.join("Pictures");
+    media(&pics, 5);
+    let bad = pics.join("secret.jpg");
+    std::fs::write(&bad, solid_jpeg(8, 6, [1, 2, 3])).unwrap();
+    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&bad).is_ok() {
+        return; // running as root: nothing is unreadable
+    }
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::AddRoot(pics));
+    h.settle(5);
+    h.until("unreadable event", |h| !h.unreadable.is_empty());
+    let (_, count, sample) = h.unreadable.last().unwrap().clone();
+    assert_eq!(count, 1);
+    assert!(
+        sample.len() == 1 && sample[0].ends_with("secret.jpg"),
+        "{sample:?}"
+    );
+    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+/// Owner, 2026-12-22 (v0.1.0 test build showed an empty Timeline with no word): a catalog the
+/// reader cannot load says so (`Refused(Failed("reading the catalog: …"))`) instead of nothing.
+#[test]
+fn owner_2026_12_22_a_catalog_that_cannot_be_read_says_so() {
+    let base = temp("unreadable-catalog");
+    let pics = base.join("p");
+    media(&pics, 3);
+    let data = base.join("data");
+    let mut h = Harness::start(&data, false);
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(3);
+    // the reader's query now fails (as a damaged or foreign-shaped catalog would)
+    rusqlite_conn(&data)
+        .execute_batch("ALTER TABLE asset_paths RENAME TO asset_paths_gone;")
+        .unwrap();
+    h.refused.clear();
+    h.lib.send(Cmd::Rescan(None));
+    h.until("the reader's word", |h| {
+        h.refused.iter().any(|r| {
+            matches!(r, lucidra_library::Refusal::Failed(w) if w.starts_with("reading the catalog"))
+        })
+    });
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Owner, 2026-12-22: the first start after an upgrade showed an empty Timeline. The preload read
+/// the catalog before the writer migrated it, failed on the old schema, and no load followed.
+/// A catalog from an older build must show its items on the first start.
+#[test]
+fn owner_2026_12_22_the_first_start_after_an_upgrade_shows_the_catalog() {
+    let base = temp("upgrade-preload");
+    let pics = base.join("p");
+    const N: usize = 5;
+    media(&pics, N);
+    let data = base.join("data");
+    {
+        let mut h = Harness::start(&data, false);
+        h.lib.send(Cmd::AddRoot(pics.clone()));
+        h.settle(N);
+    }
+    // the catalog as the previous build left it (schema 4: before stable identity, owner's PC)
+    {
+        let c = rusqlite_conn(&data);
+        c.execute_batch(db::UNDO_MIGRATION_5).unwrap();
+        c.execute_batch("PRAGMA user_version = 4;").unwrap();
+    }
+    // another connection holds the write lock a moment, so the preload surely reads the old
+    // schema before the writer can migrate it (a big catalog's migration gives it that time)
+    let held = rusqlite_conn(&data);
+    held.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        held.execute_batch("ROLLBACK;").unwrap();
+    });
+    let mut h = Harness::start(&data, false);
+    h.until("the upgraded catalog's items", |h| h.items() == N);
+    release.join().unwrap();
+    drop(h);
     let _ = std::fs::remove_dir_all(&base);
 }

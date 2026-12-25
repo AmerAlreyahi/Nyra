@@ -70,17 +70,21 @@ fn turn(f: &mut Fader, before: (bool, bool), now: (bool, bool), t: Instant) {
     }
 }
 
-/// The base dialog of `m`: Settings under its Remove confirm, else `m`.
+/// The base dialog of `m`: Settings under its Remove/XMP confirm, else `m`.
 pub fn base_of(m: Modal) -> Modal {
     match m {
-        Modal::RemoveFolder(_, Some(page)) => Modal::Settings(page),
+        Modal::RemoveFolder(_, Some(page)) | Modal::ConfirmXmp(Some(page)) => Modal::Settings(page),
         m => m,
     }
 }
 
-/// The Remove confirm of `m` when it is asked from Settings (over it).
+/// The confirm modal of `m` when it is asked from Settings (over it).
 fn confirm_of(m: Modal) -> Option<Modal> {
-    matches!(m, Modal::RemoveFolder(_, Some(_))).then_some(m)
+    matches!(
+        m,
+        Modal::RemoveFolder(_, Some(_)) | Modal::ConfirmXmp(Some(_))
+    )
+    .then_some(m)
 }
 
 fn of_search(m: Modal) -> Option<Modal> {
@@ -169,8 +173,8 @@ pub struct Fades {
     /// (the base dialog: Settings, the `?` sheet, a Remove confirm asked from the tree)
     pub dialog: Fader,
     pub leaving_modal: Option<Modal>,
-    /// The search window's dim and card (`motion::CHROME`: about 150 ms in, opacity only, no
-    /// scale), and the one fading out after it closed.
+    /// The search window's dim and card (`motion::DIALOG`, the same as Settings' own), and the
+    /// one fading out after it closed.
     pub search: Fader,
     pub leaving_search: Option<Modal>,
     /// The Remove-folder confirm asked from Settings, over it (its own fade; Settings stays).
@@ -203,7 +207,7 @@ impl Fades {
             menu_key: None,
             dialog: Fader::new(motion::DIALOG, some_base(targets.modal).is_some(), now),
             leaving_modal: None,
-            search: Fader::new(motion::CHROME, targets.modal == Modal::Search, now),
+            search: Fader::new(motion::DIALOG, targets.modal == Modal::Search, now),
             leaving_search: None,
             confirm: Fader::new(motion::DIALOG, confirm_of(targets.modal).is_some(), now),
             leaving_confirm: None,
@@ -235,7 +239,8 @@ impl Fades {
         match (media(before), media(now_t)) {
             (false, true) => {
                 self.hero.jump(false, now);
-                let _ = self.hero.set(true, now);
+                // (the grow's clock starts at its first drawn frame, AC-OL-4)
+                let _ = self.hero.set_when_drawn(true, now);
             }
             (_, false) => self.hero.jump(false, now),
             _ => {}
@@ -314,16 +319,12 @@ impl Fades {
         }
     }
 
-    /// The search window to draw now (its opacity, and whether it is closed already, only
-    /// fading out), or `None`. `open` is `state.modal`.
-    pub fn search_look(&self, open: Modal) -> Option<(f32, bool)> {
-        look(
-            &self.search,
-            self.leaving_search,
-            of_search(open),
-            Point::ORIGIN,
-        )
-        .map(|(_, alpha, _)| (alpha, open != Modal::Search))
+    /// The search window to draw now (its opacity, whether it is closed already and only fading
+    /// out, and its growth about the card's `centre`, as a dialog's), or `None`. `open` is
+    /// `state.modal`.
+    pub fn search_look(&self, open: Modal, centre: Point) -> Option<(f32, bool, Shift)> {
+        look(&self.search, self.leaving_search, of_search(open), centre)
+            .map(|(_, alpha, shift)| (alpha, open != Modal::Search, shift))
     }
 
     /// A submenu opens (fades in), or closes while its menu stays (fades out, drawn as it was);

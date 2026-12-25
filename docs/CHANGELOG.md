@@ -6,6 +6,52 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 
 ## [Unreleased]
 
+### Added
+- **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
+  gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
+  with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once
+  and their size, colour, box and place.
+- **Louder than the film:** a film's volume goes to 200 %.
+- **Shift+S saves the picture** on screen, whole, in Pictures › Nyra.
+- **Open a link (Ctrl+N)** and play a video, a radio station or a live stream. Nyra goes online only for a
+  link you open, never for one inside a file or a playlist.
+- **Play without opening a film first:** an Open button on the Videos and Music pages, a link pasted in the
+  search box, a link dragged from the browser (Windows).
+- **Settings › Player** has the subtitles' look, the equaliser and the sound output, with a preview to see and
+  the sea to hear.
+- **Playlists:** open `.m3u` and `.m3u8` files, and save Up next as one.
+- **Turning a photo turns its file**, so every app shows it turned: JPEG, HEIC and PNG, without
+  quality loss. The new file is written and checked beside the old one, then takes its place. Other
+  kinds of file turn in Nyra only, and say so.
+- **The video player, redrawn:** a calm glass card (or a full-width bar, Settings › Player), chapters,
+  subtitle timing and size, a word on screen for every key, a loading sign, and Up next sliding in.
+- **Familiar keys and mouse** in the Viewer and the Player, as in YouTube, VLC and Windows Photos:
+  a click hides the controls and a move brings them back; a double click is full screen for a film
+  and zoom for a photo; 0–9, C, N, P, `<` `>`, I, Ctrl+arrows, Ctrl with + − 0 R, Alt+Enter. The
+  Viewer has a full-screen button.
+- **A welcome guide, What's new and a short tour** (`docs/specs/onboarding.md`): the first launch opens
+  a six-step guide (welcome, the folders Nyra found with their counts, smart organising, a live
+  look picker, updates and privacy, ready). Nothing is saved or indexed until you press Start or
+  Skip, and Skip keeps what you already chose. After an update a What's new card lists the
+  release; a 6-mark tour points at where things are. Everything is local: the guide makes no
+  network call. Arabic and the other nine languages carry its words.
+- **Nyra's Trash, kept 30 days:** every file Nyra moves to the OS trash is recorded, and the Trash
+  page lists them (newest first, how long ago, days left) with Restore for one, a selection or all,
+  and Empty Trash… (asks first). After 30 days Nyra deletes what it put in the OS trash for good;
+  anything else in the OS trash is never touched. A file restored or emptied outside Nyra is noticed
+  when the library goes idle, when the page opens and once a day (no polling). A trash on an
+  unplugged drive is kept, shown as Disconnected. On macOS, Restore is not available yet.
+- **Select many, in every grid** (Timeline, Folders, Videos, Search, Favorites): Ctrl/Cmd-click, the
+  check circle on a tile, Shift-click for a range, Ctrl/Cmd+A, a rectangle dragged over the empty
+  space (it scrolls the grid near the edges), or right-click › Select. Arrows, Space, Enter, Delete
+  and Esc work on the focused tile. A bar at the bottom has Favorite, Trash and clear; each day has
+  Select day. Filters and searches keep only what is still shown.
+- **Move to Trash asks first** (the new card, with "Don't ask again"; Settings › General › Ask before
+  moving to Trash brings it back), for a selection, a tile's menu and the Viewer's Del.
+- **One Undo for every delete:** "7 moved to Trash · Undo all"; the arrow opens the last five, each
+  with its own Undo; Ctrl/Cmd+Z puts back the last delete. The Viewer's deletes stay undoable after
+  it closes. Undo all reads the OS trash once, however many files.
+
 ## [0.1.0] - 2026-12-16
 
 The first public release, on GitHub only (the Microsoft Store waits for 1.0.0). Nyra opens
@@ -98,6 +144,12 @@ OLED; 10 languages including Arabic (right to left). Builds are not code-signed 
   controls everyone knows (back, previous / next, zoom ±, the info panel's ×).
 
 ### Fixed
+- A playlist file dropped on the window was ignored.
+- Settings rows lost their names in the smallest window.
+- Esc closes an open list first, and only then Settings.
+- The picture in the small player has the same curve as its card, and a link says where it comes from.
+- Next and Previous moved one film only: a second press opened the same film again.
+- The cache limit and Clear take the film player's compiled shaders too.
 - Audio (review): a stopped player no longer spins a core; a broken or deleted next track no
   longer stalls gapless playback; failures name the right file; quick next/previous no longer
   shows the wrong track; the remembered place survives odd file names; drops queue in name

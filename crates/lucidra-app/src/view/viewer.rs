@@ -287,7 +287,7 @@ fn scrims_over<'a>(r: Rectangle, area: Size) -> Element<'a, Message> {
 }
 
 /// The Viewer toolbar (design `viewer_bar`): [− zoom +] [rotate flip ♡] [info compare
-/// slideshow] [trash more]. The actions of later PRs stay in place, dimmed (spec differences).
+/// slideshow] [trash more] [full screen]. The actions of later PRs stay in place, dimmed (spec differences).
 fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let vw = &state.viewer;
     let live = vw.zoom().is_some();
@@ -317,6 +317,10 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Action::new(Icon::Heart, label, "Ctrl+D", Some(vm(Msg::Favourite))).on(on),
         ));
     }
+    let full = match vw.fullscreen {
+        true => (Icon::ExitFullscreen, s.p_exit_fullscreen),
+        false => (Icon::Fullscreen, s.p_fullscreen),
+    };
     bar::toolbar(vec![
         bar::segment(vec![
             // (no tooltips on zoom ±: everyone knows them, owner 2026-12-07)
@@ -354,7 +358,14 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Icon::Trash,
             s.v_trash,
             "Del",
-            Some(vm(Msg::Files(Act::Trash))),
+            Some(vm(Msg::Files(Act::Ask))),
+        ))]),
+        // (last, as in the Player and the Windows Photos app: owner 2026-12-23)
+        bar::segment(vec![bar::action(Action::new(
+            full.0,
+            full.1,
+            "F",
+            Some(vm(Msg::Fullscreen)),
         ))]),
     ])
 }
@@ -407,7 +418,7 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
             option_list::floating_item(
                 s.v_fill,
                 is(zoom::Mode::Fill),
-                None,
+                Some("Shift+0".into()),
                 false,
                 is(zoom::Mode::Fill),
                 vm(Msg::Zoom(zoom::Mode::Fill)),

@@ -4,7 +4,7 @@
 //! (`EmptyStates.dc.html`) and the title bar's indexing line. A pure function of the state: the
 //! grid is virtualised (only the rows on screen and one screen around them are built; the rest
 //! of the height is empty space), thumbnails are the textures `library::Library` holds.
-use iced::widget::{Space, button, column, container, image, mouse_area, pin, responsive, stack};
+use iced::widget::{Space, button, column, container, mouse_area, pin, responsive, stack};
 use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Point, Size};
 use lucidra_core::settings::GridLayout;
 use lucidra_core::zoom::Zoom;
@@ -124,6 +124,19 @@ impl Body {
     pub fn of_favorites(lib: &library::Library) -> Body {
         Body::of_list(lib, &lib.favorites.order)
     }
+
+    /// A smart category page's: waits while loading, empty when no item belongs, grid otherwise
+    /// (keeping Timeline chips visible even if a chip filter leaves zero items).
+    pub fn of_category(lib: &library::Library) -> Body {
+        match (
+            lib.loading() || lib.category.loading,
+            lib.category.all.is_empty(),
+        ) {
+            (true, _) => Body::Waiting,
+            (false, true) => Body::Empty,
+            (false, false) => Body::Grid,
+        }
+    }
 }
 
 /// The page while the catalog is not there yet (the first frame): the title alone, no spinner,
@@ -146,6 +159,7 @@ pub use self::folders::*;
 use self::grid::*;
 pub use self::notices::*;
 use self::rail::*;
+pub(crate) use self::tiles::blank;
 use self::tiles::*;
 pub use self::timeline::*;
 pub use self::words::*;

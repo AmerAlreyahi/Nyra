@@ -240,6 +240,21 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
     })
 }
 
+/// Where in `bytes` each turn property (`irot`) keeps its angle. `None`: there is none, or the
+/// file also mirrors (`imir`: the two together depend on their order).
+pub fn turns(bytes: &[u8]) -> Option<Vec<usize>> {
+    let meta = boxes(bytes).find(|b| &b.kind == b"meta")?.body.get(4..)?;
+    let ipco = child(child(meta, b"iprp")?, b"ipco")?;
+    if boxes(ipco).any(|b| &b.kind == b"imir") {
+        return None;
+    }
+    let at: Vec<usize> = boxes(ipco)
+        .filter(|b| &b.kind == b"irot" && !b.body.is_empty())
+        .map(|b| b.body.as_ptr() as usize - bytes.as_ptr() as usize)
+        .collect();
+    (!at.is_empty()).then_some(at)
+}
+
 #[cfg(test)]
 #[path = "sniff_tests.rs"]
 mod tests;

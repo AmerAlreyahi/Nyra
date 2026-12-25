@@ -307,7 +307,7 @@ pub fn regular<'a, Message: Clone + 'a>(
 /// `text_muted` while off) and the 11 px label; lighter under the cursor, a 2
 /// px inset edge while pressed.
 pub fn switch<'a, Message: Clone + 'a>(
-    label: &'a str,
+    label: impl iced::widget::text::IntoFragment<'a>,
     on: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
@@ -456,7 +456,7 @@ pub fn dot<'a, Message: Clone + 'a>(side: f32, on_press: Message) -> Element<'a,
 }
 
 /// `c` as CSS `brightness(1.1)` draws it.
-pub(crate) fn brighter(c: Color) -> Color {
+pub fn brighter(c: Color) -> Color {
     // a white fill (OLED's accent) cannot get brighter: it dims a little instead
     if c.r + c.g + c.b >= 2.97 {
         return Color {
@@ -503,44 +503,6 @@ pub fn tool<'a, Message: Clone + 'a>(
         kind,
         focused,
         radius::TRACK,
-        on_press,
-    )
-}
-
-/// Style E full-width strip action button (`.btnw.acc` / `.btnw.q`): 36 px tall,
-/// 11 px corners, 14 px glyph + 12 px label in reading order (`dir_row!`).
-/// `Kind::Accent` = accent fill; `Kind::Quiet` = a borderless `hover` veil over the widget (only here: Quiet elsewhere is unchanged).
-pub fn strip_action<'a, Message: Clone + 'a>(
-    glyph: char,
-    label: impl text::IntoFragment<'a>,
-    width: f32,
-    kind: Kind,
-    focused: bool,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    use super::tokens::{Role, space};
-    let label_role = match kind {
-        Kind::Accent => Role::CTA,
-        _ => Role::CONTROL,
-    };
-    let content = crate::dir_row![
-        text(glyph)
-            .font(super::icon::FONT)
-            .size(super::scale::len(size::ICON_SMALL)),
-        text(label)
-            .size(super::text::size(Role::CONTROL))
-            .font(super::text::font(label_role))
-            .wrapping(text::Wrapping::None),
-    ]
-    .spacing(space::GAP)
-    .align_y(Center);
-    tooled_box(
-        content,
-        width,
-        (widget_e::STRIP_BTN_H, widget_e::STRIP_BTN_RADIUS),
-        kind,
-        kind == Kind::Quiet,
-        focused,
         on_press,
     )
 }
@@ -597,6 +559,47 @@ pub fn labelled_sized<'a, Message: Clone + 'a>(
         focused,
         on_press,
     )
+}
+
+/// A guide's step button (`ICON_BUTTON` tall): `label` and a chevron `glyph`, the glyph first or
+/// last (Back: before its label; Next: after it), `width` wide; `id` makes it the focus target
+/// (the guide focuses Next when it opens). No `on_press` = dimmed.
+pub fn stepped<'a, Message: Clone + 'a>(
+    label: &'a str,
+    glyph: super::icon::Icon,
+    glyph_first: bool,
+    width: f32,
+    kind: Kind,
+    id: Option<&'static str>,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    use super::tokens::{Role, space};
+    let glyph = text(glyph.glyph())
+        .font(super::icon::FONT)
+        .size(super::scale::len(size::ICON_SMALL));
+    let label = text(label)
+        .size(super::text::size(Role::CONTROL))
+        .font(super::text::font(Role::CTA))
+        .wrapping(text::Wrapping::None);
+    let content = match glyph_first {
+        true => crate::dir_row![glyph, label],
+        false => crate::dir_row![label, glyph],
+    }
+    .spacing(space::GAP)
+    .align_y(Center);
+    let stop = tooled_stop(
+        content,
+        width,
+        (size::ICON_BUTTON, radius::CONTROL),
+        kind,
+        false,
+        false,
+        on_press,
+    );
+    match id {
+        Some(id) => stop.id(id).into(),
+        None => stop.into(),
+    }
 }
 
 /// A dialog's button: `label` only, centred, `width` wide, the kit's tool height, the same
@@ -733,12 +736,24 @@ fn tooled_corner<'a, Message: Clone + 'a>(
 fn tooled_box<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     width: f32,
-    (height, corner): (f32, f32),
+    size: (f32, f32),
     kind: Kind,
     veil: bool,
     focused: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
+    tooled_stop(content, width, size, kind, veil, focused, on_press).into()
+}
+
+fn tooled_stop<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    width: f32,
+    (height, corner): (f32, f32),
+    kind: Kind,
+    veil: bool,
+    focused: bool,
+    on_press: Option<Message>,
+) -> super::focus::Stop<'a, Message> {
     use iced_button::Status;
     let live = on_press.is_some();
     super::focus::press(
@@ -780,7 +795,6 @@ fn tooled_box<'a, Message: Clone + 'a>(
         corner,
         on_press,
     )
-    .into()
 }
 
 /// Shared background and foreground colours for elevated buttons (one source of truth).

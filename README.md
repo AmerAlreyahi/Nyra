@@ -14,12 +14,12 @@ beautiful, searchable library. No cloud. No import step. No account.**
 
 </div>
 
-> **Version 0.1.0, the first public release.** Download it from the
-> [latest release](https://github.com/AmerAlreyahi/Nyra/releases/latest): a Windows installer or
-> portable zip, a Linux AppImage or tarball, and a macOS disk image (Apple Silicon). The builds
-> are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask before the first
-> start. The self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and SIQE come next,
-> in v0.2 (see the roadmap below).
+> **Version 0.1.0, the first public release, is in the works.** It brings the viewer, player and
+> library together with smart categories, people, multi-select, Saver mode and automatic updates,
+> so every later version reaches you by itself. Builds will appear on the
+> [releases page](https://github.com/AmerAlreyahi/Nyra/releases): a Windows installer or portable
+> zip, a Linux AppImage or tarball, and a macOS disk image (Apple Silicon). Until then you can try
+> the test builds from the [CI runs](https://github.com/AmerAlreyahi/Nyra/actions/workflows/ci.yml).
 
 ## What Nyra is
 
@@ -29,12 +29,15 @@ video and audio, written in Rust.
 - **Viewer** — opens JPEG, PNG, WebP, AVIF, JXL, HEIC, GIF, SVG, RAW and more in milliseconds;
   next/previous with no visible load; smooth zoom on huge images.
 - **Player** — video and audio powered by [mpv](https://mpv.io): hardware decoding, subtitles,
-  chapters, A-B loop, resume where you left off, picture-in-picture, gapless audio.
+  A-B loop, resume where you left off, picture-in-picture, gapless audio.
 - **Library ("studio")** — point it at your folders; it indexes in the background and gives you a
-  timeline, albums, smart albums and instant search — without copying a single file.
-- **Organise** — duplicate and near-duplicate finder, burst grouping, a per-monitor wallpaper
-  manager with automatic aspect matching (ultrawide monitors get ultrawide images), batch rename
-  and convert.
+  timeline and instant search — without copying a single file.
+- **Smart categories and People** — screenshots, selfies, bursts, panoramas, 4K and what's in the
+  picture, plus optional face grouping, all computed on your PC.
+- **Select many, Trash and Undo** — one Undo for every delete; Nyra's Trash keeps files restorable
+  for 30 days.
+- **Organise** (planned) — albums, smart albums, a duplicate finder and a per-monitor wallpaper
+  manager.
 - **Self-hosted sources** (planned) — browse and play from Immich, Navidrome/OpenSubsonic and
   Jellyfin in the same views.
 - **Extensions** (planned) — AI features (upscale, semantic search, …) live in optional
@@ -43,13 +46,13 @@ video and audio, written in Rust.
 ### Search that respects power users
 
 ```
-is:ultrawide tag:wallpaper -is:dupe
-type:video duration:>10m res:>=4k
-camera:"pixel 8" year:2024 color:blue
+is:ultrawide res:>=4k
+type:video duration:>10m
+camera:"pixel 8" year:2024 -type:video
 ```
 
-Every filter chip is just a token in the query; save any query as a smart album that updates
-live. Full reference: [docs/query-language.md](docs/query-language.md).
+Filters are plain tokens you type; saving a query as a live smart album comes with the albums
+work. Full reference: [docs/query-language.md](docs/query-language.md).
 
 ## Screenshots
 
@@ -57,7 +60,7 @@ live. Full reference: [docs/query-language.md](docs/query-language.md).
   <img src="docs/screenshots/01-timeline-dark.png" width="49%" alt="Timeline">
   <img src="docs/screenshots/06-song-upnext-dark.png" width="49%" alt="Song view with Up next">
   <img src="docs/screenshots/08-player-dark.png" width="49%" alt="Video player">
-  <img src="docs/screenshots/03-viewer-controls-dark.png" width="49%" alt="Viewer">
+  <img src="docs/screenshots/02-viewer-dark.png" width="49%" alt="Viewer">
   <img src="docs/screenshots/14-timeline-light.png" width="49%" alt="Timeline in the light theme">
   <img src="docs/screenshots/20-timeline-arabic-dark.png" width="49%" alt="Timeline in Arabic, right to left">
 </p>
@@ -71,7 +74,7 @@ screens and their photo sources: [docs/screenshots](docs/screenshots/).
 2. **Light.** Near-zero CPU when idle; no polling.
 3. **Beautiful.** Calm surfaces, floating controls that hide, two themes (Daylight, Sapphire),
    full right-to-left support (Arabic).
-4. **Smart without AI.** Metadata, a real query language, smart albums.
+4. **Smart, on your PC.** Metadata, a real query language, and small on-device models — no cloud AI.
 5. **Private.** No telemetry, no account, no network call you didn't ask for. See
    [PRIVACY.md](docs/PRIVACY.md).
 
@@ -133,9 +136,11 @@ Architecture overview: [docs/architecture.md](docs/architecture.md) · Decisions
 | Version | Content |
 |---|---|
 | v0.0 | Design system, screen designs, technical spikes |
-| **v0.1.0** (released) | Image viewer, video and audio player, library: timeline, search, albums, wallpaper |
-| v0.2 | Self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and the extension host with SIQE |
-| v0.3 | Organise: duplicates, map, batch tools |
+| **v0.1.0** (in progress) | Viewer, player and library; smart categories and people (on this PC), multi-select, Trash restore, Saver mode, onboarding, automatic updates |
+| v0.2 | Immich and cloud photo services |
+| v0.3 | Music servers (Navidrome / OpenSubsonic) and playing links |
+| v0.4 | Jellyfin |
+| v0.5 | AI features through extensions (SIQE, your own API keys) |
 | v1.0 | Signed installers on all three platforms; the Microsoft Store |
 
 Live tracking: the [milestones](https://github.com/AmerAlreyahi/Nyra/milestones) and
@@ -156,5 +161,7 @@ assets (fonts, icons) carry their own licences in [LICENSES/](LICENSES/). Video 
 playback uses [libmpv](https://mpv.io) (GPLv2+).
 
 JPEG decoding uses [libjpeg-turbo](https://libjpeg-turbo.org), linked statically (Modified BSD
-and IJG licences, [LICENSES/libjpeg-turbo.txt](LICENSES/libjpeg-turbo.txt)). This software is
+and IJG licences, [LICENSES/libjpeg-turbo.txt](LICENSES/libjpeg-turbo.txt)). On Windows, films reach the graphics card
+through ANGLE (BSD licence, [LICENSES/BSD-3-Clause-ANGLE.txt](LICENSES/BSD-3-Clause-ANGLE.txt)), as built by the
+[Electron](https://github.com/electron/electron) project. This software is
 based in part on the work of the Independent JPEG Group.

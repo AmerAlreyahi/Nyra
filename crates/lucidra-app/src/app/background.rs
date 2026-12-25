@@ -29,10 +29,12 @@ pub enum OnClose {
 
 /// The one decision: `keep` is Settings › Player's switch, `item` what is current, `tray` whether
 /// a tray can be had here. Only a song keeps the app alive; a film or nothing quits.
-pub fn on_close(keep: bool, item: Option<Item>, tray: bool) -> OnClose {
-    match (keep, item) {
-        (true, Some(Item::Song)) if tray => OnClose::Hide,
-        (true, Some(Item::Song)) => OnClose::Minimise,
+/// `work`: the tagging run is going and the user wants it to carry on
+/// (Settings › Library › Smart categories › Keep working in the background, AC-TAG-11).
+pub fn on_close(keep: bool, item: Option<Item>, tray: bool, work: bool) -> OnClose {
+    match (keep && item == Some(Item::Song) || work, tray) {
+        (true, true) => OnClose::Hide,
+        (true, false) => OnClose::Minimise,
         _ => OnClose::Quit,
     }
 }
@@ -108,15 +110,22 @@ impl State {
     /// A close request: the ✕, Alt+F4, the taskbar's Close window.
     pub(super) fn close_requested(&mut self, id: window::Id) -> Task<Message> {
         let act = on_close(
-            self.settings.player.background_music,
+            self.settings.general.close() == lucidra_core::settings_v02::Close::Tray,
             self.current_item(),
             self.bg.available(),
+            self.library.smart.keeps_alive(),
         );
         match act {
             OnClose::Quit => self.close(id),
             OnClose::Minimise => window::minimize(id, true),
             OnClose::Hide => self.hide(id),
         }
+    }
+
+    /// `--tray` (the log-in entry): the window that just opened goes to the tray, or minimises
+    /// where there is none.
+    pub(super) fn start_hidden(&mut self, id: window::Id) -> Task<Message> {
+        self.hide(id)
     }
 
     /// Hides the window and shows the tray; without a tray the window only minimises, so it is

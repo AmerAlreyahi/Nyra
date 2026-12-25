@@ -54,6 +54,7 @@ fn catalog(dir: &Path, albums: usize, per: usize) -> Catalog {
             // (descending: the Time sort is the reverse of the catalog's order)
             duration_ms: (n - i) as u32 * 1000,
             favorite: false,
+            file: 0,
         });
         cat.dirs[0].items.push(i as u32);
         cat.songs.push(Song {

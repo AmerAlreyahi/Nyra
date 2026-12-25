@@ -247,7 +247,7 @@ fn ac_ss_4_crossfade_reduced_motion_and_wait_for_decode() {
     );
     let level = Level {
         stage: Stage::Screen,
-        handle: iced::widget::image::Handle::from_rgba(4, 3, px(80).2),
+        handle: lucidra_kit::upload::handle(4, 3, px(80).2),
         width: 4,
         height: 3,
         flipped: false,
@@ -379,7 +379,7 @@ fn review_ss_1_thumb_and_preview_refine_live_during_slideshow() {
         clock: Some(t0),
         ..Viewer::default()
     };
-    let thumb_handle = iced::widget::image::Handle::from_rgba(4, 3, px(20).2);
+    let thumb_handle = lucidra_kit::upload::handle(4, 3, px(20).2);
     let _ = v.open_list(
         files.clone(),
         0,
@@ -399,8 +399,7 @@ fn review_ss_1_thumb_and_preview_refine_live_during_slideshow() {
     );
     // When Screen arrives for photo 0, the live slot upgrades to Screen and stays current.
     let gen0 = v.images.peek(&files[0]).unwrap().generation;
-    let screen_handle =
-        iced::widget::image::Handle::from_rgba(8, 6, [50u8, 60, 70, 255].repeat(48));
+    let screen_handle = lucidra_kit::upload::handle(8, 6, [50u8, 60, 70, 255].repeat(48));
     let _ = v.update(
         Msg::Done(Done::Header(files[0].clone(), gen0, header())),
         &mut s,
@@ -444,7 +443,7 @@ fn review_ss_1_thumb_and_preview_refine_live_during_slideshow() {
     );
 
     let gen1 = v.images.peek(&files[1]).unwrap().generation;
-    let screen1 = iced::widget::image::Handle::from_rgba(8, 6, [120u8, 30, 40, 255].repeat(48));
+    let screen1 = lucidra_kit::upload::handle(8, 6, [120u8, 30, 40, 255].repeat(48));
     let _ = v.update(
         Msg::Allocated(
             files[1].clone(),
@@ -535,21 +534,20 @@ fn review_ss_4_no_zoom_pan_or_double_click_during_slideshow() {
     assert_eq!(v.view, fit_view, "view stays at Fit during slideshow");
     assert!(v.glide.is_none());
 
-    // Direct DoubleClick while running does not toggle fullscreen.
-    let _ = v.update(Msg::DoubleClick, &mut s, false);
-    assert!(v.fullscreen);
+    // A double click while it runs does not zoom.
+    let at = Point::new(200.0, 200.0);
+    let _ = v.update(Msg::Toggle(at), &mut s, false);
+    assert_eq!(v.view, fit_view);
 
     // Real double-click sequence: Click stops the slideshow (restoring fullscreen=false),
-    // and the trailing UndoClick + DoubleClick must NOT toggle fullscreen back on.
+    // and the trailing UndoClick + Toggle must not zoom the photo it ended on.
     let _ = v.update(Msg::Click, &mut s, false);
     assert!(!v.slideshow.active);
     assert!(!v.fullscreen);
     let _ = v.update(Msg::UndoClick, &mut s, false);
-    let _ = v.update(Msg::DoubleClick, &mut s, false);
-    assert!(
-        !v.fullscreen,
-        "double-click that ended a slideshow must not re-enter fullscreen"
-    );
+    let _ = v.update(Msg::Toggle(at), &mut s, false);
+    assert!(!v.fullscreen);
+    assert_eq!(v.view.mode, zoom::Mode::Fit, "it only ended the slideshow");
 }
 
 #[test]
@@ -623,7 +621,7 @@ fn review2_ss_1_f5_before_listing_and_decode_starts_on_opened_photo() {
             gen0,
             Level {
                 stage: Stage::Screen,
-                handle: iced::widget::image::Handle::from_rgba(4, 3, px(10).2),
+                handle: lucidra_kit::upload::handle(4, 3, px(10).2),
                 width: 4,
                 height: 3,
                 flipped: false,
@@ -646,7 +644,7 @@ fn review2_ss_1_f5_before_listing_and_decode_starts_on_opened_photo() {
             gen2,
             Level {
                 stage: Stage::Screen,
-                handle: iced::widget::image::Handle::from_rgba(4, 3, px(80).2),
+                handle: lucidra_kit::upload::handle(4, 3, px(80).2),
                 width: 4,
                 height: 3,
                 flipped: false,
@@ -704,7 +702,7 @@ fn review2_ss_3_shuffle_while_pending_keeps_index_and_order_in_sync() {
         gen1,
         Level {
             stage: Stage::Screen,
-            handle: iced::widget::image::Handle::from_rgba(4, 3, px(60).2),
+            handle: lucidra_kit::upload::handle(4, 3, px(60).2),
             width: 4,
             height: 3,
             flipped: false,

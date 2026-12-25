@@ -11,7 +11,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
 use lucidra_core::placement::{self, Monitor};
-use lucidra_core::settings::{self, Density, Found, GlassStyle, Saver, Settings, ThemeMode};
+use lucidra_core::settings::{self, Found, GlassStyle, Saver, Settings, ThemeMode};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
@@ -100,10 +100,22 @@ pub enum Modal {
     /// The search window over the blurred page (docs/specs/search-a2.md): the title bar's field
     /// stays on top and is where the query is typed.
     Search,
+    /// "Clear cache…" (the Storage card) asks first; the thumbnails are made again as you browse.
+    ClearCache,
     /// "Remove folder from library…" asks first (the root's id; its files stay on disk), and
     /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
     /// when it closes; owner 2026-12-12).
     RemoveFolder(i64, Option<SettingsPage>),
+    /// The welcome guide (`onboarding`, state in `State::guide`).
+    Welcome,
+    /// What's new (state in `State::news`).
+    WhatsNew,
+    /// "Write tags to sidecar files?" confirm card (AC-TAG-13).
+    ConfirmXmp(Option<SettingsPage>),
+    /// "Empty Trash…" asks first (Nyra's Trash page).
+    EmptyTrash,
+    /// "Open a link" (its field in `State::link`).
+    OpenLink,
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +123,8 @@ pub enum Message {
     Go(Route),
     /// The idle warm-up of the glass pipeline (AC-FO-2).
     Warm(crate::warm::Step),
+    /// The automatic updater (ADR 0026).
+    Updates(crate::updates::Msg),
     Back,
     Forward,
     /// The mouse's Back / Forward button (`true`: Back): in the Viewer the previous / next photo
@@ -120,6 +134,7 @@ pub enum Message {
     ViewerLoop(bool),
     /// Settings › General › Start page: `true` = the page that was open last.
     StartLast(bool),
+    /// Settings › General › Ask before moving to Trash.
     /// Settings › Network & privacy › Resume positions › Clear.
     ClearResume,
     /// Settings › About: the licence text shown or hidden.
@@ -141,6 +156,8 @@ pub enum Message {
     ToggleGroup(Group),
     OpenSettings,
     SettingsPage(SettingsPage),
+    /// Settings at a row (the Categories page's link).
+    SettingsAt(SettingsPage, crate::settings_search::Spot),
     ToggleShortcuts,
     CloseModal,
     /// Esc that no widget took.
@@ -156,8 +173,6 @@ pub enum Message {
     LookShot(u64, crate::look_fade::Shot, Instant),
     /// The slow beat while an opened setting is marked (only then).
     MarkTick(Instant),
-    /// The beat that takes the Copied note away.
-    CopiedTick(Instant),
     FocusSearch,
     /// A press on the title bar's field: the search window opens (the field keeps the press).
     OpenSearch,
@@ -176,9 +191,10 @@ pub enum Message {
     DarkTheme(&'static str),
     Language(Lang),
     ReduceMotion(bool),
-    Density(Density),
     /// The OS's light / dark preference (at start and when it changes).
     OsTheme(iced::theme::Mode),
+    /// The OS battery saver turned on or off (`saver::os_events`).
+    OsSaver(bool),
     /// The title bar (a press on its free space, a window button) or a resize edge.
     Chrome(Chrome),
     /// The window opened (its id: the title bar's drag, resize and buttons act on it).
@@ -225,20 +241,35 @@ pub enum Message {
     Video(video::Msg),
     /// The library (`library.rs`): its events, its pages and Settings › Library.
     Library(library::Msg),
+    /// The pill, the Activity card, notices and toasts (`activity/`, spec ACT).
+    Activity(crate::activity::Msg),
+    /// The Storage card (`storage/`).
+    Storage(crate::storage::Msg),
+    /// The Clear cache confirm said Clear cache.
+    ClearCacheConfirmed,
     /// The current media's floating player, expanded views, panel and toast (`current.rs`).
     Current(current::Msg),
     /// Settings › Player › Hardware decoding (AC-VIDEO-12).
     Hwdec(bool),
     /// Settings › Player › Media keys and system controls (AC-MK-4).
     MediaKeys(bool),
-    /// Settings › Player › Keep playing music when the window is closed (AC-BG-3).
-    KeepPlaying(bool),
+    /// Settings v0.2's General, Player and Viewer choices (`prefs/`).
+    Prefs(crate::prefs::Msg),
+    /// The one update switch: General › Updates and Network & privacy both send it (AC-SET2-4).
+    UpdateCheck(bool),
     /// The tray icon or its menu (AC-BG-4, AC-BG-5).
     Tray(lucidra_platform::tray::Event),
     /// OS media keys and now-playing panel (`os_media.rs`, AC-MK-1..5).
     OsMedia(os_media::Msg),
     /// Windows `HWND` for SMTC registration once the main window opens.
     OsMediaHwnd(isize),
+    /// Settings › Player's sound sample and outputs (`sample.rs`).
+    Sample(crate::sample::Msg),
+    /// The Open button of the Videos and Music pages: where it is, then its menu.
+    OpenMenu,
+    OpenMenuAt(Option<iced::Rectangle>),
+    /// A link and playlist files (`app/links.rs`).
+    Link(links::LinkMsg),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
     Open,
     /// What the dialog picked (images to the Viewer, music to the player).
@@ -246,14 +277,27 @@ pub enum Message {
     /// A file dropped on the window (images to the Viewer, the rest to the player as before).
     Dropped(std::path::PathBuf),
     /// Files are (not any more) held over the window: its drop target shows (`Appear`).
-    DropOver(bool),
+    DropOver(Option<lucidra_platform::dropped::Held>),
     /// The right-click menus (`context.rs`).
     Ctx(context::Msg),
+    /// A press on a library tile, from every grid: the one place it is decided whether it opens,
+    /// starts a selection, toggles or extends one (`select`).
+    Tile(u32, crate::select::Key, library::From),
+    /// The selection (`select.rs`): its bars, keys, rectangle and the delete card.
+    Select(crate::select::Msg),
+    /// The Undo toast of Move to Trash (`undo.rs`).
+    Undo(crate::undo::Msg),
+    /// Nyra's Trash page (`trash.rs`).
+    Trash(crate::trash::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
     RemoveFolderConfirmed(i64),
     /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
     /// 2026-12-12).
     AskRemoveFolder(i64),
+    /// Settings › Library › Smart categories › Write tags to XMP sidecars (AC-TAG-13).
+    ToggleXmp(bool),
+    /// Confirm card accepted: enable XMP sidecars and run a pass.
+    ConfirmXmp,
     /// Ctrl+C (⌘C) with no text field focused: the Viewer's picture to the clipboard.
     // ponytail: a focused library tile's Ctrl+C (its file) needs the kit's focused-area key
     // (as Shift+F10 has); its menu row copies meanwhile.
@@ -264,6 +308,14 @@ pub enum Message {
     /// Another launch handed its paths over (ADR 0015): the window comes to the front and
     /// opens them as the command line would have.
     Forwarded(Vec<lucidra_platform::instance::Item>),
+    /// The welcome guide, What's new and the tour (`onboarding`).
+    Guide(crate::onboarding::Msg),
+    /// Settings › General › Show the welcome guide again (AC-ONBOARD-8): the guide opens at step 1
+    /// with the current settings; Settings closes.
+    ShowWelcome,
+    /// What's new opens: after an update from `Some(version)` ("Updated", the arrow), or from
+    /// Settings › About and the Activity card with `None` ("Nyra 0.1.0").
+    ShowWhatsNew(Option<String>),
 }
 
 /// Start-up options from the command line.
@@ -280,6 +332,9 @@ pub struct Options {
     pub open: Vec<lucidra_platform::instance::Item>,
     /// This process is the running instance (ADR 0015): its endpoint, served once the app runs.
     pub instance: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
+    /// Started by the OS at log-in (`--tray`): no window shown, the tray (or a minimised window
+    /// where there is no tray).
+    pub tray: bool,
 }
 
 /// What start-up read: the settings, what was found, and the file (none: not saved).
@@ -288,6 +343,9 @@ pub struct Start {
     pub settings: Settings,
     pub found: Found,
     pub file: Option<std::path::PathBuf>,
+    /// The size the window will open at (the OS's logical px) and the screen's scale, where they are
+    /// known before it does: what is opened with it is prepared for that size.
+    pub opens_at: Option<(Size, f32)>,
 }
 
 /// Reads the settings file once (small, synchronous, before the first frame). Never fails.
@@ -306,12 +364,9 @@ pub fn load(options: &Options) -> Start {
         settings,
         found,
         file,
+        opens_at: None,
     }
 }
-
-/// How long the Copied note stays.
-// motion-lively: move to motion.rs
-pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 /// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
 /// height and width, filter and layout, the search results' revision, and zoom level; and, while All songs shows, its scroll
@@ -352,6 +407,9 @@ pub struct State {
     pub history: History,
     /// The OS prefers dark (`None` until it answers, or when it does not say).
     pub os_dark: Option<bool>,
+    /// The OS battery saver is on (`None` until the OS says, or when it never does): the Auto
+    /// side of Saver mode (`saver.rs`).
+    pub os_saver: Option<bool>,
     pub modal: Modal,
     pub search: String,
     /// The Settings dialog's search.
@@ -386,6 +444,9 @@ pub struct State {
     /// The video Player (over the window while a film is expanded; in the floating player's
     /// card while it is collapsed).
     pub video: Video,
+    /// The "Open a link" dialog's field.
+    pub link: links::Form,
+    pub sample: crate::sample::Sample,
     /// The current media's own state: the song stage, the panel's tab, the drag, the toast.
     pub current: Current,
     /// OS media keys and now-playing panel controller (`docs/specs/media-keys.md`).
@@ -394,6 +455,8 @@ pub struct State {
     pub focused: bool,
     /// The library: its catalog snapshot, scans, thumbnails and the views' state.
     pub library: Library,
+    /// See [`State::real_run`] (`library_paths` is gone once the library has started).
+    real: bool,
     /// Where the library starts once the window is open (`State::start` sets it).
     library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
@@ -402,14 +465,29 @@ pub struct State {
     pub os_scale: f32,
     /// The window's monitor in the OS's logical px (`None` until iced reports it).
     pub screen: Option<(f32, f32)>,
+    /// The selection of the grid on screen (`select.rs`).
+    pub select: crate::select::Selection,
+    /// Everything Move to Trash put in the trash that Undo can bring back (`undo.rs`).
+    pub undo: crate::undo::Stack,
+    /// Nyra's Trash: the record's size, the page's rows and selection (`trash.rs`).
+    pub trash: crate::trash::Trash,
+    /// A Move to Trash waiting on its confirm card.
+    /// A trash or an Undo that failed: when, and the line to say (a few seconds).
+    pub trash_failed: Option<(Instant, String)>,
+    /// A Move to Trash is on its worker: a second Del waits for its answer (the same files would
+    /// go twice).
+    pub trashing: bool,
     /// The open right-click menu (one at a time: two menus never stack).
     pub ctx: Option<context::Menu>,
+    /// The updater: what it found, the staged version, the toast (ADR 0026).
+    pub updates: crate::updates::Updates,
+    /// Started with `--tray`: hidden (or minimised) once the window opens.
+    pub tray_start: bool,
+    /// Settings v0.2's choices: the reset card, the update row, the start-up entry (`prefs/`).
+    pub prefs: crate::prefs::Prefs,
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,
-    /// "Copied": when a copy last worked (the note goes after [`COPIED_FOR`]).
-    // ponytail: appears and goes without a fade; motion-lively animates it.
-    pub copied_at: Option<Instant>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
     /// The app's clock for what is drawn: the time of the message being handled (a `Tick`'s own
@@ -422,13 +500,16 @@ pub struct State {
     pub side: lucidra_kit::anim::Expand,
     /// The frame's rim width and corner radius (`GLIDE`).
     pub rim: lucidra_kit::anim::Glide<2>,
-    /// The indexing line in the title bar (`Appear`) and its bar's share (`Glide`).
-    pub indexing: lucidra_kit::anim::Appear<lucidra_library::Progress>,
+    /// The status model every pill, card, banner and toast reads (ADR 0027), the card that is
+    /// open, and the pill's share gliding to each new value (`Glide`).
+    pub activity: crate::activity::Activity,
+    pub card: Option<crate::activity::Card>,
+    pub storage: crate::storage::Storage,
     pub index_share: lucidra_kit::anim::Glide<1>,
     pub group_x: [lucidra_kit::anim::Expand; 4],
     /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
     /// and reaches the next).
-    pub lit_x: lucidra_kit::anim::Glide<14>,
+    pub lit_x: lucidra_kit::anim::Glide<16>,
     /// The segmented controls' thumbs (`GLIDE`).
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
@@ -441,6 +522,8 @@ pub struct State {
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The same for the Favorites page.
     pub favorites_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The same for a smart category page.
+    pub category_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The song stage's cover and words: a new track fades over the old (`CROSSFADE`, AC-ML-5).
     pub stage: lucidra_kit::anim::Crossfade<Option<crate::view::song::Words>>,
     /// What `stage`'s words were made from (`view::song::words_key`): rebuilt only when it changes.
@@ -448,7 +531,7 @@ pub struct State {
     /// The stage's words as it folded away (`HERO` exit), while its copy is drawn.
     pub stage_fold: Option<crate::view::song::Words>,
     /// The drop target over the window while files are dragged over it.
-    pub drop_over: lucidra_kit::anim::Appear<()>,
+    pub drop_over: lucidra_kit::anim::Appear<lucidra_platform::dropped::Held>,
     /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
     pub notes: crate::notes::Notes,
     /// A change of theme, mode or language fades the old frame out over the new UI (`CROSSFADE`,
@@ -473,6 +556,12 @@ pub struct State {
     primary: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
     /// The tray icon and whether the window is hidden behind it (docs/specs/background-music.md).
     pub bg: background::Background,
+    /// The welcome guide while it is open (`Modal::Welcome`), What's new (`Modal::WhatsNew`) and
+    /// the tour or coach mark while one shows; what start-up decided to open (`State::start`).
+    pub guide: Option<Box<crate::onboarding::Guide>>,
+    pub news: Option<crate::onboarding::whats_new::News>,
+    pub tour: Option<crate::onboarding::Tour>,
+    pending_show: crate::onboarding::Show,
 }
 
 // One part of the shell per file (ADR 0019). The children see this file's imports and each
@@ -482,18 +571,24 @@ mod boot;
 mod context_menu;
 mod current_item;
 mod events;
+mod guide;
 mod helpers;
 mod library_state;
+pub mod links;
 mod look;
 mod open;
 mod recent;
 mod search_window;
+mod status;
 mod subscription;
 mod title_bar;
 mod update;
+mod updating;
 
+pub(crate) use self::boot::VERSION;
 use self::events::*;
 pub use self::events::{drag_event, song_event};
+pub use self::guide::NEXT_ID;
 use self::helpers::*;
 
 #[cfg(test)]
@@ -503,3 +598,10 @@ mod tests;
 #[cfg(test)]
 #[path = "exit_fade_tests.rs"]
 mod exit_fade_tests;
+
+#[cfg(test)]
+#[path = "app/guide_tests.rs"]
+mod guide_tests;
+#[cfg(test)]
+#[path = "app/status_tests.rs"]
+mod status_tests;

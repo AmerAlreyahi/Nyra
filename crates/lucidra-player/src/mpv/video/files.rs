@@ -6,6 +6,11 @@ use super::*;
 /// Why a file is not handed to mpv, if it is not (event thread; reads the file's metadata and,
 /// for `.ts`, its first packets).
 pub fn refuse(path: &Path) -> Option<&'static str> {
+    // (every kind of address, not only those `film::link` allows: a link reaches here only when the user
+    // did not open one, for example from inside a list)
+    if path.to_str().is_some_and(|p| p.contains("://")) && !path.exists() {
+        return Some("an address, not a file");
+    }
     // (a file that is not there: mpv says so in its own words)
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {

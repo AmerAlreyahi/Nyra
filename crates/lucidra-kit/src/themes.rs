@@ -104,17 +104,12 @@ pub fn canvas() -> Color {
 /// the window (gutters and title bar) is the darker tone, the floating cards are `widget`.
 pub mod tone {
     /// Below this contrast between the window and a card the tones alone do not part them
-    /// (Midnight OLED: 1:1), so the card keeps a faint edge (`CARD_EDGE`).
+    /// (Midnight OLED: 1:1), so the card keeps a faint edge.
     pub const PARTS: f32 = 1.08;
-    /// The faint edge of a card whose tone does not part it from the window: white 7 %.
-    pub const CARD_EDGE: f32 = 0.07;
     /// A box raised inside a card (a Settings section): white 3 % on dark themes, `#0f172a`
     /// 2.5 % on light ones; no border.
     pub const RAISED_DARK: f32 = 0.03;
     pub const RAISED_LIGHT: f32 = 0.025;
-    /// A dialog's outer frame on a dark theme: a white 10 % edge (a dimmed dark app and a dark
-    /// card are only ~1.2:1 apart). Light themes: none (a white card on the dimmed app, 5:1).
-    pub const DIALOG_EDGE: f32 = 0.10;
 }
 
 /// The window's own tone, behind the floating cards: `track` on dark themes, `sidebar` on light

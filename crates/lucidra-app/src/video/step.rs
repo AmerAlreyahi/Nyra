@@ -7,7 +7,7 @@ impl Video {
     /// What follows the state after every message: the sleep hold, the positions wanted,
     /// the subtitle lift.
     pub(super) fn sync(&mut self) {
-        let hold = self.shown && self.playing();
+        let hold = self.shown && self.playing() && self.keep_awake;
         match (hold, self.awake.is_some()) {
             // (a refused hold is not asked again on every message: once per play)
             (true, false) if !self.awake_refused => {
@@ -32,6 +32,19 @@ impl Video {
         // message a second, no drawing (the timecode is not on screen then)
         e.want_position(self.shown);
         self.sync_view();
+        let subs = (self.sub_delay, self.sub_scale);
+        if subs != self.sub_sent
+            && let Some(e) = &self.engine
+        {
+            if subs.0 != self.sub_sent.0 {
+                e.set_subtitle_delay(subs.0);
+            }
+            if subs.1 != self.sub_sent.1 {
+                e.set_subtitle_scale(subs.1);
+            }
+            self.sub_sent = subs;
+        }
+        self.sync_tune();
         let Some(e) = &self.engine else {
             return;
         };
@@ -75,9 +88,9 @@ impl Video {
                 }
                 self.starting = false;
                 match made {
-                    Ok(Engine(e)) => {
+                    Ok(Engine(e, film)) => {
                         if self.shown {
-                            self.engine_ready(e, settings);
+                            self.engine_loading(e, film, settings);
                         }
                     }
                     Err(e) => {
@@ -89,6 +102,7 @@ impl Video {
                     }
                 }
             }
+            Msg::Engine(VideoEvent::PictureSaved(r)) => return self.picture_saved(r),
             Msg::Engine(e) => self.engine_event(e, settings, fx),
             Msg::Key(k) => return self.key(k, settings, fx),
             Msg::PlayPause => self.play_pause(),
@@ -109,7 +123,7 @@ impl Video {
             }
             Msg::SeekThumb(made) => return self.seek_made(made),
             Msg::Volume(v) => {
-                let v = v.min(100);
+                let v = v.min(Player::FILM_VOLUME);
                 settings.player.volume = v;
                 if let Some(e) = &self.engine {
                     e.set_volume(v);
@@ -132,7 +146,13 @@ impl Video {
                     true => None,
                     false => Some(m),
                 };
-                self.chrome = true;
+                if self.menu == Some(Menu::Audio)
+                    && let Some(e) = &self.engine
+                {
+                    // (listing them wakes the system's sound: only when they are about to be seen)
+                    e.watch_devices();
+                }
+                self.show_chrome();
                 self.last_move = Instant::now();
             }
             Msg::CloseMenu => self.menu = None,
@@ -150,17 +170,18 @@ impl Video {
             Msg::AbLoop(action) => {
                 self.menu = None;
                 let playable = self.playable();
+                let now = self.position_now();
                 if let Some(from) = abloop::apply(
                     &mut self.abloop,
                     action,
-                    self.position,
+                    now,
                     self.duration,
                     playable,
                     self.ended,
                     self.engine.as_ref(),
                 ) {
                     self.ended = false;
-                    self.position = from;
+                    self.place(from);
                     if let Some(e) = &self.engine {
                         e.seek(from, true);
                         e.set_paused(false);
@@ -178,6 +199,9 @@ impl Video {
             }
             Msg::Subtitle(id) => {
                 self.menu = None;
+                if id.is_some() && id == self.second {
+                    self.set_second(None);
+                }
                 if let Some(e) = &self.engine {
                     e.set_subtitle(id);
                 }
@@ -193,6 +217,20 @@ impl Video {
             }
             Msg::SubtitlePicked(Some(path)) => self.add_subtitle(&path),
             Msg::SubtitlePicked(None) => {}
+            Msg::Hide => self.toggle_chrome(),
+            Msg::SubDelay(later) => {
+                let by = if later {
+                    SUB_DELAY_STEP
+                } else {
+                    -SUB_DELAY_STEP
+                };
+                self.sub_delay = tune::stepped(self.sub_delay, by, SUB_DELAY_MAX);
+            }
+            Msg::SubSize(size) => {
+                settings.video.sub_size = size;
+                self.sub_scale = size.scale();
+                fx.save = true;
+            }
             Msg::Fullscreen => {
                 self.menu = None;
                 return self.set_fullscreen(!self.fullscreen);
@@ -250,15 +288,7 @@ impl Video {
                 }
             }
             // (only once the card shows: before, the saved place must stay)
-            Msg::Resume if self.resume_shown() => {
-                if let Some(r) = self.resume.take()
-                    && let Some(e) = &self.engine
-                {
-                    self.position = r.at;
-                    e.seek(r.at, true);
-                    e.set_paused(false);
-                }
-            }
+            Msg::Resume if self.resume_shown() => self.resume_now(),
             Msg::StartOver if self.resume_shown() => {
                 if self.resume.take().is_some()
                     && let Some(e) = &self.engine
@@ -282,10 +312,8 @@ impl Video {
             Msg::StagePress => return self.stage_press(),
             Msg::StageRelease => return self.stage_release(),
             Msg::Frame(now) => self.zoom.tick(now),
-            Msg::Size(size) => {
-                self.set_size(size);
-                self.menu = None;
-            }
+            Msg::Size(size) => self.set_size(size),
+            Msg::Tune(t) => return self.tuned(t, settings, fx),
             Msg::Viewport(size) => {
                 self.viewport = size;
                 self.reclamp();
@@ -326,12 +354,13 @@ impl Video {
                         true => SEEK_FINE,
                         false => SEEK,
                     };
-                    self.seek_to(self.position + f64::from(notches) * step, true);
+                    self.seek_by(f64::from(notches) * step);
                 } else if notches != 0.0 {
                     // the wheel is the volume (AC-UXF-5): a notch is one volume step
-                    let now = i32::from(settings.player.volume());
-                    let to = (now + notches as i32 * i32::from(VOLUME_STEP)).clamp(0, 100) as u8;
+                    let by = notches as i32 * i32::from(VOLUME_STEP);
+                    let to = tune::louder(settings.player.film_volume(), by);
                     self.volume_note = Some(Instant::now()); // (replaces the zoom pill)
+                    self.said = None;
                     return self.step(Msg::Volume(to), settings, fx);
                 }
             }
@@ -360,6 +389,11 @@ impl Video {
             let Some(f) = frames.take_new(&mut self.cpu_seen) else {
                 return;
             };
+            // (this window is drawn by the processor: it needs the rows)
+            if f.card.is_some() {
+                crate::view::surface::refuse_card(frames);
+                return;
+            }
             // the last image's bytes back, when nothing else holds them (no allocation per frame)
             let reused = match self.cpu_frame.take() {
                 Some(Handle::Rgba { pixels, .. }) => pixels.try_into_mut().ok(),
@@ -385,7 +419,14 @@ impl Video {
         for px in buf.as_chunks_mut::<4>().0 {
             px[3] = 255;
         }
-        self.cpu_frame = Some(Handle::from_rgba(width, height, buf.freeze()));
+        // ponytail: a film frame (software-render path, `Bytes` shared with the decoder's buffer), not
+        // a photo: it has no scheduler to wait for; hold it too if it ever stalls an animation.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a film's frame, shared bytes (AC-OL-2)"
+        )]
+        let frame = Handle::from_rgba(width, height, buf.freeze());
+        self.cpu_frame = Some(frame);
     }
 
     /// A subtitle file (dropped, or picked with Load file…) is added and selected; before the

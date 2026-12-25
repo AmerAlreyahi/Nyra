@@ -23,6 +23,7 @@ pub(super) fn virtual_rows<'a>(
     out = out.push(Space::new().height(top));
     let mut bottom = top;
     let mut placed = 0usize;
+    let mut first_tile = true;
     // (a page sliding out keeps its full grid: only the grid of the page being shown brings tiles in)
     let entering = state.shown_grid() == Some(which);
     for i in shown {
@@ -63,17 +64,30 @@ pub(super) fn virtual_rows<'a>(
                                 s,
                             )
                         };
-                        match entering {
+                        let tile = match entering {
                             true => lib.stagger.view(state.now, place, build),
                             false => build(),
+                        };
+                        // (the tour's mark 4 points at the first tile on screen of the Timeline)
+                        match first_tile && r.y + r.h > y && entering && which == Which::Timeline {
+                            true => {
+                                first_tile = false;
+                                crate::onboarding::anchor::anchor(
+                                    crate::onboarding::Anchor::Tile,
+                                    tile,
+                                )
+                            }
+                            false => tile,
                         }
                     })
                     .collect();
                 dir::row(tiles)
                     .spacing(match which {
-                        Which::Timeline | Which::Videos | Which::Search | Which::Favorites => {
-                            shape.metrics().gap
-                        }
+                        Which::Timeline
+                        | Which::Videos
+                        | Which::Search
+                        | Which::Favorites
+                        | Which::Category => shape.metrics().gap,
                         Which::Folder(_) => library::FOLDER.gap,
                     })
                     .height(r.h)
@@ -106,6 +120,7 @@ pub(super) fn from_of(which: Which, shape: Shape) -> From {
         (_, Grouping::Year) => From::Cover,
         (Which::Search, _) => From::Search,
         (Which::Favorites, _) => From::Favorites,
+        (Which::Category, _) => From::Category,
         _ => From::Timeline,
     }
 }
@@ -121,7 +136,7 @@ pub(super) fn head<'a>(
     s: &'static Strings,
 ) -> Element<'a, Message> {
     match shape.grouping() {
-        Grouping::Day => section_head(&state.library, which, sec, h, shape.thin_heads(), s),
+        Grouping::Day => section_head(state, which, sec, h, shape.thin_heads(), s),
         by => crate::zoom::view::group_head(state, ord, by, sec, h, s),
     }
 }

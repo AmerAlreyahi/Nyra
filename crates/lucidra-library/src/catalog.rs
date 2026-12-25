@@ -18,6 +18,9 @@ use lucidra_media::image::natural;
 /// One indexed file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
+    /// The id of its bytes as they are now (the content id): what thumbnails, seek previews and
+    /// searches key on, so an edit makes a fresh thumbnail. The item's permanent id, which the
+    /// user's data hangs off, is [`Catalog::item_id`].
     pub id: Id,
     pub kind: Kind,
     /// Its folder (an index into [`Catalog::dirs`]).
@@ -32,6 +35,9 @@ pub struct Item {
     pub duration_ms: u32,
     /// Marked as a favourite (AC-FAV-1); stored on the asset, so it survives a rename or a move.
     pub favorite: bool,
+    /// This path's own key: a hash of its root and path, so two copies of one asset (one `id`)
+    /// differ (a selection is keyed `(id, file)`, AC-SEL-1). Stable within a session only.
+    pub file: u64,
 }
 
 impl Item {
@@ -95,9 +101,47 @@ pub struct Catalog {
     /// The songs: by artist, album, track, then title (natural order, case ignored; a song
     /// without an artist after those with one).
     pub songs: Vec<Song>,
+    /// The permanent item id of the items whose bytes have changed since they were first indexed
+    /// (their content id, [`Item::id`], is not it): by index into `items`. Sparse: an item that
+    /// was never edited has one id, so a library of 100k costs no second id per item (ADR 0024 §9).
+    pub item_ids: HashMap<u32, Id>,
+    /// Bytes by kind and by root, summed as the catalog is built (the Storage card).
+    pub sizes: Sizes,
+}
+
+/// What the library weighs: bytes by kind (photos, videos, music) and by root (an index into
+/// [`Catalog::roots`]). Missing items are not in the catalog, so they are not counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sizes {
+    pub by_kind: [u64; 3],
+    pub by_root: Vec<u64>,
+}
+
+impl Sizes {
+    /// The slot of `kind` in `by_kind`.
+    pub fn slot(kind: Kind) -> usize {
+        match kind {
+            Kind::Image => 0,
+            Kind::Video => 1,
+            Kind::Audio => 2,
+        }
+    }
+
+    /// Every byte of the library.
+    pub fn total(&self) -> u64 {
+        self.by_kind.iter().sum()
+    }
 }
 
 impl Catalog {
+    /// The permanent id of `item` (what favourites, albums and tags are keyed by).
+    pub fn item_id(&self, item: u32) -> Id {
+        self.item_ids
+            .get(&item)
+            .copied()
+            .unwrap_or_else(|| self.items[item as usize].id)
+    }
+
     /// The full path of `item` (its root's path, its folders, its name).
     pub fn path(&self, item: u32) -> Option<PathBuf> {
         let it = self.items.get(item as usize)?;
@@ -146,8 +190,9 @@ pub fn item_date(taken: Option<i64>, mtime_s: i64) -> i64 {
 }
 
 /// [`item_date`] on `assets a` and its path rows (a file kept in two places: the earliest).
-pub const DATE_SQL: &str = "coalesce(a.taken_at, (SELECT min(p.mtime) FROM asset_paths p \
-     WHERE p.asset_id = a.id) / 1000, a.modified_at / 1000)";
+/// Stored in `assets.sort_date` by triggers (migration 10) so searches walk an index; the triggers
+/// compute exactly this: `coalesce(taken_at, min(path mtime) / 1000, modified_at / 1000)`.
+pub const DATE_SQL: &str = "a.sort_date";
 
 pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
     let tx = conn.unchecked_transaction()?;
@@ -164,6 +209,10 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
         .map(|(i, r)| (r.id, i as u32))
         .collect();
     let mut cat = Catalog {
+        sizes: Sizes {
+            by_kind: [0; 3],
+            by_root: vec![0; roots.len()],
+        },
         roots,
         ..Catalog::default()
     };
@@ -185,7 +234,7 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     let mut facts: HashMap<Id, Facts> = HashMap::new();
     {
         let mut st = conn.prepare(
-            "SELECT id, kind, width, height, taken_at, duration_ms, favorite FROM assets",
+            "SELECT id, kind, width, height, taken_at, duration_ms, favorite, content_id FROM assets",
         )?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
@@ -207,6 +256,12 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
                         .get::<_, Option<i64>>(5)?
                         .map_or(0, |d| d.clamp(0, i64::from(u32::MAX)) as u32),
                     favorite: r.get::<_, i64>(6)? != 0,
+                    // (a row with no content id yet is its own)
+                    content: r
+                        .get_ref(7)?
+                        .as_str_or_null()?
+                        .and_then(ident::parse)
+                        .unwrap_or(id),
                 },
             );
         }
@@ -307,6 +362,23 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     Ok(cat)
 }
 
+/// Counts photos that have at least one active rule or model/user category (for the XMP confirm card).
+pub fn tagged_photos(conn: &Connection) -> u32 {
+    conn.query_row(
+        "SELECT count(*) FROM assets WHERE kind = 'image' AND (\
+             (is_screenshot = 1 AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'screenshot' AND rejected = 1)) \
+             OR (is_selfie = 1 AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'selfie' AND rejected = 1)) \
+             OR (burst_id IS NOT NULL AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'burst' AND rejected = 1)) \
+             OR (width > 0 AND height > 0 AND width >= 2.2 * height AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'ultrawide' AND rejected = 1)) \
+             OR (width > 0 AND height > 0 AND height >= 3.4 * width AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'panorama' AND rejected = 1)) \
+             OR EXISTS (SELECT 1 FROM tags t WHERE t.asset_id = assets.id AND t.rejected = 0 AND t.source IN (1, 2))\
+         )",
+        [],
+        |r| r.get::<_, u32>(0),
+    )
+    .unwrap_or(0)
+}
+
 /// An asset's facts the views use.
 struct Facts {
     /// A song's tags (audio only).
@@ -317,6 +389,8 @@ struct Facts {
     taken: Option<i64>,
     duration_ms: u32,
     favorite: bool,
+    /// The content id (the item's own id until its bytes change).
+    content: Id,
 }
 
 /// Adds the item of path row `r` to folder `dir`.
@@ -332,7 +406,7 @@ fn push(
     let size = r.get::<_, i64>(2)?.max(0) as u64;
     let kind = f.kind;
     let item = Item {
-        id,
+        id: f.content,
         kind,
         dir,
         name,
@@ -342,6 +416,7 @@ fn push(
         date: item_date(f.taken, mtime_s),
         duration_ms: f.duration_ms,
         favorite: f.favorite,
+        file: file_key(r.get::<_, i64>(0)?, r.get_ref(1)?.as_blob()?),
     };
     match kind {
         Kind::Image => cat.images += 1,
@@ -349,6 +424,9 @@ fn push(
         Kind::Audio => cat.audio += 1,
     }
     let i = cat.items.len() as u32;
+    if f.content != id {
+        cat.item_ids.insert(i, id);
+    }
     if let Some(t) = &f.tags {
         cat.songs.push(Song {
             item: i,
@@ -358,8 +436,19 @@ fn push(
     let d = &mut cat.dirs[dir as usize];
     d.items.push(i);
     d.bytes += size;
+    cat.sizes.by_kind[Sizes::slot(kind)] += size;
+    cat.sizes.by_root[d.root as usize] += size;
     cat.items.push(item);
     Ok(())
+}
+
+/// The key of a path: a hash of its root and its bytes (`Item::file`).
+fn file_key(root: i64, rel: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    root.hash(&mut h);
+    rel.hash(&mut h);
+    h.finish()
 }
 
 /// The natural-order rank of each text, lower-cased and compared as the file lists are (equal

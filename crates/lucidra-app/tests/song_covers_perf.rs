@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use iced::Size;
-use iced::widget::image::Handle;
 use lucidra_app::app::{Message, State};
 use lucidra_app::library::{Msg, Thumb, songs};
 use lucidra_app::route::Route;
@@ -52,6 +51,7 @@ fn catalog(n: usize) -> Catalog {
             date: 1000,
             duration_ms: 200_000,
             favorite: false,
+            file: 0,
         });
         cat.dirs[0].items.push(i as u32);
         cat.songs.push(Song {
@@ -88,7 +88,7 @@ fn ac_sc_4_a_frame_of_all_songs_over_ten_thousand_songs() {
         );
         t.elapsed().as_secs_f64() * 1e3
     };
-    let handle = Handle::from_rgba(80, 80, vec![90; 80 * 80 * 4]);
+    let handle = lucidra_kit::upload::handle(80, 80, vec![90; 80 * 80 * 4]);
     let mut worst = 0.0f64;
     for (label, y) in [("top", 0.0), ("middle", 260_000.0), ("end", 1e9)] {
         let _ = s.update(Message::Library(Msg::SongsScrolled(y, 640.0)));

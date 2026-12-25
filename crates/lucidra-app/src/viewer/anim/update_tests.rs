@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
-use iced::widget::image::Handle;
 use lucidra_core::settings;
 use lucidra_media::image::anim::{AnimInfo, LoopCount};
 use lucidra_media::image::orient::Orientation;
 use lucidra_media::image::{Format, Header};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::viewer::{Effects, Go, Key, Msg as ViewerMsg, Viewer, slideshow};
@@ -68,7 +66,7 @@ fn ac_an_2_space_toggles_pause_shift_space_steps_leave_stops_and_return_restarts
     vw.anim.push_frame(
         FrameEntry {
             index: 1,
-            handle: Handle::from_rgba(16, 12, px(30).2),
+            handle: lucidra_kit::upload::handle(16, 12, px(30).2),
             width: 16,
             height: 12,
             delay: Duration::from_millis(50),
@@ -228,7 +226,7 @@ fn review_an_1_trash_and_undo_stop_animation_and_photo_checks_path() {
     vw.anim.path = Some(anim_path.clone());
     vw.anim.current = Some(FrameEntry {
         index: 0,
-        handle: Handle::from_rgba(16, 12, px(99).2),
+        handle: lucidra_kit::upload::handle(16, 12, px(99).2),
         width: 16,
         height: 12,
         delay: Duration::from_millis(50),
@@ -243,16 +241,7 @@ fn review_an_1_trash_and_undo_stop_animation_and_photo_checks_path() {
     );
 
     // Undo (restored) moves index back to anim_path: stale animation on another path stops.
-    let _ = vw.step(
-        ViewerMsg::Files(Act::Done(FileDone::Restored(vec![(
-            PathBuf::from("/tmp/other.png"),
-            0,
-            Ok(()),
-        )]))),
-        &mut s,
-        false,
-        &mut fx,
-    );
+    let _ = vw.put_back(vec![(PathBuf::from("/tmp/other.png"), 0, Ok(()))]);
     assert!(
         !vw.anim.active,
         "restoring another photo must stop stale animation"
@@ -294,7 +283,7 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
     let batch: Vec<FrameEntry> = (0..8)
         .map(|i| FrameEntry {
             index: i,
-            handle: Handle::from_rgba(16, 12, px(i as u8).2),
+            handle: lucidra_kit::upload::handle(16, 12, px(i as u8).2),
             width: 16,
             height: 12,
             delay: Duration::from_millis(50),
@@ -361,7 +350,7 @@ fn review_an_7_seek_bumps_generation_and_drops_stale_in_flight_frames() {
     // Late frame from the cancelled batch carrying `old_gen` must be dropped.
     let stale = FrameEntry {
         index: 7,
-        handle: Handle::from_rgba(16, 12, px(70).2),
+        handle: lucidra_kit::upload::handle(16, 12, px(70).2),
         width: 16,
         height: 12,
         delay: Duration::from_millis(50),
@@ -500,7 +489,7 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
     // In-flight batch carrying the OLD path + SAME generation is re-keyed and accepted!
     let f1 = FrameEntry {
         index: 1,
-        handle: Handle::from_rgba(16, 12, px(20).2),
+        handle: lucidra_kit::upload::handle(16, 12, px(20).2),
         width: 16,
         height: 12,
         delay: Duration::from_millis(50),
@@ -557,7 +546,7 @@ fn review2_an_3_viewport_resize_updates_frame_size_and_keeps_ring_under_64mb() {
         vw.anim.push_frame(
             FrameEntry {
                 index: i,
-                handle: Handle::from_rgba(960, 540, vec![i as u8; 960 * 540 * 4]),
+                handle: lucidra_kit::upload::handle(960, 540, vec![i as u8; 960 * 540 * 4]),
                 width: 960,
                 height: 540,
                 delay: Duration::from_millis(50),
@@ -723,7 +712,7 @@ fn review6_an_4_tick_waits_for_matching_flip_tag_after_flip() {
     vw.anim.push_frame(
         FrameEntry {
             index: 13,
-            handle: Handle::from_rgba(16, 12, px(13).2),
+            handle: lucidra_kit::upload::handle(16, 12, px(13).2),
             width: 16,
             height: 12,
             delay: Duration::from_millis(50),
@@ -754,7 +743,7 @@ fn review6_an_4_tick_waits_for_matching_flip_tag_after_flip() {
         frames: vec![
             FrameEntry {
                 index: 12,
-                handle: Handle::from_rgba(16, 12, px(12).2),
+                handle: lucidra_kit::upload::handle(16, 12, px(12).2),
                 width: 16,
                 height: 12,
                 delay: Duration::from_millis(50),
@@ -763,7 +752,7 @@ fn review6_an_4_tick_waits_for_matching_flip_tag_after_flip() {
             },
             FrameEntry {
                 index: 13,
-                handle: Handle::from_rgba(16, 12, px(13).2),
+                handle: lucidra_kit::upload::handle(16, 12, px(13).2),
                 width: 16,
                 height: 12,
                 delay: Duration::from_millis(50),
@@ -804,7 +793,7 @@ fn review6_an_5_step_between_batch_done_and_seek_allocated_still_counts() {
     // Pool delivers `SeekFrame(3)` + `BatchDone`, BEFORE `Msg::Allocated { kind: Seek }` arrives.
     let f3 = FrameEntry {
         index: 3,
-        handle: Handle::from_rgba(16, 12, px(30).2),
+        handle: lucidra_kit::upload::handle(16, 12, px(30).2),
         width: 16,
         height: 12,
         delay: Duration::from_millis(50),
@@ -838,7 +827,7 @@ fn review6_an_5_step_between_batch_done_and_seek_allocated_still_counts() {
     let gen2 = vw.anim.generation;
     let f4 = FrameEntry {
         index: 4,
-        handle: Handle::from_rgba(16, 12, px(40).2),
+        handle: lucidra_kit::upload::handle(16, 12, px(40).2),
         width: 16,
         height: 12,
         delay: Duration::from_millis(50),

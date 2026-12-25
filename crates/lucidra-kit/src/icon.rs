@@ -170,6 +170,8 @@ pub enum Icon {
     Bookmark,
     /// lucide "heart".
     Heart,
+    /// lucide "users" (People).
+    Users,
     // Navigation (Lucidra). `directed()` swaps the pair in RTL.
     /// lucide "chevron-left".
     ChevronLeft,
@@ -329,11 +331,14 @@ pub enum Icon {
     /// lucide "code" and "file-text" (Settings › About: Source code, Licence).
     Code,
     FileText,
+    /// lucide "activity" (the Activity card's header) and "battery-low" (Saver mode).
+    Pulse,
+    BatteryLow,
 }
 
 impl Icon {
     /// Every icon (the gallery's sheet, the subset check).
-    pub const ALL: [Icon; 164] = [
+    pub const ALL: [Icon; 167] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -420,6 +425,7 @@ impl Icon {
         Icon::ListVideo,
         Icon::Bookmark,
         Icon::Heart,
+        Icon::Users,
         Icon::ChevronLeft,
         Icon::ChevronRight,
         Icon::ZoomIn,
@@ -498,6 +504,8 @@ impl Icon {
         Icon::AppWindow,
         Icon::Code,
         Icon::FileText,
+        Icon::Pulse,
+        Icon::BatteryLow,
     ];
 
     /// A directional icon as the layout direction reads it: Back and Forward,
@@ -601,6 +609,7 @@ impl Icon {
             Icon::ListVideo => '\u{e2e1}',
             Icon::Bookmark => '\u{e064}',
             Icon::Heart => '\u{e0f5}',
+            Icon::Users => '\u{e1a3}',
             Icon::ChevronLeft => '\u{e072}',
             Icon::ChevronRight => '\u{e073}',
             Icon::ZoomIn => '\u{e1b5}',
@@ -679,6 +688,8 @@ impl Icon {
             Icon::AppWindow => '\u{e42a}',
             Icon::Code => '\u{e097}',
             Icon::FileText => '\u{e0d0}',
+            Icon::Pulse => '\u{e038}',
+            Icon::BatteryLow => '\u{e05a}',
         }
     }
 }

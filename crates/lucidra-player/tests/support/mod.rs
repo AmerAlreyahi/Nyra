@@ -191,6 +191,24 @@ pub fn rotated_film(path: &Path) -> bool {
     )
 }
 
+/// A 5 s 320 × 180 H.264 MP4 with ONE keyframe, whose colour changes every second (red, green,
+/// blue, yellow, white): its picture says which second it is from, and a keyframe seek gets it
+/// wrong. `false` when ffmpeg could not make it.
+pub fn colour_seconds_film(path: &Path) -> bool {
+    let mut c = std::process::Command::new("ffmpeg");
+    c.args(["-v", "error", "-y"]);
+    for colour in ["red", "lime", "blue", "yellow", "white"] {
+        c.args(["-f", "lavfi", "-i"])
+            .arg(format!("color=c={colour}:s=320x180:r=30:d=1"));
+    }
+    c.args(["-filter_complex", "concat=n=5:v=1:a=0"])
+        .args(["-c:v", "libx264", "-g", "9999", "-sc_threshold", "0"])
+        .args(["-pix_fmt", "yuv420p"])
+        .arg(path)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// A local HTTP listener that counts the connections made to it (the network-beacon tests):
 /// its URL and a counter read after the test's wait.
 pub fn listener() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {

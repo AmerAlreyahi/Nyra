@@ -113,7 +113,7 @@ fn make_grid() -> iced::widget::image::Handle {
             px[to..to + (tw * 4) as usize].copy_from_slice(&tile[from..from + (tw * 4) as usize]);
         }
     }
-    iced::widget::image::Handle::from_rgba(w, h, px)
+    lucidra_kit::upload::handle(w, h, px)
 }
 
 fn words(ar: bool) -> Words {

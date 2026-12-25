@@ -52,8 +52,15 @@ const GAP: f32 = 12.0;
 const LINE_H: f32 = 3.0;
 const LINE_SIDE: f32 = 14.0;
 const LINE_BOTTOM: f32 = 5.0;
-/// The picture's corner (inside the surface's).
-const PICTURE_RADIUS: f32 = 10.0;
+/// The picture's corner: the surface's own less the room between them, so the two curves run side by side
+/// (owner, 2026-12-24: "make them the same").
+const PICTURE_RADIUS: f32 = k::RADIUS - PICTURE_INSET;
+
+/// The film's own corner in the card, as drawn: whoever draws the picture rounds it (nothing
+/// around it can: a layer clips to a rectangle).
+pub fn picture_radius() -> f32 {
+    half(PICTURE_RADIUS)
+}
 
 /// What the widget looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,9 +293,7 @@ fn bar<'a, M: Clone + 'a>(
     let mut fixed = PLAY + button;
     if fit.art && (art.is_some() || p.size == Size::Pill) {
         lead.push(match (art, p.size) {
-            (Some(h), _) => image(h)
-                // (at its `fade` scope's opacity, as the pill around it)
-                .opacity(super::fade::alpha())
+            (Some(h), _) => super::fade::picture(h)
                 .width(len(ART))
                 .height(len(ART))
                 .content_fit(iced::ContentFit::Cover)

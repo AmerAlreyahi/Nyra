@@ -103,7 +103,8 @@ fn ac_set_5_network_page_says_what_is_kept() {
         s.net_banner_d,
         s.net_local,
         s.sec_kept,
-        s.net_none,
+        // (the model download is the one network feature: its row, not the "none" line)
+        s.net_model_name,
     ] {
         assert!(has(&shown, w), "missing {w}");
     }
@@ -120,7 +121,7 @@ fn ac_set_6_network_page_lists_every_feature() {
     let shown = words(&st);
     for f in &crate::network::FEATURES {
         assert!(has(&shown, (f.name)(s)));
-        assert!(!(f.on)(&st.settings));
+        assert_eq!((f.on)(&st.settings), f.default_on);
     }
 }
 

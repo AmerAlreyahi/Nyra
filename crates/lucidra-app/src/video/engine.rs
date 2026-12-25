@@ -2,6 +2,7 @@
 //! Engine events, preferences, play / pause and seeking.
 
 use super::*;
+use lucidra_core::track_lang;
 
 impl Video {
     pub(super) fn engine_event(
@@ -17,6 +18,8 @@ impl Video {
                 }
                 self.loaded = true;
                 self.ended = false;
+                self.waiting = None;
+                self.stalled = None;
                 self.duration = duration.or(self.duration);
                 // a saved place past the watched mark: no card, from the start
                 if let (Some(r), Some(d)) = (self.resume, self.duration)
@@ -38,12 +41,31 @@ impl Video {
                 self.no_picture();
             }
             VideoEvent::Duration(d) => self.duration = Some(d),
+            VideoEvent::Chapters(list) => {
+                self.chapters = (list.into_iter())
+                    .map(|(at, title)| (at as f32, title))
+                    .collect();
+            }
+            VideoEvent::Waiting(on) => {
+                self.waiting = on.then(|| self.waiting.unwrap_or_else(Instant::now));
+            }
             VideoEvent::Position(t) => {
+                // (a playing film whose place is the same a second later is not getting its data)
+                let stuck = self.playing()
+                    && !self.scrubbing
+                    && (t - self.position).abs() < 0.01
+                    && (self.position_at)
+                        .is_some_and(|at| at.elapsed() >= lucidra_kit::motion::STUCK_AFTER);
+                self.stalled = stuck.then(|| self.stalled.unwrap_or_else(Instant::now));
                 if !self.scrubbing {
-                    self.position = t;
+                    self.place(t);
                 }
             }
             VideoEvent::Paused(p) => {
+                // (the pause is not film time: the report held is true again from now)
+                if self.paused && !p {
+                    self.place(self.position);
+                }
                 self.paused = p;
                 if !p {
                     self.ended = false;
@@ -54,6 +76,9 @@ impl Video {
                 }
             }
             VideoEvent::Speed(s) => self.speed = s,
+            VideoEvent::Devices(list) => self.outputs = list,
+            // (`step` takes it: it starts a job)
+            VideoEvent::PictureSaved(_) => {}
             VideoEvent::Tracks(t) => {
                 self.tracks = t;
                 self.relabel();
@@ -67,10 +92,12 @@ impl Video {
                 }
                 self.ended = true;
                 self.position = self.duration.unwrap_or(self.position);
-                self.chrome = true;
+                self.show_chrome();
                 // the next film of the folder follows after the card's 5 s (AC-NV-2)
-                self.next_card = (settings.player.autoplay_next && self.list.next().is_some())
-                    .then(Instant::now);
+                // (never from a file to a link by itself: that is the user's to open, AC-PF-9)
+                let next = (self.list.next())
+                    .is_some_and(|n| self.online() || !lucidra_core::film::is_link(&n.path));
+                self.next_card = (settings.player.autoplay_next && next).then(Instant::now);
                 if self.cpu_stale {
                     self.cpu_frame(true);
                 }
@@ -81,7 +108,7 @@ impl Video {
                     self.failure = Some(Failure::Unplayable(message));
                     self.resume = None;
                     self.menu = None;
-                    self.chrome = true;
+                    self.show_chrome();
                     abloop::reset(&mut self.abloop, self.engine.as_ref());
                 }
             }
@@ -98,7 +125,9 @@ impl Video {
     /// A file with no video track (audio only) shows the error card, never a black stage
     /// (breaker 10): its tracks are known once it loaded.
     pub(super) fn no_picture(&mut self) {
+        // (a radio is a link with sound alone)
         let audio_only = self.loaded
+            && !self.online()
             && self.failure.is_none()
             && !self.tracks.is_empty()
             && !self.tracks.iter().any(|t| t.kind == TrackKind::Video);
@@ -107,7 +136,7 @@ impl Video {
             self.loaded = false;
             self.resume = None;
             self.menu = None;
-            self.chrome = true;
+            self.show_chrome();
             abloop::reset(&mut self.abloop, self.engine.as_ref());
             if let Some(e) = &self.engine {
                 e.stop();
@@ -148,28 +177,36 @@ impl Video {
         let p = &settings.video;
         // subtitles: off when they were off, else the preferred language (or the first track)
         let subs: Vec<&Track> = self.tracks_of(TrackKind::Subtitle).collect();
-        let want = match p.subtitles {
-            false => None,
-            true => subs
-                .iter()
-                .find(|t| !p.sub_lang.is_empty() && t.lang.as_deref() == Some(p.sub_lang.as_str()))
-                .or(subs.first())
-                .map(|t| t.id),
-        };
+        let want = p
+            .subtitles
+            .then(|| self.preferred_subtitle(settings))
+            .flatten();
         let shown = subs.iter().find(|t| t.selected).map(|t| t.id);
         if want != shown && !(want.is_none() && subs.is_empty()) {
             e.set_subtitle(want);
         }
         // audio: the preferred language when the film has it
         if !p.audio_lang.is_empty()
-            && let Some(t) = self
-                .tracks_of(TrackKind::Audio)
-                .find(|t| t.lang.as_deref() == Some(p.audio_lang.as_str()))
+            && let Some(t) = self.tracks_of(TrackKind::Audio).find(|t| {
+                (t.lang.as_deref()).is_some_and(|l| track_lang::matches(&p.audio_lang, l))
+            })
             && !t.selected
         {
             e.set_audio(Some(t.id));
         }
         self.apply_speed(&e, settings);
+    }
+
+    /// The subtitle to show when they are on: the preferred language's (Automatic, stored as "":
+    /// the app's own), else the first.
+    pub(super) fn preferred_subtitle(&self, settings: &Settings) -> Option<i64> {
+        let want = match settings.video.sub_lang.as_str() {
+            "" => crate::i18n::current().code(),
+            lang => lang,
+        };
+        let fits = |t: &&Track| (t.lang.as_deref()).is_some_and(|l| track_lang::matches(want, l));
+        let subs = || self.tracks_of(TrackKind::Subtitle);
+        subs().find(fits).or_else(|| subs().next()).map(|t| t.id)
     }
 
     pub(super) fn apply_speed(&mut self, e: &Arc<dyn VideoEngine>, settings: &Settings) {
@@ -187,16 +224,55 @@ impl Video {
         if !self.playable() {
             return;
         }
-        self.resume = None;
+        // on the resume card, play in any form is Resume: only Start over starts at 0
+        if self.resume.is_some() {
+            return self.resume_now();
+        }
         if self.ended {
             // Replay
+            let e = e.clone();
             self.ended = false;
-            self.position = 0.0;
+            self.place(0.0);
             e.seek(0.0, true);
             e.set_paused(false);
         } else {
             e.set_paused(!self.paused);
         }
+    }
+
+    /// The resume card's Resume (Enter, Esc, play, its countdown): from the saved place.
+    pub(super) fn resume_now(&mut self) {
+        if let Some(r) = self.resume.take()
+            && let Some(e) = self.engine.clone()
+        {
+            self.place(r.at);
+            e.seek(r.at, true);
+            e.set_paused(false);
+        }
+    }
+
+    /// The position, true as of now.
+    pub(super) fn place(&mut self, at: f64) {
+        self.position = at;
+        self.position_at = Some(Instant::now());
+    }
+
+    /// Where the film is now: mpv reports about once a second while playing, so the last
+    /// report plus the time since at the film's speed (in tenths of a second).
+    // ponytail: never more than one report's gap, so a buffering film is at most 1 s of wall
+    // time ahead; observe mpv's cache state if that shows.
+    pub(super) fn position_now(&self) -> f64 {
+        let since = match self.position_at {
+            Some(at) if self.playing() => (at.elapsed().as_millis() / 100).min(10) as f64 / 10.0,
+            _ => 0.0,
+        };
+        let now = self.position + since * self.speed;
+        self.duration.map_or(now, |d| now.min(d))
+    }
+
+    /// An exact seek from where the film is now (keys, Shift+wheel).
+    pub(super) fn seek_by(&mut self, by: f64) {
+        self.seek_to(self.position_now() + by, true);
     }
 
     pub(super) fn seek_to(&mut self, to: f64, exact: bool) {
@@ -207,7 +283,7 @@ impl Video {
             Some(d) => to.clamp(0.0, d),
             None => to.max(0.0),
         };
-        self.position = to;
+        self.place(to);
         // a seek back from the end: no longer ended (Space plays on from there, not from 0)
         if self.duration.is_none_or(|d| to < d) {
             self.ended = false;

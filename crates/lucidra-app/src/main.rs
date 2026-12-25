@@ -15,6 +15,9 @@
 //! - `--self-test-image <file>`: decodes `<file>` through the Viewer's pipeline (header, embedded
 //!   preview, screen level for a 2560 × 1440 stage, full level), prints `PERF` lines and exits 0
 //!   (1 when it does not decode); no window (CI's smoke, AC-VIEW-12).
+//! - `--self-test-update` (only built with the `update-e2e` feature): check, download, verify and
+//!   apply an update from the feed named in `NYRA_UPDATE_FEED` as on quit; exits 0, or non-zero
+//!   with the name of the check that refused on stderr (CI's N to N+1 job, AC-UPD-1).
 //! - `<path>`: opens an image (the Viewer, with its folder), a folder (its first image) or music
 //!   (the player). This is how the OS's "Open with" and file associations start Nyra. A
 //!   relative path is made absolute against the working directory. After `--` every argument is
@@ -43,7 +46,7 @@ const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(15
 const _: () =
     assert!(lucidra_platform::instance::SERVE_DEADLINE.as_millis() < FORWARD_TIMEOUT.as_millis());
 
-const HELP: &str = "usage: nyra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
+const HELP: &str = "usage: nyra [--version] [--measure-startup] [--tiny-skia] [--no-settings] [--check-library]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
 fn main() -> ExitCode {
     // Hidden RAW helper subcommand (ADR 0017): enter before iced, wgpu, mpv, or single-instance
@@ -69,6 +72,7 @@ fn main() -> ExitCode {
     #[cfg(all(windows, not(debug_assertions)))]
     lucidra_platform::console::attach_parent();
     lucidra_platform::gpu::prefer_backend();
+    lucidra_platform::gpu::prefer_power();
     let mut options = Options::default();
     let mut cpu = false;
     let mut args = std::env::args_os().skip(1);
@@ -95,6 +99,17 @@ fn main() -> ExitCode {
                 };
                 return self_test_video(std::path::Path::new(&file));
             }
+            // CI's N to N+1 job only (feature `update-e2e`, never in a release build)
+            #[cfg(feature = "update-e2e")]
+            "--self-test-update" => {
+                return match lucidra_app::updates::self_test() {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(e) => {
+                        eprintln!("nyra: update refused or failed ({}): {e}", e.check());
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             "--self-test-audio" => {
                 let Some(file) = args.next() else {
                     eprintln!("nyra: --self-test-audio needs a file\n{HELP}");
@@ -102,6 +117,7 @@ fn main() -> ExitCode {
                 };
                 return self_test_audio(std::path::Path::new(&file));
             }
+            "--check-library" => return check_library(),
             "--version" | "-V" => {
                 println!("{} {}", lucidra_core::APP_NAME, env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
@@ -170,6 +186,12 @@ fn main() -> ExitCode {
         // SAFETY: set before any other thread exists (iced reads it when it makes the renderer).
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
     }
+    // (after the single-instance check: a launch that only hands its file over wakes nothing)
+    if std::env::var("ICED_BACKEND").as_deref() != Ok("tiny-skia") {
+        #[cfg(windows)]
+        lucidra_app::direct3d::start();
+        lucidra_platform::gpu::wake();
+    }
     let code = match lucidra_app::run(options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -179,6 +201,7 @@ fn main() -> ExitCode {
     };
     lucidra_media::image::raw_helper::shutdown();
     lucidra_player::mpv::grab::child::shutdown();
+    lucidra_tag::client::shutdown();
     code
 }
 
@@ -430,3 +453,35 @@ fn near_end(duration: Option<f64>) -> Option<f64> {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+/// `--check-library`: opens the catalog read-only and loads it as the app does, then says what it
+/// found or the exact error, on stdout and in `<data>/check-library.txt` (a Windows release build
+/// has no console). For support: an empty library with no message.
+fn check_library() -> ExitCode {
+    let Some(dir) = lucidra_core::paths::data_dir() else {
+        eprintln!("nyra: no data folder");
+        return ExitCode::FAILURE;
+    };
+    let report = match lucidra_library::db::open_reader(&dir) {
+        Err(e) => format!("open_reader failed: {e:?}"),
+        Ok(c) => match lucidra_library::catalog::load(&c) {
+            Ok(cat) => format!(
+                "ok: items {} timeline {} images {} videos {} audio {} folders {}",
+                cat.items.len(),
+                cat.timeline.len(),
+                cat.images,
+                cat.videos,
+                cat.audio,
+                cat.dirs.len()
+            ),
+            Err(e) => format!("catalog::load failed: {e:?}"),
+        },
+    };
+    println!("{report}");
+    let _ = std::fs::write(dir.join("check-library.txt"), format!("{report}\n"));
+    if report.starts_with("ok") {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

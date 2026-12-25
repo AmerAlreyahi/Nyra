@@ -24,8 +24,8 @@ AppPublisher=Nyra
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\Nyra
 DefaultGroupName=Nyra
-; (the folder moved from Lucidra to Nyra: never reuse the old one; [InstallDelete] removes its program files)
-UsePreviousAppDir=no
+; An upgrade (manual or silent) lands in the folder the user installed to (UsePreviousAppDir is
+; on by default); only the old Lucidra folder is not reused: see InitializeSetup/DefaultDirName below.
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -65,11 +65,18 @@ Type: files; Name: "{autodesktop}\Lucidra.lnk"
 
 [Files]
 Source: "{#Source}\nyra.exe"; DestDir: "{app}"; Flags: ignoreversion
+; the tagging helper (ADR 0022): its own executable beside nyra.exe
+Source: "{#Source}\nyra-tag.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesubdirs
 ; libmpv for audio and video (ADR 0010), next to nyra.exe, and its notice
 Source: "{#Source}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
+; ANGLE: films stay on the graphics card (ADR 0029)
+Source: "{#Source}\libEGL.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\libGLESv2.dll"; DestDir: "{app}"; Flags: ignoreversion
+; for the PCs whose graphics driver brings no Vulkan: libmpv does not load without one
+Source: "{#Source}\compat\vulkan-1.dll"; DestDir: "{app}\compat"; Flags: ignoreversion
 
 [Registry]
 ; "Open with" Nyra for the image types the Viewer opens (AC-VIEW-1) and the video types the
@@ -192,6 +199,19 @@ Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoes
 Filename: "{app}\nyra.exe"; Description: "{cm:LaunchProgram,Nyra}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// ADR 0026: the updater finds out how Nyra was installed from this file (`setup`): the next
+// version is then applied by running its Setup silently over this folder.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\channel'), 'setup' + #13#10, False);
+end;
+
+function IsRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 // The pale page colour of OpenCircle's installer (#F0F7FF; TColor is $00BBGGRR).
 procedure InitializeWizard;
 var
@@ -203,4 +223,8 @@ begin
   WizardForm.FinishedPage.Color := Pale;
   WizardForm.InnerPage.Color := Pale;
   WizardForm.MainPanel.Color := Pale;
+  // Setup offers the folder of the previous install (an upgrade stays where the user put it);
+  // the old Lucidra folder is the exception: Nyra gets its own, [InstallDelete] cleans the old one.
+  if SameText(ExtractFileName(RemoveBackslash(WizardDirValue)), 'Lucidra') then
+    WizardForm.DirEdit.Text := ExpandConstant('{autopf}\Nyra');
 end;

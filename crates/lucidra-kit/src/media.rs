@@ -72,7 +72,7 @@ pub fn stage<'a, M: 'a>(stage: Stage, content: impl Into<Element<'a, M>>) -> Ele
 /// widget's bounds: see `clip`).
 pub fn cover<'a, M: 'a>(handle: iced::widget::image::Handle) -> Element<'a, M> {
     clip(
-        iced::widget::image(handle)
+        super::fade::picture(handle)
             .width(Fill)
             .height(Fill)
             .content_fit(iced::ContentFit::Cover),
@@ -87,6 +87,143 @@ pub fn clip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 }
 
 struct Clip;
+
+thread_local! {
+    /// The hover zoom of the `Reactive` whose content is being drawn (1 = none).
+    static ZOOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// `draw` with every [`picture`] in it zoomed by `zoom` inside its own frame (`Reactive`).
+pub(crate) fn zoomed<T>(zoom: f32, draw: impl FnOnce() -> T) -> T {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ZOOM.set(self.0);
+        }
+    }
+    let _restore = Restore(ZOOM.replace(zoom));
+    draw()
+}
+
+/// The picture of a media tile: `iced::widget::image`, plus the hover zoom. The picture grows
+/// inside a still frame, so its corners stay as round as at rest (the GPU rounds the frame, not
+/// the picture: `draw_image`'s clip bounds). Every tile with `Look::MEDIA` draws with this.
+pub fn picture(handle: iced::widget::image::Handle) -> Picture {
+    Picture {
+        handle,
+        width: iced::Length::Shrink,
+        height: iced::Length::Shrink,
+        radius: 0.0,
+        fit: iced::ContentFit::Contain,
+        opacity: 1.0,
+    }
+}
+
+/// See [`picture`].
+pub struct Picture {
+    handle: iced::widget::image::Handle,
+    width: iced::Length,
+    height: iced::Length,
+    radius: f32,
+    fit: iced::ContentFit,
+    opacity: f32,
+}
+
+impl Picture {
+    pub fn width(mut self, width: impl Into<iced::Length>) -> Self {
+        self.width = width.into();
+        self
+    }
+
+    pub fn height(mut self, height: impl Into<iced::Length>) -> Self {
+        self.height = height.into();
+        self
+    }
+
+    pub fn border_radius(mut self, radius: f32) -> Self {
+        self.radius = radius;
+        self
+    }
+
+    pub fn content_fit(mut self, fit: iced::ContentFit) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    pub fn opacity(mut self, opacity: f32) -> Self {
+        self.opacity = opacity;
+        self
+    }
+}
+
+impl<M> iced::advanced::Widget<M, iced::Theme, iced::Renderer> for Picture {
+    fn size(&self) -> Size<iced::Length> {
+        Size::new(self.width, self.height)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        iced::widget::image::layout(
+            renderer,
+            limits,
+            &self.handle,
+            self.width,
+            self.height,
+            None,
+            self.fit,
+            iced::Rotation::default(),
+            false,
+        )
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut iced::Renderer,
+        _theme: &iced::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let zoom = ZOOM.get();
+        let draw = |r: &mut iced::Renderer| {
+            iced::widget::image::draw(
+                r,
+                layout,
+                &self.handle,
+                None,
+                self.radius.into(),
+                self.fit,
+                iced::widget::image::FilterMethod::default(),
+                iced::Rotation::default(),
+                self.opacity,
+                zoom,
+            )
+        };
+        // (the CPU renderer ignores an image's own clip: a zoom posed there, in a golden, needs
+        // a layer of the frame to stay inside it)
+        match renderer {
+            iced::Renderer::Secondary(_) if zoom != 1.0 => {
+                use iced::advanced::Renderer as _;
+                if let Some(frame) = layout.bounds().intersection(viewport) {
+                    renderer.with_layer(frame, draw);
+                }
+            }
+            _ => draw(renderer),
+        }
+    }
+}
+
+impl<'a, M: 'a> From<Picture> for Element<'a, M> {
+    fn from(p: Picture) -> Self {
+        Element::new(p)
+    }
+}
 
 impl<M> wrap::Hook<M> for Clip {
     fn draw(
@@ -112,7 +249,16 @@ impl<M> wrap::Hook<M> for Clip {
 
 /// A photo fitted whole inside its space (`ContentFit::Contain`), the stage showing around it.
 pub fn contain<'a, M: 'a>(handle: iced::widget::image::Handle) -> Element<'a, M> {
-    iced::widget::image(handle)
+    contain_round(handle, 0.0)
+}
+
+/// [`contain`] with corners of `radius` (the film in the floating player's card).
+pub fn contain_round<'a, M: 'a>(
+    handle: iced::widget::image::Handle,
+    radius: f32,
+) -> Element<'a, M> {
+    super::fade::picture(handle)
+        .border_radius(radius)
         .width(Fill)
         .height(Fill)
         .content_fit(iced::ContentFit::Contain)
@@ -239,7 +385,7 @@ pub fn scrims<'a, M: 'a>(
     layers.into()
 }
 
-/// A floating card's 1 px edge over media (`CARD_EDGE`): a dark hairline on light themes
+/// A floating card's 1 px edge over media: a dark hairline on light themes
 /// (`divider` vanishes against a white photo), the theme's `rim` on dark ones.
 pub fn card_edge() -> Color {
     match themes::current().light {

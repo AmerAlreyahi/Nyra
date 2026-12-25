@@ -7,7 +7,8 @@
 struct U {
     dst: vec4f,   // the media's rectangle in the content texture's uv (x0, y0, x1, y1)
     stage: vec4f, // the stage colour, linear
-    misc: vec4f,  // quarter turns clockwise, 1 = the source holds display-encoded values, unused, unused
+    misc: vec4f,  // quarter turns clockwise, 1 = the source holds display-encoded values, the
+                  // share of the source's width and height that is the picture
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -49,6 +50,9 @@ fn fs_compose(v: Varyings) -> @location(0) vec4f {
     } else if turns == 3u {
         s = vec2f(1.0 - local.y, local.x);
     }
+    // (never the texels past the picture, which hold an older frame)
+    let used = u.misc.zw;
+    s = min(s * used, used - 0.5 / vec2f(textureDimensions(src)));
     var c = textureSampleLevel(src, samp, s, 0.0).rgb;
     if u.misc.y > 0.5 {
         c = to_linear(c);

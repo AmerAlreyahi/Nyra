@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
-use iced::widget::image::Handle;
 use lucidra_media::image::Format;
 use lucidra_media::image::anim::{AnimInfo, LoopCount};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use super::*;
 
 fn frame(index: usize, w: u32, h: u32, delay_ms: u64) -> FrameEntry {
     FrameEntry {
         index,
-        handle: Handle::from_rgba(w, h, vec![index as u8; (w * h * 4) as usize]),
+        handle: lucidra_kit::upload::handle(w, h, vec![index as u8; (w * h * 4) as usize]),
         width: w,
         height: h,
         delay: Duration::from_millis(delay_ms),

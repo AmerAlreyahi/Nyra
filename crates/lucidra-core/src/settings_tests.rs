@@ -514,17 +514,12 @@ fn ac_mk_4_media_keys_defaults_on_and_round_trips() {
     assert!(!decoded.player.media_keys);
 }
 
-/// AC-BG-3: "Keep playing music when the window is closed" is on by default, an old file reads as
-/// on, off round-trips.
+/// AC-BG-3 (moved to `general.close` by AC-SET2-2): the legacy flag is read, never written back.
 #[test]
-fn ac_bg_3_background_music_defaults_on_and_round_trips() {
-    let mut s = Settings::default();
+fn ac_bg_3_background_music_is_legacy_and_not_written() {
+    let s = Settings::default();
     assert!(s.player.background_music);
-    let old: Settings = toml::from_str("[player]\nhwdec = true\n").unwrap();
-    assert!(old.player.background_music);
-    s.player.background_music = false;
-    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
-    assert!(!back.player.background_music);
+    assert!(!toml::to_string(&s).unwrap().contains("background_music"));
 }
 
 /// AC-NV-2: "Play the next video automatically" is on by default, an old file without it reads
@@ -564,4 +559,76 @@ fn ac_sa2_4_recent_searches_are_eight_newest_first_and_remembered() {
     assert!(old.general.recent_searches.is_empty());
     let junk: Settings = toml::from_str("[general]\nrecent_searches = [\"x\", 3, \"\"]\n").unwrap();
     assert_eq!(junk.general.recent_searches, ["x"]);
+}
+
+/// AC-UPD-4: the update check is on in a fresh profile and in a file that predates it (owner
+/// exception to rule 4, 2026-12-17); only `false` turns it off, junk reads as on.
+#[test]
+fn ac_upd_4_update_check_defaults_to_on() {
+    assert!(Settings::default().general.update_check);
+    let old: Settings = toml::from_str("[general]\nstart_last = true\n").unwrap();
+    assert!(old.general.update_check);
+    let off: Settings = toml::from_str("[general]\nupdate_check = false\n").unwrap();
+    assert!(!off.general.update_check);
+    let junk: Settings = toml::from_str("[general]\nupdate_check = \"no\"\n").unwrap();
+    assert!(junk.general.update_check);
+    let back: Settings = toml::from_str(&toml::to_string(&off).unwrap()).unwrap();
+    assert!(!back.general.update_check);
+}
+
+/// AC-SAVER-1 (the field): `general.saver` defaults to Auto, round-trips as lowercase text, and
+/// junk reads as Auto without losing the rest of the file.
+#[test]
+fn ac_saver_1_saver_mode_defaults_round_trips_and_junk_is_auto() {
+    assert_eq!(Settings::default().general.saver, SaverMode::Auto);
+    for (mode, text) in [
+        (SaverMode::Auto, "auto"),
+        (SaverMode::On, "on"),
+        (SaverMode::Off, "off"),
+    ] {
+        let mut s = Settings::default();
+        s.general.saver = mode;
+        let toml = toml::to_string(&s).unwrap();
+        assert!(toml.contains(&format!("saver = \"{text}\"")), "{toml}");
+        assert_eq!(
+            toml::from_str::<Settings>(&toml).unwrap().general.saver,
+            mode
+        );
+    }
+    let junk: Settings =
+        toml::from_str("[general]\nsaver = \"sometimes\"\nstart_last = false\n").unwrap();
+    assert_eq!(junk.general.saver, SaverMode::Auto);
+    assert!(
+        !junk.general.start_last,
+        "the rest of the file still counts"
+    );
+    let wrong_type: Settings = toml::from_str("[general]\nsaver = 3\n").unwrap();
+    assert_eq!(wrong_type.general.saver, SaverMode::Auto);
+}
+
+/// AC-TAG-13: `smart.xmp` is off by default, round-trips, and junk reads as false.
+#[test]
+fn ac_tag_13_smart_xmp_setting_defaults_off_and_is_lenient() {
+    let mut s = Settings::default();
+    assert!(!s.smart.xmp);
+    s.smart.xmp = true;
+    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+    assert!(back.smart.xmp);
+    let junk: Settings = toml::from_str("[smart]\nxmp = \"yes\"\n").unwrap();
+    assert!(!junk.smart.xmp);
+}
+
+/// AC-PEOPLE-1a: face grouping is off by default, an old file without the key reads it as off,
+/// junk reads as off, and a saved "on" round-trips.
+#[test]
+fn ac_people_1a_face_grouping_is_off_by_default_and_old_files_read_off() {
+    assert!(!Settings::default().smart.faces);
+    let old: Settings = toml::from_str("[smart]\ncategories = true\n").unwrap();
+    assert!(!old.smart.faces);
+    let junk: Settings = toml::from_str("[smart]\nfaces = \"yes\"\n").unwrap();
+    assert!(!junk.smart.faces);
+    let mut on = Settings::default();
+    on.smart.faces = true;
+    let back: Settings = toml::from_str(&toml::to_string(&on).unwrap()).unwrap();
+    assert!(back.smart.faces);
 }

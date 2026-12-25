@@ -58,25 +58,25 @@ strings! {
     // pages not built yet: an honest heading and line each (polish 2026-12-07)
     soon_albums, soon_albums_d, soon_smart, soon_smart_d,
     soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,
-    soon_wallpapers_d, soon_storage, soon_storage_d, soon_trash, soon_trash_d,
+    soon_wallpapers_d,
     // settings modal
     close, settings_general, settings_appearance, settings_library, settings_sources,
     settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
     page_general, page_appearance, page_library, page_sources, page_viewer, page_player,
     page_shortcuts, page_network, page_about,
     // Settings > General, Network & privacy, About (docs/specs/settings-pages.md)
-    sec_basics, sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, net_none, col_feature, col_where, net_local_name, net_nothing, net_here, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, app_name, about_tagline, about_build, about_version, about_source, about_licence_link, about_credits, about_creator, v_transparent, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits,
+    sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, col_feature, col_where, net_local_name, net_nothing, net_here, upd_done, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, app_name, about_tagline, about_build, about_version, about_source, about_licence_link, about_credits, about_creator, v_transparent, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits,
     grp_app, grp_library, grp_playback, grp_system,
+    sec_battery, saver_mode, saver_mode_d, saver_auto, kw_saver, guide_again, guide_again_d, guide_again_btn, kw_guide_again, about_whats_new,
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,
     results_one, results_two, results_few, results_many,
-    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_glass, kw_interface_size,
+    kw_mode, kw_theme, kw_language, kw_motion, kw_server, kw_transparency, kw_glass, kw_interface_size,
     // appearance
     mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_oled, mode_oled_d,
     mode_auto, mode_auto_d, colour_theme, colour_theme_oled, colour_theme_d, when_light, when_dark, themes_n,
     sec_language, app_language, app_language_d, lang_english, lang_arabic,
     sec_motion, reduce_motion, reduce_motion_d, off, on,
-    sec_layout, density, density_d, comfortable, compact,
     reduce_transparency, reduce_transparency_d, glass, glass_d, glass_tinted, glass_liquid,
     glass_smoked, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
@@ -88,7 +88,7 @@ strings! {
     shortcuts_title, shortcuts_sub, k_back, k_forward, k_sidebar, k_search, k_settings,
     k_sheet, k_close,
     // the audio player (docs/specs/audio-player.md)
-    sec_audio, sec_tags, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
+    sec_tags, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
     dialog_files, dialog_folder, dialog_filter, hours_minutes, minutes, tracks_one, tracks_many, w_shuffle,
     w_previous, w_play, w_pause, w_next, w_repeat, w_mute, w_favourite, up_next,
     w_more, w_queue, unknown_artist, recently_played, recent_empty, recent_empty_d, open_music,
@@ -100,10 +100,10 @@ strings! {
     // the image viewer (docs/specs/image-viewer.md)
     v_back, v_previous, v_next, v_zoom_out, v_zoom, v_zoom_in, v_rotate, v_flip, v_info, v_compare, v_slideshow, v_trash, v_fit, v_fill, sec_file, v_taken, v_size, v_path, v_copy_path, sec_camera, v_camera, v_lens, v_exposure, v_focal, sec_location, v_coordinates, v_months, v_open_photo, v_open_photo_d, v_open_file, v_go_library, v_cant_open, v_damaged, v_missing, v_denied, v_too_large, v_empty, v_unsupported, v_unsupported_d, v_show_folder, v_get_extension, v_heic_win, v_heic_win_hevc, v_heic_pkg, v_heic_pkg_hevc, v_heic_again, dialog_open, dialog_images, dialog_media, k_v_browse, k_v_ends, k_v_zoom, k_v_fit, k_v_rotate, k_v_info, k_v_zen, k_v_fullscreen,
     // the video player (docs/specs/video-player.md)
-    p_back_10, p_forward_10, p_subtitles, p_audio_track, p_speed, p_pip, p_fullscreen, p_exit_fullscreen, p_load_file, p_delay, p_size, p_track, p_resume_from, p_resume, p_start_over, p_resuming, p_cant_play, p_cant_play_hint, p_missing_hint, p_start_hint, p_retry, p_load_subtitle, p_subtitle_files, dialog_videos, hwdec, hwdec_d, hwdec_auto, kw_hwdec, sec_video, p_player, p_sec_playback, p_sec_sound, k_p_play, k_p_seek5, k_p_seek1, k_p_jump, k_p_frame, k_p_speed, k_p_normal, k_p_ends, k_p_volume, k_p_sub_menu, k_p_sub_next, k_p_audio, k_p_sheet,
+    p_back_10, p_forward_10, p_subtitles, p_speed, p_fullscreen, p_exit_fullscreen, p_load_file, p_delay, p_size, p_track, p_resume_from, p_resume, p_start_over, p_resuming, p_cant_play, p_cant_play_hint, p_missing_hint, p_start_hint, p_retry, p_load_subtitle, p_subtitle_files, dialog_videos, hwdec, hwdec_d, hwdec_auto, kw_hwdec, sec_video, p_player, p_sec_playback, p_sec_sound, k_p_play, k_p_seek5, k_p_seek1, k_p_jump, k_p_frame, k_p_speed, k_p_normal, k_p_ends, k_p_volume, k_p_captions, k_p_percent, k_p_chapter, k_p_mini, k_v_pan, k_p_sub_next, k_p_audio, k_p_sheet,
     // next video (docs/specs/next-video.md)
     // video zoom and size (docs/specs/video-zoom.md)
-    p_video_size, p_vs_fit, p_vs_fill, p_vs_stretch, p_vs_actual, p_zoom_pill, k_p_zoom, k_p_zoom_step, k_p_zoom_reset, k_p_zoom_pan, k_p_size_fit, k_p_size_fill, k_p_size_actual, m_video_size,
+    p_video_size, p_vs_fit, p_vs_fill, p_vs_stretch, p_vs_actual, p_zoom_pill, k_p_zoom, k_p_zoom_step, k_p_zoom_reset, k_p_zoom_pan, m_video_size,
     p_prev_video, p_next_video, nv_play_now, nv_cancel, nv_playing_in, nv_auto, nv_auto_d, kw_nv_auto, k_p_step,
     // the library (docs/specs/library-1.md)
     l_all_media, l_photos, l_justified, l_square, l_today, l_yesterday, l_weekdays, l_months,
@@ -114,7 +114,7 @@ strings! {
     l_status_queued, l_status_new, l_no_folders, sec_scanning, skip_hidden, skip_hidden_d,
     sec_lib_storage, thumb_cache, thumb_cache_d, l_clear, gb_n, kw_library_folders, kw_skip_hidden,
     kw_thumb_cache, r_not_folder, r_duplicate, r_nested, r_failed, l_catalog_replaced,
-    l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
+    l_catalog_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_tb, u_gb, u_mb, u_kb, u_b,
     // media folders, the Music and Videos pages (docs/specs/media-folders.md)
     f_add_these, f_add_this, f_add_other, f_pictures, f_videos, f_music, f_note, v_empty_title, v_empty_body, mu_empty_title, mu_empty_body, mu_songs, mu_all_songs,
     // the Music page's views (docs/specs/music-views.md)
@@ -141,14 +141,56 @@ strings! {
     v_trashed, v_trashed_n, v_renamed, v_undo, v_rename, f_trash_failed, f_undo_failed, f_missing, f_exists, f_denied, f_in_use, f_no_trash, f_no_restore, f_failed, n_empty, n_dots, n_long, n_reserved, n_trailing, n_hidden, n_forbidden,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)
     m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_fill, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_add_favorite, m_remove_favorite, fav_empty_title, fav_empty_body, fav_go_timeline, k_v_favorite, m_info, m_hide_controls, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
+    // the player's picture, sound, subtitles, links and playlists (docs/specs/player-features.md)
     // video A-B loop and file loop (docs/specs/ab-loop.md)
+    drop_t, drop_t_play, drop_d, drop_d_link, sr_play_link, sr_play_link_d, p_cant_link_hint, st_sub_size, st_sub_size_d, st_sub_colour, st_sub_colour_d, st_sub_behind, st_sub_behind_d, st_sub_place, st_sub_place_d, st_sub_preview, st_eq_d, st_out_d, st_sample, st_sample_play, st_sample_stop, kw_sub_style, kw_equaliser, kw_output, kw_smooth,
+    p_sound, p_picture, p_normal, p_changed, p_brightness, p_contrast, p_colour, p_gamma, p_smooth, p_smooth_d, p_reset, p_shape, p_auto, p_fine_speed, p_equaliser, p_eq_flat, p_eq_bass, p_eq_voices, p_eq_film, p_eq_night, p_eq_own, p_play_on, p_out_system, p_second_sub, p_sub_style, p_white, p_yellow, p_green, p_blue, p_behind, p_outline, p_box, p_place, p_bottom, p_top, p_save_picture, p_picture_saved, p_picture_failed, p_louder, m_open_link, p_link, p_link_d, p_link_note, p_link_bad, p_open_list, p_save_list, p_list_files, p_list_empty, p_list_saved, p_list_failed,
     p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
     // OS media keys and now-playing panel (docs/specs/media-keys.md)
     media_keys, media_keys_d, kw_media_keys,
     // set as wallpaper (docs/specs/wallpaper.md)
     // keep playing when the window is closed, and the tray's menu (docs/specs/background-music.md)
-    bg_keep, bg_keep_d, kw_bg_keep, tray_show, tray_play_pause, tray_quit,
-    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
+    tray_show, tray_play_pause, tray_quit,
+    // Settings v0.2 (docs/specs/settings-v02.md)
+    sec_startup, login, login_d, close_choice, close_choice_d, close_tray, close_quit, sec_files, open_in, open_in_d, ask_trash, ask_trash_d, sec_updates, upd_switch, upd_switch_d, upd_version, upd_uptodate, upd_today, upd_yesterday, upd_checking, upd_offline_t, upd_offline_d, upd_ready_t, upd_ready_d, upd_restart, upd_whats_new, upd_check_now, upd_available_t, upd_why_saver, upd_why_metered, upd_why_off, upd_download, upd_unmanaged, upd_failed_t, upd_failed_d, upd_off, sec_reset, reset_all, reset_all_d, reset_btn, reset_q, reset_action, reset_action_d, sec_playback, bar_style, bar_style_d, bar_card, bar_wide, kw_bar_style, resume_mode, resume_mode_d, resume_ask, resume_always, resume_never, keep_awake, keep_awake_d, sec_tracks, sub_lang, sub_lang_d, audio_lang, audio_lang_d, lang_auto, lang_original, sec_browsing, keep_zoom, keep_zoom_d, opening_size, opening_size_d, trash_keeps, trash_keeps_d, days_n, kw_login, kw_close, kw_open_in, kw_ask_trash, kw_updates, kw_reset, kw_resume_mode, kw_keep_awake, kw_sub_lang, kw_audio_lang, kw_keep_zoom, kw_opening_size, kw_trash_days,
+    net_update_name, net_update_what, net_update_whither,
+    sec_audio,
+    trash_q, trash_action, trash_action_d, dont_ask,
+    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_turn_failed, f_turn_kind, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
+    // the Activity pill and card, notices and the Storage row and card (docs/specs/activity-and-storage.md)
+    act_title, act_idle, act_paused_pill, act_saver_pill, act_done_pill, act_error_pill, act_problems_one, act_problems_two, act_problems_few, act_problems_many, act_notices_one, act_notices_n, act_indexing, act_working, act_eta, act_paused_title, act_paused_sub, act_stage_files, act_stage_thumbs, act_stage_categories, act_stage_faces, act_waiting, act_stopped, act_organised, act_details, act_less, act_pause, act_resume, act_stop, act_saver_banner, act_run_anyway, act_write_banner, act_try_again, act_done_banner, act_index_again, act_close, act_empty_sub, act_empty_ok, act_ago_now, act_ago_min, act_ago_hour, act_notices, act_clear_all, act_drive_off, act_drive_off_d, act_unreadable_one, act_unreadable_two, act_unreadable_few, act_unreadable_many, act_saver_on, act_path_copied, act_show, act_show_in_folder, sto_row, sto_of, sto_yours, sto_cache, sto_other, sto_own, sto_db, sto_clear, sto_where, sto_free, sto_off, sto_system, sto_off_note, sto_manage, sto_confirm_title, sto_confirm_body, sto_confirm_action,
+    act_pill_update, act_updates_line, act_downloading, act_downloading_pill, act_download_sub, act_download_part, act_release_notes, act_download_note, act_ready, act_ready_sub, act_restart_now, act_later, act_update_failed, act_retry, act_no_updates, act_update_offline,
+    // the welcome guide, the tour and What's new (docs/specs/onboarding.md)
+    ob_step, ob_skip, ob_back, ob_next, ob_start, ob_hint_theme, ob_s1, ob_s2, ob_s3, ob_s4,
+    ob_s5, ob_s6, ob_photos, ob_w_title, ob_w_body, ob_w_note, ob_f_title, ob_f_body, ob_f_add,
+    ob_f_hint, ob_f_none, ob_f_none_body, ob_f_none_hint, ob_f_locked, ob_cant_read, ob_n_photos,
+    ob_n_videos, ob_n_songs, ob_n_items, ob_n_folders, ob_m_title, ob_m_body, ob_m_cat,
+    ob_m_cat_d, ob_m_bg, ob_m_bg_d, ob_m_faces, ob_m_faces_d, ob_m_note, faces_ask_t, faces_ask_a,
+    faces_ask_d, faces_ask_slow, ob_l_title, ob_l_body, ob_g_tinted, ob_g_liquid, ob_g_smoked,
+    ob_u_title, ob_u_body, ob_u_auto, ob_u_auto_d, ob_u_model, ob_u_model_d, ob_u_off,
+    ob_u_off_d, ob_u_note, ob_r_title, ob_r_body, ob_r_folders, ob_r_bg, ob_r_faces, ob_r_look,
+    ob_r_updates, ob_on, ob_off, ob_look_value, ob_r_tour_q, ob_r_tour, ob_r_reopen, tour_n,
+    tour_skip, tour_tip, tour_got, tour_1_t, tour_1_d, tour_2_t, tour_2_d, tour_3_t, tour_3_d,
+    tour_3_d_nopeople, tour_4_t, tour_4_d, tour_5_t, tour_5_d, tour_6_t, tour_6_d, wn_updated,
+    wn_title, wn_sub, wn_version, wn_1_t, wn_1_d, wn_2_t, wn_2_d, wn_3_t, wn_3_d, wn_4_t, wn_4_d,
+    wn_5_t, wn_5_d, wn_changelog, wn_continue,
+    cat_empty, cat_show_all, cats_title, cats_sub, cats_empty, cats_empty_link, cats_g_picture, cats_g_res, cats_g_shape, cats_g_wall, cats_g_captures, cats_photos_one, cats_photos_two, cats_photos_few, cats_photos_many,
+    smart_title, smart_new, smart_xmp, smart_xmp_d, kw_smart_xmp,
+    xmp_confirm_t, xmp_confirm_a, xmp_confirm_d, xmp_failed, act_stage_sidecars,
+    // selection, the delete card and the Undo toast (docs/specs/selection.md)
+    sel_n, sel_hint, sel_all, sel_done, sel_day, sel_day_off, sel_favorite, sel_unfavorite, sel_trash, sel_clear, m_select, m_move_n_trash, un_moved, un_all, un_failed_n,
+    // Nyra's Trash (docs/specs/trash.md)
+    tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_empty_failed_n, tr_kept_offline_n,
+    smart_sorting, smart_sorting_d, smart_paused, smart_paused_d, smart_switch_d, smart_what, smart_what_d, smart_folders, smart_kinds, smart_photos, smart_videos, smart_bg, smart_bg_d, smart_loading, smart_done, smart_unreadable, smart_stopped, smart_try_again, smart_saver, smart_run_anyway, smart_off_d, smart_need_dl, smart_dl, smart_dl_fail, smart_download, smart_cancel, smart_pause, smart_resume, smart_confirm_t, smart_confirm_d, sec_smart, net_link_name, net_link_what, net_link_whither, net_model_name, net_model_what, net_model_whither,
+    tr_left_two, tr_left_few, tr_ago_two, tr_ago_few,
+    // people (docs/specs/people.md)
+    people_switch, people_switch_d, opt_in_t, opt_in_a, opt_in_d, opt_in_dl, opt_in_foot, people_dl, face_data, face_data_none, face_data_n, face_delete, face_delete_t, face_delete_a, face_delete_d, cant_undo,
+    // people (docs/specs/people.md)
+    people, people_sub, people_add_name, people_n_photos, people_hidden_n, people_hidden_t, people_off_t, people_off_d, people_off_btn, people_off_note, people_wait,
+    // people (docs/specs/people.md)
+    net_faces_name, net_faces_what, net_faces_whither,
+    // people (docs/specs/people.md)
+    people_name, people_name_m, people_merge, people_merge_with, people_hide, people_show, people_use_cover, people_not_this, people_merge_t, people_merge_a, people_merge_d, people_merge_hint, people_merged_undo, people_hidden_undo, people_rejected_undo, people_same_t, people_same_d, people_same_yes, people_same_no, people_unnamed,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

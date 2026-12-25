@@ -21,6 +21,8 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
+pub mod categories;
+pub mod category;
 pub mod favorites;
 pub mod films;
 pub mod music_layout;
@@ -86,6 +88,8 @@ pub enum From {
     Cover,
     /// The Favorites page's items (their order).
     Favorites,
+    /// A smart category page's items (their order).
+    Category,
 }
 
 /// A grid the view and the thumbnail requests share.
@@ -99,6 +103,8 @@ pub enum Which {
     Search,
     /// The Favorites page: the favourite photos and videos, newest first, by day.
     Favorites,
+    /// A smart category page: the matching items, newest first, by day.
+    Category,
 }
 
 /// Items in a date order with their day sections (the Timeline's, the Videos page's).
@@ -168,12 +174,19 @@ pub enum Msg {
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
+    CategoryFilter(Filter),
+    /// The People page's grid scrolled: offset and viewport height.
+    PeopleScrolled(f32, f32),
+    /// A People action (docs/specs/people.md AC-PEOPLE-6..9).
+    People(people::PeopleMsg),
     Layout(GridLayout),
     /// Open the item: an index into the catalog's items and its asset id (a catalog that came
     /// between the click's view and this message renumbered the items: the id finds it again).
     Open(u32, Id, From),
     /// The year rail: scroll the Timeline to `y`.
     Jump(f32),
+    /// The year rail dragged to this offset: the grid follows the pointer, no glide.
+    Scrub(f32),
     /// Settings / empty state / tree: the system's folder dialog; what it picked.
     PickFolder,
     Picked(Option<PathBuf>),
@@ -181,6 +194,7 @@ pub enum Msg {
     Remove(i64),
     Rescan(i64),
     SkipHidden(bool),
+    SetXmp(bool),
     CacheSize(u8),
     ClearCache,
     /// The Folders view: show a folder; open or close it in the tree.
@@ -206,6 +220,8 @@ pub enum Msg {
     /// ♥ on or off for an item (by its asset id): shown at once, written on the db thread
     /// (AC-FAV-1, AC-FAV-4).
     Favorite(Id, bool),
+    /// Settings › Library › Smart categories (the app routes it: it needs the settings).
+    Smart(crate::smart::Msg),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -228,6 +244,21 @@ pub enum Inbox {
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
     Found(Vec<lucidra_core::folders::Found>),
+    /// The categories' counts and new cover pictures, read off the UI thread (`None`: the read
+    /// failed, what shows stays).
+    Categories(Option<Arc<categories::CategoriesRead>>),
+    /// The People page's list (the request it answers), read off the UI thread.
+    People(u64, Arc<lucidra_library::people::view::PeopleList>),
+    /// A person's page (the request, the person; none: gone or merged away).
+    Person(
+        u64,
+        i64,
+        Option<Arc<lucidra_library::people::view::PersonPage>>,
+    ),
+    /// The tagging run's progress or end (`lucidra_library::tagging`).
+    Tag(lucidra_library::tagging::driver::Event),
+    /// The model download's progress or end.
+    Download(crate::smart::Dl),
 }
 
 /// What the app does for the library (it owns the Viewer, the Player and the settings).
@@ -324,7 +355,14 @@ pub struct Library {
     pub notice: Option<String>,
     pub states: HashMap<i64, RootState>,
     pub progress: Option<Progress>,
+    /// Photos with active rule/model tags (shown in the XMP confirm card, AC-TAG-13).
+    pub tagged_photos: u32,
     pub refusal: Option<Refusal>,
+    /// Nyra's Trash record: its size, the rows last listed (generation, rows) and how many times
+    /// the library went idle (the Trash sweep's trigger; `trash.rs`).
+    pub trash_summary: lucidra_library::trash::Summary,
+    pub trash_rows: Option<(u64, Arc<[lucidra_library::trash::Row]>)>,
+    pub idles: u64,
     pub filter: Filter,
     /// The Timeline's order (items of the filter, newest first) and its day sections.
     pub order: Vec<u32>,
@@ -341,12 +379,22 @@ pub struct Library {
     pub videos: Ordered,
     /// The Favorites page's: the favourite photos and videos, newest first, by day.
     pub favorites: Ordered,
+    /// The open smart category page's state.
+    pub category: category::CategoryView,
+    /// The People page and the open person's header.
+    pub people: people::PeopleView,
+    /// The Categories page's tiles and the sidebar's count of them.
+    pub categories: categories::CategoriesView,
+    /// Smart categories: the status row's state and the tagging controller.
+    pub smart: crate::smart::Smart,
     /// The Search page's query and results.
     pub hits: search::Hits,
     /// The standard media folders found on this computer (offered, never added on their own),
     /// those the user unticked, and whether they were looked for.
     pub found: Vec<lucidra_core::folders::Found>,
     pub unticked: HashSet<PathBuf>,
+    /// Folders the welcome guide's user unticked: never offered again (`onboarding.declined`).
+    pub declined: Vec<PathBuf>,
     found_asked: bool,
     /// The Music page's groups (albums, artists, sort orders; `None` while there is no song), the
     /// album or artist open, the song list's scroll and the Covers and Artists pages' (offset,
@@ -397,6 +445,8 @@ pub struct Library {
     pub rows: Thumbs,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
+    /// The catalog's folder (the Storage card sizes the database in it; the People pages read it).
+    pub data: Option<PathBuf>,
     pub cache_used: Option<u64>,
     written: u64,
     to_app: Option<mpsc::UnboundedSender<Inbox>>,
@@ -421,7 +471,11 @@ impl Default for Library {
             notice: None,
             states: HashMap::new(),
             progress: None,
+            tagged_photos: 0,
             refusal: None,
+            trash_summary: Default::default(),
+            trash_rows: None,
+            idles: 0,
             filter: Filter::All,
             order: Vec::new(),
             sections: Vec::new(),
@@ -431,9 +485,14 @@ impl Default for Library {
             scroll: HashMap::new(),
             videos: Ordered::default(),
             favorites: Ordered::default(),
+            categories: Default::default(),
+            category: category::CategoryView::default(),
+            people: people::PeopleView::default(),
+            smart: Default::default(),
             hits: search::Hits::default(),
             found: Vec::new(),
             unticked: HashSet::new(),
+            declined: Vec::new(),
             found_asked: false,
             index: None,
             detail: None,
@@ -460,6 +519,7 @@ impl Default for Library {
             rows: Thumbs::new(THUMB_BUDGET),
             pool: None,
             cache: None,
+            data: None,
             cache_used: None,
             written: 0,
             to_app: None,
@@ -493,6 +553,8 @@ pub const TIMELINE_ID: &str = "library-timeline";
 pub const VIDEOS_ID: &str = "library-videos";
 /// The Favorites page's scroll area (its rail scrolls it).
 pub const FAVORITES_ID: &str = "library-favorites";
+/// The Category page's scroll area (its rail scrolls it).
+pub const CATEGORY_ID: &str = "library-category";
 /// The Search page's scroll area (its rail scrolls it).
 pub const RESULTS_ID: &str = "library-results";
 /// The Music page's song list.
@@ -536,7 +598,10 @@ mod ask;
 mod catalog;
 mod dirs;
 mod files;
+#[cfg(test)]
+pub(crate) use files::patched_for_tests;
 mod music;
+pub mod people;
 mod scrolling;
 mod tasks;
 mod thumb_cache;
@@ -544,8 +609,10 @@ mod thumb_cache;
 mod tiers_tests;
 mod update;
 
+pub use self::dirs::dir_of_file;
 use self::dirs::*;
 use self::tasks::*;
+pub use self::tasks::{overlaps, pick_folder_with};
 
 #[cfg(test)]
 #[path = "library_tests.rs"]

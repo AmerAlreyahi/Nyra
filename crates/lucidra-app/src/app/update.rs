@@ -4,19 +4,33 @@
 use super::*;
 
 impl State {
+    /// The time of an event at `real`. While something moves it is the last frame's: a playing
+    /// film sends a message for each of its pictures and the mouse one for each step, at any
+    /// moment between two frames, and a motion drawn at such a time advances unevenly (owner
+    /// 2026-12-23: "motions arent smooth").
+    fn event_time(&self, real: Instant) -> Instant {
+        let running = (real.checked_duration_since(self.now))
+            .is_some_and(|d| d < lucidra_kit::motion::CLOCK_STOPPED);
+        match running && self.animating() {
+            true => self.now,
+            false => real,
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         self.now = match &message {
             Message::Tick(t)
             | Message::LookShot(_, _, t)
             | Message::Viewer(viewer::Msg::Frame(t))
             | Message::Library(library::Msg::Frame(t))
-            | Message::Current(current::Msg::Frame(t)) => *t,
-            _ => Instant::now(),
+            | Message::Current(current::Msg::Frame(t))
+            | Message::Video(video::Msg::Frame(t))
+            | Message::Select(crate::select::Msg::Frame(t)) => *t,
+            _ => self.event_time(Instant::now()),
         };
         let grid_before = self.shown_grid();
         let modal_before = self.modal;
         let float_before = self.float_shown().is_some();
-        let panel_before = self.sheet_open() && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
         // the photo the Viewer shows now: the grid comes back to it (AC-UXF-4)
         let last_photo = self
@@ -63,6 +77,7 @@ impl State {
             (&mut self.body, Body::of(&self.library)),
             (&mut self.videos_body, Body::of_videos(&self.library)),
             (&mut self.favorites_body, Body::of_favorites(&self.library)),
+            (&mut self.category_body, Body::of_category(&self.library)),
         ] {
             if *field.value() != kind {
                 match *field.value() == Body::Waiting {
@@ -89,6 +104,9 @@ impl State {
         }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
+        // (a page that starts to grow in holds the Viewer's uploads from here, before any level
+        // lands: `viewer::upload`, AC-OL-1)
+        self.viewer.set_moving(self.photo_moving());
         // the Up next card fades in (it goes at once: it is gone because the next film started
         // or the user said no)
         let _ = self
@@ -115,6 +133,7 @@ impl State {
                 if which == Which::Videos
                     || which == Which::Search
                     || which == Which::Favorites
+                    || which == Which::Category
                     || from_viewer
                     || which == Which::Timeline =>
             {
@@ -122,6 +141,7 @@ impl State {
                     Which::Videos => library::VIDEOS_ID,
                     Which::Search => library::RESULTS_ID,
                     Which::Favorites => library::FAVORITES_ID,
+                    Which::Category => library::CATEGORY_ID,
                     _ => library::TIMELINE_ID,
                 };
                 // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
@@ -194,15 +214,21 @@ impl State {
             && (self.player.playing()
                 || (self.modal == Modal::None && self.focused && !self.viewer.shown));
         self.player.want_position(seen);
-        // the widget's and the panel's entrances (PANEL, AC-FP-11)
-        let widget_in = !float_before && self.float_shown().is_some();
-        let panel_in = !panel_before && self.sheet_open() && self.expanded();
-        if widget_in || panel_in {
+        // the widget's entrance (AC-FP-11; the panel's is `fades.panel`)
+        if !float_before && self.float_shown().is_some() {
             let reduced = lucidra_kit::motion::reduced();
-            self.current
-                .enter(widget_in, panel_in, Instant::now(), reduced);
+            self.current.enter(true, self.now, reduced);
         }
         self.apply();
+        self.prefs.langs.follow(&self.settings.video);
+        let sample = self.follow_sample();
+        // the selection follows the grid (a new catalog, filter or page), and the tile the keyboard
+        // went to takes the focus once it is built (after `apply`: the language is current)
+        self.select.relabel(crate::i18n::s());
+        let focus = self.follow_select();
+        self.trash.sel.relabel(crate::i18n::s());
+        let trash = self.follow_trash();
+        let task = Task::batch([task, focus, trash, sample]);
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
@@ -213,9 +239,49 @@ impl State {
         task
     }
 
-    pub(super) fn step(&mut self, message: Message) -> Task<Message> {
+    pub(crate) fn step(&mut self, message: Message) -> Task<Message> {
         match message {
+            // the guide, What's new and the tour (`onboarding`, `app/guide.rs`)
+            Message::Guide(m) => return self.guide_update(m),
+            Message::ShowWelcome => {
+                // (Settings closes; the guide opens at step 1 with the settings as they are)
+                self.modal = Modal::None;
+                return self.open_guide(false, true);
+            }
+            Message::ShowWhatsNew(from) => {
+                self.modal = Modal::None;
+                return self.open_news(from);
+            }
+            // (Esc: the guide's own order, before any other thing that is open)
+            // (a list that was open over it all took this one)
+            Message::EscapeCaptured if lucidra_kit::dropdown::took_escape() => {}
+            Message::Escape | Message::EscapeCaptured
+                if self.onboarding_open() || self.tour.is_some() =>
+            {
+                return self.guide_escape();
+            }
+            // (the guide traps the keyboard: no other dialog or page opens under it)
+            Message::OpenSettings
+            | Message::ToggleShortcuts
+            | Message::FocusSearch
+            | Message::OpenSearch
+            | Message::Open
+            | Message::Go(_)
+            | Message::Back
+            | Message::Forward
+            | Message::ArrowKey(_)
+            | Message::MouseNav(_)
+            | Message::PlayerKey(_)
+                if self.onboarding_open() || self.tour.is_some() => {}
             Message::Ctx(m) => return self.ctx_msg(m),
+            // (the Move to Trash card closes first: Esc is Cancel)
+            Message::Escape | Message::EscapeCaptured if self.prefs.trash.is_some() => {
+                self.prefs.trash = None;
+            }
+            Message::Tile(item, key, from) => return self.tile_press(item, key, from),
+            Message::Select(m) => return self.select_msg(m),
+            Message::Undo(m) => return self.undo_msg(m),
+            Message::Trash(m) => return self.trash_msg(m),
             // one Esc closes one thing: an open menu (its submenu first) before anything else
             Message::Escape | Message::EscapeCaptured if self.ctx.is_some() => {
                 match self.ctx.as_mut().and_then(|m| m.sub.take()) {
@@ -256,8 +322,31 @@ impl State {
                 };
                 self.modal = Modal::RemoveFolder(id, back);
             }
+            Message::ToggleXmp(true) if !self.settings.smart.xmp => {
+                let back = match self.modal {
+                    Modal::Settings(page) => Some(page),
+                    _ => None,
+                };
+                self.modal = Modal::ConfirmXmp(back);
+            }
+            Message::ToggleXmp(true) => {}
+            Message::ToggleXmp(false) => {
+                self.settings.smart.xmp = false;
+                self.remember();
+                return self.library_msg(library::Msg::SetXmp(false));
+            }
+            Message::ConfirmXmp if !matches!(self.modal, Modal::ConfirmXmp(_)) => {}
+            Message::ConfirmXmp => {
+                let task = self.close_modal();
+                self.settings.smart.xmp = true;
+                self.remember();
+                return Task::batch([task, self.library_msg(library::Msg::SetXmp(true))]);
+            }
             Message::Go(to) => {
                 // (a sidebar click is leaving the search, even for the page it is on)
+                if self.modal == Modal::Search {
+                    self.modal = Modal::None;
+                }
                 self.end_search();
                 self.go(to)
             }
@@ -337,6 +426,9 @@ impl State {
                     return self.remember_focus();
                 }
             }
+            Message::SettingsAt(page, spot) => {
+                return Task::batch([self.remember_focus(), self.open_spot(page, spot)]);
+            }
             Message::SettingsPage(p) => {
                 self.modal = Modal::Settings(p);
                 self.mark = None;
@@ -375,14 +467,6 @@ impl State {
                     return self.open_hit(e);
                 }
             }
-            Message::CopiedTick(now) => {
-                if self
-                    .copied_at
-                    .is_some_and(|at| now.saturating_duration_since(at) >= COPIED_FOR)
-                {
-                    self.copied_at = None;
-                }
-            }
             Message::MarkTick(now) => {
                 if let Some((_, since)) = self.mark
                     && now.duration_since(since) >= settings_search::MARK
@@ -401,14 +485,43 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(..) => {}
+                Modal::RemoveFolder(..)
+                | Modal::ClearCache
+                | Modal::Welcome
+                | Modal::WhatsNew
+                | Modal::ConfirmXmp(_)
+                | Modal::OpenLink
+                | Modal::EmptyTrash => {}
             },
             Message::CloseModal => return self.close_modal(),
+            Message::Activity(m) => return self.activity_msg(m),
+            Message::Storage(m) => return self.storage_msg(m),
+            Message::ClearCacheConfirmed => {
+                let task = self.close_modal();
+                return Task::batch([task, self.library_msg(library::Msg::ClearCache)]);
+            }
+            // Esc closes the open card first, back to what opened it (AC-ACT-2b)
+            Message::Escape if self.card.is_some() && self.modal == Modal::None => {
+                return self.close_card();
+            }
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
             // the Up next panel, then the expanded player collapses to the floating player
             // Esc during a drag of the floating player: it goes back to its corner (review)
             Message::Escape | Message::EscapeCaptured if self.modal == Modal::Search => {
                 return self.search_escape();
+            }
+            // (its field has the keyboard, so the captured Esc counts)
+            Message::Escape | Message::EscapeCaptured if self.modal == Modal::OpenLink => {
+                return self.close_modal();
+            }
+            // People: Esc closes the merge card, or ends naming (the field has the keyboard, so the
+            // captured Esc counts too)
+            Message::Escape | Message::EscapeCaptured
+                if self.library.people.naming.is_some()
+                    || self.library.people.merging.is_some() =>
+            {
+                self.library.people.naming = None;
+                self.library.people.merging = None;
             }
             Message::Escape if self.current.drag.is_some() => self.current.drag = None,
             Message::Escape if self.modal == Modal::None && self.video.covers() => {
@@ -449,6 +562,10 @@ impl State {
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
             }
+            // Esc ends a selection (the grid's own Esc, before a search ends)
+            Message::Escape if self.modal == Modal::None && self.select.active() => {
+                self.select.clear();
+            }
             // Esc closes the Music filter's checklist, or empties its suggestions
             Message::Escape | Message::EscapeCaptured
                 if self.modal == Modal::None && self.library.music.escape() => {}
@@ -481,9 +598,13 @@ impl State {
             Message::FocusSearch => return self.open_search(true),
             Message::OpenSearch => return self.open_search(false),
             Message::Search(text) => {
-                self.library.search(&text);
                 self.search = text;
                 self.search_sel = None;
+                match self.search_link() {
+                    // (nothing to look for: it is not a name)
+                    Some(_) => self.library.clear_search(),
+                    None => self.library.search(&self.search),
+                }
             }
             Message::SearchSubmit => return self.search_submit(),
             Message::SearchPick(pick) => return self.search_pick(pick),
@@ -513,10 +634,6 @@ impl State {
                 self.settings.appearance.reduce_motion = on;
                 self.remember();
             }
-            Message::Density(d) => {
-                self.settings.appearance.density = d;
-                self.remember();
-            }
             Message::OsTheme(mode) => {
                 self.os_dark = match mode {
                     iced::theme::Mode::Dark => Some(true),
@@ -524,6 +641,7 @@ impl State {
                     iced::theme::Mode::None => None,
                 };
             }
+            Message::OsSaver(on) => self.os_saver(on),
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
             Message::Warm(step) => {
                 let busy = self.viewer.shown || self.video.covers();
@@ -531,17 +649,30 @@ impl State {
             }
             Message::Opened(id) => {
                 self.window = Some(id);
+                // (`--tray`: this window never shows; where no tray exists it minimises)
+                let hidden = std::mem::take(&mut self.tray_start).then(|| self.start_hidden(id));
                 if let Some((data, cache)) = self.library_paths.take() {
-                    self.library.start(data, cache, &self.settings.library);
+                    self.library.declined = self.declined();
+                    self.library.start(
+                        data,
+                        cache,
+                        &self.settings.library,
+                        crate::saver::hold_bits(),
+                        self.settings.smart.xmp,
+                        &self.settings.smart,
+                    );
                 }
                 self.video.opened_window(id);
                 return Task::batch([
+                    hidden.unwrap_or_else(Task::none),
                     crate::warm::later(crate::warm::AFTER, crate::warm::Step::Start)
                         .map(Message::Warm),
                     snap::install(id),
+                    self.updates.start(&self.settings),
                     self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
                     window::monitor_size(id).map(Message::MonitorSize),
+                    self.show_pending(),
                 ]);
             }
             // (the whole factor: the OS's is what is left of it after the interface size's)
@@ -584,6 +715,7 @@ impl State {
                 self.apply();
                 self.remember();
             }
+            Message::Updates(msg) => return self.updates_msg(msg),
             Message::Focus(on) => {
                 self.focused = on;
                 // (minimised or not: the film's pictures are held back while nobody sees them)
@@ -591,6 +723,7 @@ impl State {
                     (true, _) => {
                         self.video.set_hidden(false);
                         self.viewer.set_hidden(false);
+                        return self.updates.on_focus(&self.settings, self.now);
                     }
                     (false, Some(id)) => {
                         return window::is_minimized(id)
@@ -623,21 +756,34 @@ impl State {
                 let _ = self
                     .video
                     .update(video::Msg::Viewport(size), &mut self.settings);
-                return window::is_maximized(id).map(move |m| Message::Maximized(size, m));
+                return Task::batch([
+                    window::is_maximized(id).map(move |m| Message::Maximized(size, m)),
+                    // (a tour's targets moved)
+                    self.tour_resized(),
+                ]);
             }
             Message::Maximized(size, maximized) => {
+                let k = self
+                    .settings
+                    .appearance
+                    .interface_size
+                    .percent(self.screen, self.settings.appearance.auto_percent)
+                    as f32
+                    / 100.0;
+                let (width, height) = (size.width * k, size.height * k);
+                // Windows reports a minimised window as 160 x 28 and not maximised, smaller than any
+                // window we allow (the Player's): nothing to come back to (owner 2026-12-22: the
+                // next start forgot that the window was maximised)
+                let least = crate::video::PLAYER_MIN;
+                if !maximized && (width < least.width || height < least.height) {
+                    return Task::none();
+                }
                 let w = &mut self.settings.window;
-                // a maximised window keeps the size it returns to
-                if !maximized {
-                    let k = self
-                        .settings
-                        .appearance
-                        .interface_size
-                        .percent(self.screen, self.settings.appearance.auto_percent)
-                        as f32
-                        / 100.0;
-                    w.width = size.width * k;
-                    w.height = size.height * k;
+                // a maximised window keeps the size it returns to, and so does the library when
+                // the Player's window is smaller than the library's least
+                if !maximized && settings::Window::fits(width, height) {
+                    w.width = width;
+                    w.height = height;
                 }
                 w.maximized = maximized;
                 self.remember();
@@ -685,7 +831,9 @@ impl State {
             }
             Message::Zoom(msg) => return self.zoom(msg),
             Message::MusicView(v) => {
-                return match self.route() == Route::Music && !self.searching() {
+                // (Ctrl+1 over a photo is its 100 %)
+                let here = self.route() == Route::Music && !self.searching() && !self.viewer.shown;
+                return match here {
                     true => self.library_msg(library::Msg::MusicPage(library::Music::View(v))),
                     false => Task::none(),
                 };
@@ -747,8 +895,9 @@ impl State {
                 }
                 self.remember();
             }
-            Message::KeepPlaying(on) => {
-                self.settings.player.background_music = on;
+            Message::Prefs(msg) => return self.prefs_msg(msg),
+            Message::UpdateCheck(on) => {
+                self.settings.general.update_check = on;
                 self.remember();
             }
             Message::Tray(ev) => return self.tray_event(ev),
@@ -768,17 +917,27 @@ impl State {
                 }
             }
             Message::Open => return pick_media(),
+            Message::Link(m) => return self.link_msg(m),
+            Message::Sample(m) => return self.sample_msg(m),
+            Message::OpenMenu => {
+                return crate::onboarding::anchor::find_one(links::OPEN_BUTTON)
+                    .map(Message::OpenMenuAt);
+            }
+            Message::OpenMenuAt(at) => return self.open_menu_at(at),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
-            Message::DropOver(on) => {
-                match (on, self.drop_over.on()) {
-                    (true, false) => self.drop_over.show((), self.now),
-                    (false, true) => self.drop_over.hide(self.now),
+            Message::DropOver(held) => {
+                match (held, self.drop_over.on()) {
+                    (Some(held), false) => self.drop_over.show(held, self.now),
+                    (None, true) => self.drop_over.hide(self.now),
                     _ => {}
                 }
                 return Task::none();
             }
             Message::Dropped(path) => {
                 self.drop_over.hide(self.now);
+                if video::m3u::is_playlist(&path) {
+                    return self.read_list(path);
+                }
                 // a subtitle on the Player is added (AC-VIDEO-7); a film opens it
                 if self.video.covers() && lucidra_player::video::is_subtitle(&path) {
                     self.video.add_subtitle(&path);
@@ -815,6 +974,9 @@ impl State {
             Message::Tick(now) => {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
+                if self.fades.hero.moving() {
+                    crate::trace::frame(now);
+                }
                 self.pages.prune(now);
                 self.viewer.prune_slide(now);
                 self.viewer.slideshow.prune(now);
@@ -822,6 +984,7 @@ impl State {
                 self.body.prune(now);
                 self.videos_body.prune(now);
                 self.favorites_body.prune(now);
+                self.category_body.prune(now);
                 self.stage.prune(now);
                 if self
                     .reflow
@@ -838,12 +1001,14 @@ impl State {
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
                 self.search_find.prune(now);
-                self.indexing.prune(now);
                 self.library.prune_tree(now);
                 self.player.prune_art(now);
                 self.player.list.prune(now);
                 self.current.exit.prune(now);
                 let mut tasks = Vec::new();
+                // (what the Viewer held while the page grew in or the photo slid is let go now:
+                // the photo on screen first, then a neighbour a frame, AC-OL-1)
+                tasks.push(self.viewer.pump(self.photo_moving()).map(Message::Viewer));
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
                 }
@@ -856,6 +1021,10 @@ impl State {
                 }
                 if self.current.moving() {
                     tasks.push(self.update(Message::Current(current::Msg::Frame(now))));
+                }
+                // (a rectangle held near the grid's edge scrolls it, on this same clock)
+                if self.select.sweeping() {
+                    tasks.push(self.update(Message::Select(crate::select::Msg::Frame(now))));
                 }
                 return Task::batch(tasks);
             }

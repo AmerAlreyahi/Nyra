@@ -39,6 +39,7 @@ impl Viewer {
             mode: self.default_mode,
             pan: Vector::ZERO,
         };
+        self.zoom_snap.reset();
         self.snap();
         self.next_generation += 1;
         self.opened = self.next_generation;
@@ -134,6 +135,7 @@ impl Viewer {
 
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
     pub fn close(&mut self) -> Task<Msg> {
+        self.zoom_snap.reset();
         self.snap();
         self.spin = lucidra_kit::anim::Glide::new([0.0], Instant::now());
         self.shown = false;
@@ -150,6 +152,8 @@ impl Viewer {
             slot.cancel();
         }
         self.images = ByteLru::new(BUDGET);
+        self.drop_held();
+        self.settle_turns();
         self.files.clear();
         self.index = 0;
         // the pool stays (threads asleep on a condvar cost nothing); its channel too
@@ -181,7 +185,6 @@ impl Viewer {
                 | Msg::MenuClose
                 | Msg::Wheel { .. }
                 | Msg::Toggle(_)
-                | Msg::DoubleClick
                 | Msg::Click
                 | Msg::UndoClick
                 | Msg::LockZoom

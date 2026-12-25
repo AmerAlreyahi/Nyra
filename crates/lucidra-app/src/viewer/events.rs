@@ -10,12 +10,22 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
     use iced::keyboard::{self, Key as K, key::Named};
     let free = status == iced::event::Status::Ignored;
     match event {
-        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) if free => {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            physical_key,
+            ..
+        }) if free => {
             let plain = modifiers.is_empty();
             let shift = modifiers == keyboard::Modifiers::SHIFT;
             let k = match key.as_ref() {
                 K::Named(Named::ArrowLeft) if plain => Key::Left,
                 K::Named(Named::ArrowRight) if plain => Key::Right,
+                K::Named(Named::ArrowUp) if plain => Key::Up,
+                K::Named(Named::ArrowDown) if plain => Key::Down,
+                K::Named(Named::PageDown) if plain => Key::NextPhoto,
+                K::Named(Named::PageUp) if plain => Key::PreviousPhoto,
+                K::Named(Named::Enter) if modifiers == keyboard::Modifiers::ALT => Key::Info,
                 K::Named(Named::Space) if plain => Key::NextPhoto,
                 K::Named(Named::Space) if shift => Key::PreviousPhoto,
                 K::Named(Named::F5) if plain => Key::Slideshow,
@@ -29,25 +39,31 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     Key::Trash
                 }
                 K::Named(Named::F2) if plain => Key::Rename,
-                K::Character("z") if modifiers == keyboard::Modifiers::COMMAND => Key::Undo,
-                K::Character("d") if modifiers == keyboard::Modifiers::COMMAND => Key::Favourite,
-                K::Character(c) if !modifiers.command() && !modifiers.alt() => match (c, shift) {
-                    ("+" | "=", _) => Key::ZoomIn,
-                    ("-" | "_", _) => Key::ZoomOut,
-                    ("0", false) => Key::Fit,
-                    ("0" | ")", true) => Key::Fill,
-                    ("1", false) => Key::Actual,
-                    ("2", false) => Key::Double,
-                    ("r", false) => Key::RotateCw,
-                    ("R" | "r", true) => Key::RotateCcw,
-                    ("i", false) => Key::Info,
-                    ("z" | "h", false) => Key::Zen,
-                    ("f", false) => Key::Fullscreen,
-                    (",", false) => Key::PrevFrame,
-                    (".", false) => Key::NextFrame,
+                _ => match (crate::keys::latin(&key, physical_key)?, shift) {
+                    ('z', _) if modifiers == keyboard::Modifiers::COMMAND => Key::Undo,
+                    ('d', _) if modifiers == keyboard::Modifiers::COMMAND => Key::Favourite,
+                    // the Windows Photos app's own (a browser's too): with Ctrl, or bare below
+                    ('r', false) if modifiers == keyboard::Modifiers::COMMAND => Key::RotateCw,
+                    ('0', false) if modifiers == keyboard::Modifiers::COMMAND => Key::Fit,
+                    ('1', false) if modifiers == keyboard::Modifiers::COMMAND => Key::Actual,
+                    ('+' | '=', _) if modifiers.command() && !modifiers.alt() => Key::ZoomIn,
+                    ('-' | '_', _) if modifiers.command() && !modifiers.alt() => Key::ZoomOut,
+                    _ if modifiers.command() || modifiers.alt() => return None,
+                    ('+' | '=', _) => Key::ZoomIn,
+                    ('-' | '_', _) => Key::ZoomOut,
+                    ('0', false) => Key::Fit,
+                    ('0' | ')', true) => Key::Fill,
+                    ('1', false) => Key::Actual,
+                    ('2', false) => Key::Double,
+                    ('r', false) => Key::RotateCw,
+                    ('r', true) => Key::RotateCcw,
+                    ('i', false) => Key::Info,
+                    ('z' | 'h', false) => Key::Zen,
+                    ('f', false) => Key::Fullscreen,
+                    (',', false) => Key::PrevFrame,
+                    ('.', false) => Key::NextFrame,
                     _ => return None,
                 },
-                _ => return None,
             };
             Some(Msg::Key(k))
         }

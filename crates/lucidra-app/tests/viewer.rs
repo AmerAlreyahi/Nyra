@@ -240,7 +240,15 @@ fn ac_view_11_toolbar() {
 /// viewer/trash-undo: Del moved the photo to the trash, the next one (IMG_2042.HEIC, 3 of 127)
 /// shows, and "Moved to trash · Undo" sits over the toolbar (AC-TR-2; design
 /// `design/screens/viewer-trash-undo`).
-fn trash_undo_shown(s: &mut State, _: Direction) {
+fn trash_undo_shown(s: &mut State, d: Direction) {
+    folder_shown(s, d);
+    let gone = PathBuf::from("/photos/IMG_2041.HEIC");
+    s.undo
+        .push_batch(vec![trashed(gone, 1)], std::time::Instant::now());
+}
+
+/// The Viewer on IMG_2042.HEIC of a folder of 127 (the base of the file-edit toasts).
+fn folder_shown(s: &mut State, _: Direction) {
     static PX: OnceLock<Vec<u8>> = OnceLock::new();
     let (w, h) = (1920, 1280);
     let px = PX.get_or_init(|| rgba(Scene::Sunset, w, h, 1)).clone();
@@ -251,11 +259,6 @@ fn trash_undo_shown(s: &mut State, _: Direction) {
         header(6000, 4000, Format::Jpeg),
         (w, h, px),
         None,
-    );
-    let gone = PathBuf::from("/photos/IMG_2041.HEIC");
-    s.viewer.edits.undo.push(
-        Entry::Trashed { path: gone, at: 1 },
-        std::time::Instant::now(),
     );
 }
 
@@ -269,6 +272,17 @@ fn ac_tr_5_trash_undo_oled() {
     check_oled("trash-undo", trash_undo_shown);
 }
 
+/// A file the app's Undo stack holds (what the Viewer's Del hands over).
+fn trashed(path: PathBuf, at: usize) -> lucidra_app::select::Target {
+    lucidra_app::select::Target {
+        name: path.file_name().unwrap().to_string_lossy().into_owned(),
+        path,
+        asset: None,
+        at,
+        ..Default::default()
+    }
+}
+
 /// Three trashes in a row: the toast counts them (Arabic: the count after the colon).
 #[test]
 fn ac_tr_2_trash_undo_counts() {
@@ -276,10 +290,8 @@ fn ac_tr_2_trash_undo_counts() {
         trash_undo_shown(s, dir);
         for i in 0..2 {
             let path = PathBuf::from(format!("/photos/gone-{i}.jpg"));
-            s.viewer
-                .edits
-                .undo
-                .push(Entry::Trashed { path, at: 1 }, std::time::Instant::now());
+            s.undo
+                .push_batch(vec![trashed(path, 1)], std::time::Instant::now());
         }
     });
 }
@@ -287,7 +299,7 @@ fn ac_tr_2_trash_undo_counts() {
 /// AC-WP-4, AC-WP-5: "Set as wallpaper" over the toolbar, with Undo (the OS said what it replaced)
 /// and without (it did not): no button then.
 fn wallpaper_toast(s: &mut State, dir: Direction, undo: bool) {
-    trash_undo_shown(s, dir);
+    folder_shown(s, dir);
     s.viewer.edits = Default::default();
     let previous = undo.then(|| {
         vec![(
@@ -315,7 +327,7 @@ fn ac_wp_5_wallpaper_toast_without_undo() {
 
 /// F2: the title pill's name is a field (AC-TR-3).
 fn rename_shown(s: &mut State, dir: Direction) {
-    trash_undo_shown(s, dir);
+    folder_shown(s, dir);
     s.viewer.edits = Default::default();
     s.viewer.edits.renaming = Some(Renaming {
         text: match dir {
@@ -955,8 +967,9 @@ fn ac_uxf_1_a_press_on_dead_chrome_does_not_hide_the_controls() {
     assert!(!photo.is_empty(), "the photo takes a click");
 }
 
-/// AC-UXF-3 (break B5): a double click on a fitted photo whose controls had idled away is full
-/// screen only: the controls are as the first click found them (hidden, not zen).
+/// AC-UXF-3 (break B5; owner 2026-12-23, "make it zoom"): a double click on a photo whose controls
+/// had idled away zooms only, and another goes back to the whole photo: never full screen, and
+/// the controls are as the first click found them (hidden, not zen).
 #[test]
 fn ac_uxf_3_a_double_click_on_an_idle_photo_does_not_enter_zen() {
     use lucidra_kit::testing::shot;
@@ -966,12 +979,18 @@ fn ac_uxf_3_a_double_click_on_an_idle_photo_does_not_enter_zen() {
         s.viewer.zen = zen;
         s.viewer.chrome = chrome;
         s.viewer.fullscreen = false;
+        s.viewer.view = lucidra_app::viewer::zoom::View::default();
+        let whole = s.viewer.zoom().expect("a photo");
         let at = Point::new(120.0, 320.0);
-        let msgs = shot::clicks(|| lucidra_app::view::view(&s), SIZE, &[at, at]);
-        for m in msgs {
-            let _ = s.update(m);
+        for closer in [true, false] {
+            let msgs = shot::clicks(|| lucidra_app::view::view(&s), SIZE, &[at, at]);
+            for m in msgs {
+                let _ = s.update(m);
+            }
+            let now = s.viewer.zoom().expect("a photo");
+            assert_eq!(now > whole, closer, "in, then back: {now} from {whole}");
+            assert!(!s.viewer.fullscreen);
         }
-        assert!(s.viewer.fullscreen, "a double click is full screen");
         assert_eq!(
             (s.viewer.zen, s.viewer.chrome),
             (zen, chrome),
@@ -1014,7 +1033,9 @@ fn ac_uxf_7_copied_note() {
     check("copied", &ALL, |s, dir| {
         m1_shown(s, dir);
         s.settings.viewer.info = true;
-        s.copied_at = Some(std::time::Instant::now());
+        s.notify(lucidra_app::activity::New::info(
+            lucidra_app::activity::What::Copied,
+        ));
     });
 }
 
@@ -1024,7 +1045,11 @@ fn ac_uxf_7_the_copied_note_does_not_cover_the_toolbar() {
     let draw = |copied: bool| {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         m1_shown(&mut s, Direction::Ltr);
-        s.copied_at = copied.then(std::time::Instant::now);
+        if copied {
+            s.notify(lucidra_app::activity::New::info(
+                lucidra_app::activity::What::Copied,
+            ));
+        }
         let (w, _, px) = testing::render_rgba(
             || lucidra_app::view::view(&s),
             SIZE,
@@ -1111,30 +1136,39 @@ fn ac_fw_2_shift_0_and_the_menu_row_set_fill() {
     assert!(after > before, "ZoomIn after Fill must zoom further in");
 }
 
-/// AC-FW-3: Fill mode is persisted in `settings.viewer.zoom_mode`, stays across next/previous
-/// photos, and restores when a new `State` starts with those saved settings.
+/// AC-FW-3 (owner 2026-12-23): Fill or Actual size chosen in the Viewer opens the next photos
+/// until Nyra closes; a new run opens at Settings › Viewer › Opening size.
 #[test]
-fn ac_fw_3_fill_is_remembered() {
+fn ac_fw_3_the_viewers_size_lasts_until_nyra_closes() {
     use lucidra_core::settings::ViewerZoom;
-    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
-    m1_shown(&mut s, Direction::Ltr);
-    let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Key(
-        lucidra_app::viewer::Key::Fill,
-    )));
-    assert_eq!(s.settings.viewer.zoom_mode, ViewerZoom::Fill);
-    assert_eq!(s.viewer.default_mode, Mode::Fill);
-
-    // Restart with saved settings: a newly opened photo starts in Fill.
-    let saved = s.settings.clone();
-    let mut s2 = State::new(saved);
-    s2.viewer.viewport = SIZE;
-    let (files, index) = folder_of(3, 0, "portrait.jpg");
-    let _ = s2.viewer.open_list(files, index, SIZE, None);
-    assert_eq!(
-        s2.viewer.view.mode,
-        Mode::Fill,
-        "remembered Fill mode must apply on next open / restart"
-    );
+    for (key, mode) in [
+        (lucidra_app::viewer::Key::Fill, Mode::Fill),
+        (lucidra_app::viewer::Key::Actual, Mode::Scale(1.0)),
+    ] {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        m1_shown(&mut s, Direction::Ltr);
+        let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Key(key)));
+        // the next photo of this run
+        let (files, index) = folder_of(3, 0, "portrait.jpg");
+        let _ = s.viewer.open_list(files, index, SIZE, None);
+        assert_eq!(s.viewer.default_mode, mode);
+        assert_eq!(s.viewer.view.mode, mode, "the next photo opens the same");
+        // nothing is kept: a new run opens at the setting
+        assert_eq!(s.settings.viewer.zoom_mode, ViewerZoom::Fit);
+        for opening in [ViewerZoom::Fit, ViewerZoom::Fill] {
+            let mut saved = s.settings.clone();
+            saved.viewer.zoom_mode = opening;
+            let mut s2 = State::new(saved);
+            s2.viewer.viewport = SIZE;
+            let (files, index) = folder_of(3, 0, "portrait.jpg");
+            let _ = s2.viewer.open_list(files, index, SIZE, None);
+            assert_eq!(
+                s2.viewer.view.mode,
+                opening.into(),
+                "a new run: {opening:?}"
+            );
+        }
+    }
 }
 
 /// Filled portrait photo in the landscape Viewer window: covers both axes with no side bars.

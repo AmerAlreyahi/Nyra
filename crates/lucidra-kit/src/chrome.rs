@@ -36,6 +36,20 @@ pub fn surface<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> 
         content,
         Surface {
             radius: None,
+            solid: false,
+            rim: false,
+        },
+    )
+}
+
+/// `content` on the chrome surface with corners of `radius` (a card over the app: the Activity and
+/// Storage cards take the content card's corner). The same material, hairline-free.
+pub fn card<'a, M: 'a>(content: impl Into<Element<'a, M>>, radius: f32) -> Element<'a, M> {
+    wrap::wrap(
+        content,
+        Surface {
+            radius: Some(radius),
+            solid: true,
             rim: false,
         },
     )
@@ -47,9 +61,51 @@ pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         content,
         Surface {
             radius: Some(f32::INFINITY),
+            solid: false,
             rim: false,
         },
     )
+}
+
+/// The top `h` px of a round surface of `HEIGHT`, `w` wide: a bar that stands behind another and
+/// peeks out above it (the Undo toast's stack). The same glass and the same round shoulders as the
+/// bar in front (owner 2026-12-23: "why this part wasnt glass?"; it was a flat pale strip).
+pub fn peek<'a, M: 'a>(w: f32, h: f32) -> Element<'a, M> {
+    wrap::wrap(iced::widget::Space::new().width(w).height(h), Peek)
+}
+
+struct Peek;
+
+impl<M> wrap::Hook<M> for Peek {
+    fn draw(
+        &self,
+        _: &Element<'_, M>,
+        _: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let b = layout.bounds();
+        let Some(seen) = b.intersection(viewport) else {
+            return;
+        };
+        let whole = Rectangle {
+            height: len(k::HEIGHT),
+            ..b
+        };
+        let bar = Surface {
+            radius: Some(f32::INFINITY),
+            solid: true,
+            rim: false,
+        };
+        renderer.with_layer(seen, |r| {
+            bar.paint(r, theme, style, whole);
+        });
+    }
 }
 
 /// The flat face, its hairline and a bar's divider in the theme being drawn: light glass on light
@@ -87,9 +143,69 @@ pub fn keep_rim_under_glass(keep: bool) {
 struct Surface {
     /// `None`: the standard corner; `Some(r)`: `r`, clamped to half the side.
     radius: Option<f32>,
+    /// The flat face is the theme's opaque floating-card colour (`dropdown`), not the translucent
+    /// chrome glass: a card over the app's own page, where text under a translucent face would
+    /// show through (Liquid Glass, where there is any, covers it either way).
+    solid: bool,
     /// Draw the 1 px hairline / the glass's lit rim. The floating chrome over media has none
     /// (owner 2026-12-12, AC-UXF-9: "I don't want the outer borders").
     rim: bool,
+}
+
+impl Surface {
+    /// Draws the surface itself at `b`; whether glass was drawn (its content then goes in a layer
+    /// after it).
+    fn paint(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        b: Rectangle,
+    ) -> bool {
+        use iced::advanced::Renderer as _;
+        fade::note_renderer(renderer);
+        let r = match self.radius {
+            Some(r) => r.min(b.width.min(b.height) / 2.0),
+            None => corner(b),
+        };
+        // the flat face: what the CPU renderer, Reduce transparency and a glass-less GPU show,
+        // and what lies under the glass where there is one (the glass covers it exactly; while
+        // it fades, the glass alone, or the face would show through it)
+        let (fill, rim, _) = face();
+        let fill = match self.solid {
+            true => fade::apply(themes::c().dropdown),
+            false => fill,
+        };
+        // (OLED has no rim, flat or lit: AC-OLED-4, AC-OLED-6)
+        let rim_on = self.rim && !themes::oled();
+        let sure = glass::available(renderer);
+        if !(fade::fading() && sure) {
+            renderer.fill_quad(
+                Quad {
+                    bounds: b,
+                    border: Border {
+                        color: rim,
+                        // (no rim under glass: its anti-aliased edge would show as a ring round
+                        // the glass; AC-GS-6. Flat, the rim is the surface's edge)
+                        // ponytail: where the glass is then not drawn (a video before its first
+                        // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
+                        // without the 1 px rim for those frames; draw the rim from `prepare`'s
+                        // outcome if the owner notices.
+                        width: if !rim_on || (sure && !KEEP_RIM.load(Relaxed)) {
+                            0.0
+                        } else {
+                            1.0
+                        },
+                        radius: r.into(),
+                    },
+                    ..Quad::default()
+                },
+                fill,
+            );
+        }
+        let dark = !themes::current().light;
+        glass::draw(renderer, theme, style, b, r, dark, rim_on)
+    }
 }
 
 impl<M> wrap::Hook<M> for Surface {
@@ -126,50 +242,13 @@ impl<M> wrap::Hook<M> for Surface {
         viewport: &Rectangle,
     ) {
         use iced::advanced::Renderer as _;
-        fade::note_renderer(renderer);
-        let b = layout.bounds();
-        let r = match self.radius {
-            Some(r) => r.min(b.width.min(b.height) / 2.0),
-            None => corner(b),
-        };
-        // the flat face: what the CPU renderer, Reduce transparency and a glass-less GPU show,
-        // and what lies under the glass where there is one (the glass covers it exactly; while
-        // it fades, the glass alone, or the face would show through it)
-        let (fill, rim, _) = face();
-        // (OLED has no rim, flat or lit: AC-OLED-4, AC-OLED-6)
-        let rim_on = self.rim && !themes::oled();
-        let sure = glass::available(renderer);
-        if !(fade::fading() && sure) {
-            renderer.fill_quad(
-                Quad {
-                    bounds: b,
-                    border: Border {
-                        color: rim,
-                        // (no rim under glass: its anti-aliased edge would show as a ring round
-                        // the glass; AC-GS-6. Flat, the rim is the surface's edge)
-                        // ponytail: where the glass is then not drawn (a video before its first
-                        // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
-                        // without the 1 px rim for those frames; draw the rim from `prepare`'s
-                        // outcome if the owner notices.
-                        width: if !rim_on || (sure && !KEEP_RIM.load(Relaxed)) {
-                            0.0
-                        } else {
-                            1.0
-                        },
-                        radius: r.into(),
-                    },
-                    ..Quad::default()
-                },
-                fill,
-            );
-        }
+        let glass = self.paint(renderer, theme, style, layout.bounds());
         let draw = |r: &mut iced::Renderer| {
             content
                 .as_widget()
                 .draw(tree, r, theme, style, layout, cursor, viewport)
         };
-        let dark = !themes::current().light;
-        match glass::draw(renderer, theme, style, b, r, dark, rim_on) {
+        match glass {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),
@@ -181,6 +260,16 @@ impl<M> wrap::Hook<M> for Surface {
 /// A chrome bar (`HEIGHT` tall, a capsule): `groups` of 34 px buttons side by side in reading
 /// order (mirrored in RTL), parted by [`divider`]s, on ONE surface.
 pub fn bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    surface(capsule(groups))
+}
+
+/// [`bar`] over the app's own page (the selection's actions over the grid): solid where there is no
+/// glass (Saver mode, Reduce transparency), or the pictures show through its words.
+pub fn page_bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    card(capsule(groups), half(k::RADIUS))
+}
+
+fn capsule<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> container::Container<'a, M> {
     let mut items: Vec<Element<'a, M>> = Vec::new();
     // (a group with no buttons is not drawn, nor its divider)
     for (i, group) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
@@ -194,12 +283,10 @@ pub fn bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
                 .into(),
         );
     }
-    surface(
-        container(dir::row(items).align_y(Center))
-            .height(len(k::HEIGHT))
-            .center_y(len(k::HEIGHT))
-            .padding([0.0, len(k::PAD)]),
-    )
+    container(dir::row(items).align_y(Center))
+        .height(len(k::HEIGHT))
+        .center_y(len(k::HEIGHT))
+        .padding([0.0, len(k::PAD)])
 }
 
 /// A bar of `content` (a title, a figure): `HEIGHT` tall, `TEXT_PAD` from its ends.

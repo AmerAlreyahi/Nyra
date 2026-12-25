@@ -275,8 +275,10 @@ pub fn logo<'a, Message: Clone + 'a>(
     focused: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    use iced::widget::{button, container, image};
-    let picture = image(logo).width(len(16.0)).height(len(16.0));
+    use iced::widget::{button, container};
+    let picture = super::fade::picture(logo)
+        .width(len(16.0))
+        .height(len(16.0));
     super::focus::press(
         button(container(picture).center(len(20.0)))
             .padding(0.0)

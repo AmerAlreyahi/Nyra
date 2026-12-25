@@ -111,22 +111,6 @@ pub(super) fn appearance<'a>(
         marked_by(mark, Spot::Motion),
     );
     let glass = glass_section(state, mark, s);
-    // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
-    let density = pairs(
-        [
-            (Density::Comfortable, s.comfortable),
-            (Density::Compact, s.compact),
-        ]
-        .into_iter()
-        .map(|(d, name)| choice_row(name, None, a.density == d, Message::Density(d)))
-        .collect(),
-    );
-    let layout = section(
-        s.sec_layout,
-        Some(s.density_d),
-        density,
-        marked_by(mark, Spot::Density),
-    );
     // Interface size (owner 2026-12-07): Auto (the percent it gives on this screen as its second
     // line), or a fixed percent. The design has no row for it: a listed difference.
     use lucidra_core::scale::InterfaceSize;
@@ -151,7 +135,7 @@ pub(super) fn appearance<'a>(
         pairs(sizes),
         marked_by(mark, Spot::InterfaceSize),
     );
-    vec![mode, themes, motion, glass, layout, size]
+    vec![mode, themes, motion, glass, size]
 }
 
 /// Light / Dark / OLED / Auto as tiny windows (Auto: light and dark cut diagonally).

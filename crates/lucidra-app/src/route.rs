@@ -21,8 +21,15 @@ pub enum Route {
     Videos,
     Duplicates,
     Wallpapers,
-    Storage,
     Trash,
+    Category(&'static str),
+    /// Every smart category with photos.
+    Categories,
+    /// The People page (docs/specs/people.md AC-PEOPLE-4), and the hidden people's page.
+    People,
+    PeopleHidden,
+    /// One person's page (a permanent `people.id`).
+    Person(i64),
 }
 
 /// What a page that is not built yet will hold: its empty state says so, honestly (polish
@@ -34,12 +41,10 @@ pub enum Soon {
     Videos,
     Duplicates,
     Wallpapers,
-    Storage,
-    Trash,
 }
 
 impl Route {
-    pub const ALL: [Route; 14] = [
+    pub const ALL: [Route; 16] = [
         Route::Timeline,
         Route::Folders,
         Route::Albums,
@@ -52,8 +57,10 @@ impl Route {
         Route::Videos,
         Route::Duplicates,
         Route::Wallpapers,
-        Route::Storage,
         Route::Trash,
+        Route::People,
+        Route::PeopleHidden,
+        Route::Categories,
     ];
 
     /// Its id in the settings file (`last_route`): stable, never shown.
@@ -71,13 +78,30 @@ impl Route {
             Route::Videos => "videos",
             Route::Duplicates => "duplicates",
             Route::Wallpapers => "wallpapers",
-            Route::Storage => "storage",
             Route::Trash => "trash",
+            Route::Category(_) => "category",
+            Route::Categories => "categories",
+            Route::People => "people",
+            Route::PeopleHidden => "people-hidden",
+            Route::Person(_) => "person",
+        }
+    }
+
+    /// Persistent `last_route` string (`"category:<id>"` for category pages).
+    pub fn setting_id(self) -> String {
+        match self {
+            Route::Category(id) => format!("category:{id}"),
+            // (a person page is not come back to: the People page is)
+            Route::Person(_) => Route::People.id().to_string(),
+            _ => self.id().to_string(),
         }
     }
 
     /// The route of an id (`None`: an id this version does not know).
     pub fn of(id: &str) -> Option<Route> {
+        if let Some(cid) = id.strip_prefix("category:") {
+            return lucidra_library::categories::by_id(cid).map(|c| Route::Category(c.id));
+        }
         Route::ALL.into_iter().find(|r| r.id() == id)
     }
 
@@ -96,8 +120,10 @@ impl Route {
             Route::Videos => "nav-videos",
             Route::Duplicates => "nav-duplicates",
             Route::Wallpapers => "nav-wallpapers",
-            Route::Storage => "nav-storage",
             Route::Trash => "nav-trash",
+            Route::Category(_) | Route::Categories => "nav-categories",
+            Route::People | Route::Person(_) => "nav-people",
+            Route::PeopleHidden => "nav-people-hidden",
         }
     }
 
@@ -107,14 +133,18 @@ impl Route {
             Route::Folders => Icon::Folder,
             Route::Albums => Icon::Album,
             Route::Favorites => Icon::Heart,
-            Route::SmartAlbums | Route::Ultrawide | Route::FourK => Icon::Sparkles,
+            Route::SmartAlbums
+            | Route::Ultrawide
+            | Route::FourK
+            | Route::Category(_)
+            | Route::Categories => Icon::Sparkles,
             Route::NewSmartAlbum => Icon::Plus,
             Route::Music => Icon::Music,
             Route::Videos => Icon::Film,
             Route::Duplicates => Icon::Copy,
             Route::Wallpapers => Icon::Wallpaper,
-            Route::Storage => Icon::HardDrive,
             Route::Trash => Icon::Trash,
+            Route::People | Route::PeopleHidden | Route::Person(_) => Icon::Users,
         }
     }
 
@@ -132,8 +162,12 @@ impl Route {
             Route::Videos => s.videos,
             Route::Duplicates => s.duplicates,
             Route::Wallpapers => s.wallpapers,
-            Route::Storage => s.storage,
             Route::Trash => s.trash,
+            Route::Category(id) => lucidra_library::categories::by_id(id)
+                .map_or(s.smart_albums, |c| c.name(s.app_name == "نيرا")),
+            Route::Categories => s.cats_title,
+            Route::People | Route::Person(_) => s.people,
+            Route::PeopleHidden => s.people_hidden_t,
         }
     }
 
@@ -144,8 +178,6 @@ impl Route {
             Route::Videos | Route::Music => Soon::Videos,
             Route::Duplicates => Soon::Duplicates,
             Route::Wallpapers => Soon::Wallpapers,
-            Route::Storage => Soon::Storage,
-            Route::Trash => Soon::Trash,
             _ => Soon::Smart,
         }
     }

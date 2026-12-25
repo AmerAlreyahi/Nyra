@@ -20,43 +20,54 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             let k = match key.as_ref() {
                 // Alt: zoom and pan the picture, as mpv's (AC-VZ-2); the keys by what they say or
                 // by where they are (Option changes the characters on a Mac)
+                K::Named(Named::Enter) if modifiers == keyboard::Modifiers::ALT => Key::Fullscreen,
                 _ if modifiers == keyboard::Modifiers::ALT => {
-                    Key::Zoom(alt_zoom(&key.as_ref(), physical_key)?)
+                    Key::Zoom(alt_zoom(&key, physical_key)?)
                 }
                 K::Named(Named::Space) if plain => Key::PlayPause,
                 K::Named(Named::ArrowLeft | Named::ArrowRight) if plain || shift => Key::Seek {
                     forward: matches!(key.as_ref(), K::Named(Named::ArrowRight)),
                     fine: shift,
                 },
+                K::Named(Named::ArrowLeft | Named::ArrowRight)
+                    if modifiers == keyboard::Modifiers::COMMAND =>
+                {
+                    Key::Chapter {
+                        forward: matches!(key.as_ref(), K::Named(Named::ArrowRight)),
+                    }
+                }
                 K::Named(Named::ArrowUp) if plain => Key::VolumeUp,
                 K::Named(Named::ArrowDown) if plain => Key::VolumeDown,
                 K::Named(Named::F11) if plain => Key::Fullscreen,
                 K::Named(Named::Home) if plain => Key::Start,
                 K::Named(Named::End) if plain => Key::End,
                 K::Named(Named::Enter) if plain => Key::Enter,
-                K::Character(c)
-                    if !modifiers.command() && !modifiers.control() && !modifiers.alt() =>
-                {
-                    match (c.to_lowercase().as_str(), modifiers.shift()) {
-                        ("k", _) => Key::PlayPause,
-                        ("j", _) => Key::Jump { forward: false },
-                        ("l", false) => Key::Jump { forward: true },
-                        ("l", true) => Key::LoopFile,
-                        ("b", false) => Key::AbLoop,
-                        (",", _) => Key::Frame { forward: false },
-                        (".", _) => Key::Frame { forward: true },
-                        ("[", _) => Key::Slower,
-                        ("]", _) => Key::Faster,
-                        ("\\", _) => Key::NormalSpeed,
-                        ("n", shift) => Key::Step { forward: !shift },
-                        ("m", _) => Key::Mute,
-                        ("c", _) => Key::SubtitleMenu,
-                        ("v", _) => Key::NextSubtitle,
-                        ("a", _) => Key::AudioMenu,
-                        ("f", _) => Key::Fullscreen,
-                        ("0" | ")", true) => Key::Size(VideoSize::Fill),
-                        ("0", false) => Key::Size(VideoSize::Fit),
-                        ("1", false) => Key::Size(VideoSize::Actual),
+                _ if !modifiers.command() && !modifiers.control() && !modifiers.alt() => {
+                    match (crate::keys::latin(&key, physical_key)?, modifiers.shift()) {
+                        ('k', _) => Key::PlayPause,
+                        ('j', _) => Key::Jump { forward: false },
+                        ('l', false) => Key::Jump { forward: true },
+                        ('l', true) => Key::LoopFile,
+                        ('b', false) => Key::AbLoop,
+                        ('s', true) => Key::SavePicture,
+                        (',', false) => Key::Frame { forward: false },
+                        ('.', false) => Key::Frame { forward: true },
+                        // `<` and `>` (Shift with them on most keyboards), as YouTube
+                        (',' | '<', _) => Key::Slower,
+                        ('.' | '>', _) => Key::Faster,
+                        ('[', _) => Key::Slower,
+                        (']', _) => Key::Faster,
+                        ('\\', _) => Key::NormalSpeed,
+                        ('n', _) => Key::Step { forward: true },
+                        ('p', _) => Key::Step { forward: false },
+                        ('m', _) => Key::Mute,
+                        ('c', _) => Key::Captions,
+                        ('v', _) => Key::NextSubtitle,
+                        ('a', _) => Key::AudioMenu,
+                        ('f', _) => Key::Fullscreen,
+                        ('h', _) => Key::Hide,
+                        ('i', false) => Key::Mini,
+                        (n @ '0'..='9', false) => Key::Tenth(n as u8 - b'0'),
                         _ => return None,
                     }
                 }
@@ -80,10 +91,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
 }
 
 /// Alt+= / Alt+− / Alt+0 and Alt+arrows (docs/specs/video-zoom.md AC-VZ-2).
-fn alt_zoom(
-    key: &iced::keyboard::Key<&str>,
-    physical: iced::keyboard::key::Physical,
-) -> Option<ZoomKey> {
+fn alt_zoom(key: &iced::keyboard::Key, physical: iced::keyboard::key::Physical) -> Option<ZoomKey> {
     use iced::keyboard::Key as K;
     use iced::keyboard::key::{Code, Named, Physical};
     let by_code = match physical {
@@ -92,10 +100,13 @@ fn alt_zoom(
         Physical::Code(Code::Digit0 | Code::Numpad0) => Some(ZoomKey::Reset),
         _ => None,
     };
-    match key {
-        K::Character("=" | "+") => Some(ZoomKey::In),
-        K::Character("-" | "_") => Some(ZoomKey::Out),
-        K::Character("0") => Some(ZoomKey::Reset),
+    match crate::keys::latin(key, physical) {
+        Some('=' | '+') => return Some(ZoomKey::In),
+        Some('-' | '_') => return Some(ZoomKey::Out),
+        Some('0') => return Some(ZoomKey::Reset),
+        _ => {}
+    }
+    match key.as_ref() {
         // (the picture follows the key: Alt+← shows more of the picture's left, as mpv's)
         K::Named(Named::ArrowLeft) => Some(ZoomKey::Pan(1, 0)),
         K::Named(Named::ArrowRight) => Some(ZoomKey::Pan(-1, 0)),
@@ -121,13 +132,5 @@ pub(super) fn pick_subtitle() -> Task<Msg> {
 }
 
 pub(super) fn events(generation: &u64) -> impl Stream<Item = VideoEvent> + use<> {
-    let mut slot = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
-    let rx = match slot.take() {
-        Some((g, rx)) if g == *generation => Some(rx),
-        other => {
-            *slot = other;
-            None
-        }
-    };
-    iced::futures::stream::iter(rx).flatten()
+    EVENTS.stream(*generation)
 }

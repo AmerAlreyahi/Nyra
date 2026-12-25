@@ -57,7 +57,7 @@ impl<Message> Hook<Message> for Halo {
             filter_method: FilterMethod::Linear,
             rotation: iced::Radians(0.0),
             border_radius: Default::default(),
-            opacity: 1.0,
+            opacity: super::fade::alpha(),
             snap: false,
         };
         let at = Rectangle::new(Point::new(cx - r, cy - r), Size::new(2.0 * r, 2.0 * r));
@@ -105,7 +105,7 @@ fn halo_handle(colour: Color, peak: f32) -> Handle {
     match &*slot {
         Some((k, q, h)) if *k == key && *q == p => h.clone(),
         _ => {
-            let h = Handle::from_rgba(HALO, HALO, halo_pixels(colour, peak));
+            let h = crate::upload::handle(HALO, HALO, halo_pixels(colour, peak));
             *slot = Some((key, p, h.clone()));
             h
         }
@@ -189,7 +189,7 @@ fn handle() -> Handle {
     match &*slot {
         Some((k, h)) if *k == key => h.clone(),
         _ => {
-            let h = Handle::from_rgba(W, H, pixels(colour, peak));
+            let h = crate::upload::handle(W, H, pixels(colour, peak));
             *slot = Some((key, h.clone()));
             h
         }
@@ -198,7 +198,7 @@ fn handle() -> Handle {
 
 /// The window glow, filling its space (a layer over the stage, under the picture).
 pub fn window<'a, M: 'a>() -> Element<'a, M> {
-    iced::widget::image(handle())
+    super::fade::picture(handle())
         .width(Fill)
         .height(Fill)
         .content_fit(ContentFit::Fill)

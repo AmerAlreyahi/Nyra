@@ -4,6 +4,7 @@
 pub mod cover_bytes;
 #[cfg(test)]
 mod cover_bytes_tests;
+pub mod film;
 pub mod folder_art;
 #[cfg(test)]
 mod folder_art_tests;
@@ -11,15 +12,19 @@ pub mod folders;
 pub mod helper;
 pub mod loader;
 pub mod migrate;
+pub mod mp4;
 pub mod music_view;
 pub mod paths;
 pub mod placement;
 pub mod scale;
 pub mod settings;
+mod settings_guide;
 mod settings_oled;
 mod settings_recover;
 #[cfg(test)]
 mod settings_recover_tests;
+pub mod settings_v02;
+pub mod track_lang;
 pub mod zoom;
 #[cfg(test)]
 mod zoom_tests;

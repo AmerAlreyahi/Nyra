@@ -7,8 +7,10 @@ card with the chapter title and timecode; what is missing is the picture). Frame
 
 ## Acceptance criteria
 
-- **AC-SP-1 Slots.** A film has seek-thumb slots every 10 s under 1 h and every 20 s beyond (design table), 160 px wide,
-  height by aspect. The hovered position maps to the nearest slot; the card shows that slot's frame.
+- **AC-SP-1 Slots.** The preview shows what the film shows at the hovered time. A slot is 1/600 of the film, at least
+  0.5 s and at most 10 s under 1 h, 20 s beyond; 160 px wide, height by aspect. The hovered position maps to the slot it is
+  in; the card shows the exact frame at that slot's middle. (Changed 2026-12-22: fixed 10 s slots and keyframe seeks
+  showed one wrong picture over a whole short recording.)
 - **AC-SP-2 Lazy, with a small prefetch.** Nothing is grabbed until the pointer first hovers the scrubber (design open
   question 1, the proposed answer). Then the hovered slot is grabbed first, then ±5 slots around it, nearest first. A new
   hover reprioritises: stale requests are dropped (generation tokens), at most one grab in flight per film, and grabs run
@@ -43,17 +45,20 @@ Status: built on branch `claude/seek-previews` (from `claude/sleepy-cannon-e4uhi
   `thumb::from_bytes_fit(bytes, side)` (the thumbnail's own DCT-scaled decode at 160 px).
 - **A slot is shown by the frame at its middle** (`(slot + 0.5) * step`, kept inside the film), so "the nearest slot" is the
   slot the position falls in and the first slot is never the black opening frame.
-- **The seek is to the nearest keyframe** (`absolute+keyframes`), not exact: a preview needs the slot's picture, and a
-  keyframe seek decodes one frame instead of a GOP (the thumbnails' 10 % grab stays exact).
-- **The film's cache id is its quick id** (`ident::quick_id`, read from the file on the worker, once per film per
-  session), because the Player opens films the library may not know.
+- **The seek is exact** (`absolute+exact`), decoded from the keyframe before the slot's middle on every core. A
+  preview has 3 s in all (`PREVIEW_TIMEOUT`): a slot further from a keyframe than that reaches is not asked again and
+  the card keeps the nearest picture made.
+- **A grab made ahead stops** when the pointer asks for a picture not made yet.
+- **The film's cache id is its quick id and modification time** (`seek::film_id`, read from the file on the worker,
+  once per film per session), because the Player opens films the library may not know. A cached picture's name is its
+  time in ms.
 - **"Dropped with the film's other cache when the film leaves the library"** is done by the cache's existing cleanup
   only: `thumbs::trim` (least recently used first, same cap) and `thumbs::clear` now include
   `seek-thumbs/`. The library has no hook that fires when a film leaves it (its thumbnails are not dropped then either);
   a hook would be one `remove_dir_all` of the film's `seek-thumbs/{id}` folder where that exists.
 - **Failure memory.** A slot that gave nothing is not asked again in the session; three failures in a row end the
   film's previews for the session (no retry storm); "no libmpv" ends them at once. A cancelled or busy grab is not a
-  failure.
+  failure; a grab past its time counts towards the three only while the film has given nothing.
 - **At most 64 decoded previews** (about 57 KB each, 3.7 MB) stay as textures; the least recently shown leave first.
 - **Mini player.** The kit's thin scrubber already drops the picture (`thin()` clears `Hover::thumb`); a test pins it.
 - **Chapter titles** are not on the card yet: the Player does not read chapters (out of scope 2 of the design).

@@ -21,6 +21,9 @@ impl State {
         if let Some(film) = paths.iter().find(|p| lucidra_player::video::is_video(p)) {
             return self.open_video(film.clone());
         }
+        if let Some(list) = paths.iter().find(|p| video::m3u::is_playlist(p)) {
+            return self.read_list(list.clone());
+        }
         let first_image = paths.iter().position(|p| is_image(p));
         let music: Vec<_> = paths
             .iter()
@@ -84,19 +87,55 @@ impl State {
                 .filter(|i| !i.folder)
                 .map(|i| i.path)
                 .collect();
-            tasks.push(self.open_paths(files, true, true));
+            match self.show_in_library(&files) {
+                Some(task) => tasks.push(task),
+                None => tasks.push(self.open_paths(files, true, true)),
+            }
         }
         Task::batch(tasks)
+    }
+
+    /// General › Open files in › Library (AC-SET2-3): an image or video the OS handed over that the
+    /// library holds is shown in the Folders page at its folder instead of the Viewer. `None`
+    /// (open as usual): the setting is Viewer, the file is not an image or video, or the library
+    /// does not hold it (or has not loaded yet: a cold start).
+    /// ponytail: the tile is not scrolled into view or focused (the focus ring is SEL's; a
+    /// cold start has no catalog yet and opens in the Viewer).
+    fn show_in_library(&mut self, files: &[std::path::PathBuf]) -> Option<Task<Message>> {
+        use lucidra_core::settings_v02::OpenIn;
+        let [file, ..] = files else {
+            return None;
+        };
+        let media =
+            lucidra_media::image::format::is_image(file) || lucidra_player::video::is_video(file);
+        if self.settings.general.open_in != OpenIn::Library || !media {
+            return None;
+        }
+        let (dir, _) = crate::library::dir_of_file(self.library.catalog.as_ref()?, file)?;
+        Some(Task::batch([
+            self.step(Message::Go(Route::Folders)),
+            self.library_msg(library::Msg::Select(dir)),
+        ]))
     }
 
     /// Opens a film, expanded (videos open the player by themselves, AC-FP-7): the music
     /// stops (one media at a time, AC-FP-1), the Viewer closes under it.
     pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        let list = self.film_list(&path);
+        self.open_video_in(path, list)
+    }
+
+    /// [`open_video`](Self::open_video) with `list` as its Up next.
+    pub(super) fn open_video_in(
+        &mut self,
+        path: std::path::PathBuf,
+        list: video::playlist::Playlist,
+    ) -> Task<Message> {
         let mut tasks = vec![self.stop_music()];
         self.current.toast = None;
         tasks.push(self.close_viewer());
         self.video.viewport = self.window_size;
-        self.video.list = self.film_list(&path);
+        self.video.list = list;
         let (task, fx) = self.video.open(path, &mut self.settings);
         if fx.save {
             self.remember();
@@ -115,7 +154,7 @@ impl State {
     }
 
     /// A message for the Player; a save it asks for is done here.
-    pub(super) fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+    pub(crate) fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
         self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         let before = (self.settings.player.volume, self.settings.player.muted);
         let (task, fx) = self.video.update(msg, &mut self.settings);
@@ -162,3 +201,7 @@ impl State {
         task.map(Message::Player)
     }
 }
+
+#[cfg(test)]
+#[path = "open_in_tests.rs"]
+mod open_in_tests;

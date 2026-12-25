@@ -70,21 +70,6 @@ pub fn card_style(radius: f32) -> container::Style {
     }
 }
 
-/// `over`, rising (see `over_rising`).
-pub fn over_lifted<'a, Message: Clone + 'a>(
-    base: Element<'a, Message>,
-    content: impl Into<Element<'a, Message>>,
-    width: f32,
-    close: Message,
-    rise: f32,
-) -> Element<'a, Message> {
-    let card = container(content)
-        .style(|_| card_style(radius::CARD))
-        .width(Length::Fixed(width))
-        .max_width(width);
-    over_rising(base, card, close, rise)
-}
-
 /// A dialog's option buttons, centred across the card (owner, 2026-11-27): the one row every
 /// dialog uses, in reading order (from the right in RTL).
 pub fn buttons<'a, Message: 'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
@@ -270,6 +255,39 @@ pub fn over_fading<'a, Message: Clone + 'a>(
                 .width(Fill)
                 .height(Fill)
                 .center(Fill)
+                .into()
+        },
+        close,
+        alpha,
+        shift,
+        inert,
+    )
+}
+
+/// `over_fading` with the card standing `lift` px above the window's bottom edge, centred left to
+/// right (the delete card, `docs/specs/selection.md` AC-SEL-5: over the grid's action bar, not in
+/// the middle of the photos).
+pub fn over_fading_low<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    card: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+    inert: bool,
+    lift: f32,
+) -> Element<'a, Message> {
+    layered(
+        base,
+        || {
+            container(opaque(card()))
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(iced::Padding {
+                    bottom: lift,
+                    ..iced::Padding::ZERO
+                })
                 .into()
         },
         close,

@@ -113,13 +113,50 @@ fn ac_fade_2_a_fader_follows_the_motion_tokens() {
     set_cpu(true);
 }
 
+/// AC-OL-4: a move set with `set_when_drawn` starts at the first frame drawn after it, not at the
+/// event that set it: the open grow's first frame is at its start value (scale 0.94) whatever the
+/// delay before it. A plain `set` still starts at once.
+#[test]
+fn ac_ol_4_a_move_starts_at_its_first_drawn_frame() {
+    motion::set_reduced(false);
+    set_cpu(false);
+    super::super::glass::assume_hardware();
+    let t0 = Instant::now();
+    let ms = |n| t0 + Duration::from_millis(n);
+    let mut hero = Fader::new(motion::HERO, false, t0);
+    assert!(hero.set_when_drawn(true, t0));
+    // (the frame is drawn 80 ms after the click: the first one is still the start)
+    hero.tick(ms(80));
+    let start = hero.shift(motion::HERO_ENTER, Point::ORIGIN);
+    assert_eq!(
+        hero.alpha(),
+        0.0,
+        "the first drawn frame is the start value"
+    );
+    assert!((start.scale - motion::HERO_ENTER.scale).abs() < 1e-6);
+    assert!(hero.moving());
+    hero.tick(ms(80 + 100));
+    assert!(
+        hero.alpha() > 0.0 && hero.alpha() < 1.0,
+        "it runs from that frame"
+    );
+    hero.tick(ms(80 + 400));
+    assert_eq!((hero.alpha(), hero.moving()), (1.0, false));
+    // a plain set starts at the event
+    let mut plain = Fader::new(motion::HERO, false, t0);
+    plain.set(true, t0);
+    plain.tick(ms(80));
+    assert!(plain.alpha() > 0.0, "set: from the event");
+    set_cpu(true);
+}
+
 /// AC-FADE-1 (review): pictures fade with their scope as colours do — the floating player's
 /// art, the Viewer's minimap picture (and its veil), the scrubber's preview.
 #[test]
 fn ac_fade_1_pictures_fade_with_their_scope() {
     use crate::testing::{self, Direction, ThemeId};
     use iced::widget::container;
-    let white = iced::widget::image::Handle::from_rgba(8, 8, vec![255u8; 8 * 8 * 4]);
+    let white = crate::upload::handle(8, 8, vec![255u8; 8 * 8 * 4]);
     let centre = |faded: f32, minimap: bool| {
         let white = white.clone();
         let (w, _, px) = testing::render_rgba(
@@ -169,4 +206,57 @@ fn a_shift_maps_rectangles_like_its_transformation() {
     let t = g.transformation();
     let p = Point::new(140.0, 70.0) * t;
     assert!((p.x - (m.x + m.width)).abs() < 1e-3 && (p.y - (m.y + m.height)).abs() < 1e-3);
+}
+
+/// Owner 2026-12-23 ("motions arent smooth"): the Up next films' pictures stood there solid while
+/// their panel was still coming in. Every picture is made by `picture`, which follows the open
+/// fade; the few that set an opacity of their own are named here with why.
+#[test]
+fn owner_2026_12_23_every_picture_follows_its_fade() {
+    assert_eq!(scoped(0.5, alpha), 0.5);
+    let own = [
+        // the old theme's frame, with an opacity of its own (nothing fades around it)
+        ("view/mod.rs", "iced::widget::image(picture.clone())"),
+        // `picture` itself
+        ("fade.rs", "iced::widget::image(handle.into())"),
+    ];
+    let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs = vec![kit.join("src"), kit.join("../lucidra-app/src")];
+    let mut seen = 0;
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = e.path();
+            let name = path.to_string_lossy().replace('\\', "/");
+            if path.is_dir() {
+                if !name.ends_with("/testing") {
+                    dirs.push(path);
+                }
+                continue;
+            }
+            if !name.ends_with(".rs") || name.ends_with("tests.rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in src.lines().enumerate() {
+                let code = line.trim_start();
+                let made = code.match_indices("image(").any(|(i, _)| {
+                    let before = code[..i].chars().next_back();
+                    code[..i].ends_with("widget::")
+                        || !before.is_some_and(|c| c.is_alphanumeric() || "_:.".contains(c))
+                });
+                // (`image()` with nothing in it is no picture)
+                if code.starts_with("//") || !made || code.contains("image()") {
+                    continue;
+                }
+                seen += 1;
+                assert!(
+                    own.iter()
+                        .any(|(f, c)| name.ends_with(f) && code.contains(c)),
+                    "{name}:{}: make it with `fade::picture`: {code}",
+                    n + 1
+                );
+            }
+        }
+    }
+    assert_eq!(seen, own.len(), "the scan finds the two that are allowed");
 }

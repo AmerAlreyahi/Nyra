@@ -115,25 +115,33 @@ pub struct Stage<'a, M> {
 
 /// The art `px` square (or a `track` square with a `disc` glyph), rounded `corner`s, a 1 px rim.
 pub fn art<'a, M: 'a>(handle: Option<image::Handle>, px: f32, corner: f32) -> Element<'a, M> {
+    art_or(handle, Icon::Disc, px, corner)
+}
+
+/// [`art`] with another glyph while there is no picture (a cover that is not of music).
+pub fn art_or<'a, M: 'a>(
+    handle: Option<image::Handle>,
+    glyph: Icon,
+    px: f32,
+    corner: f32,
+) -> Element<'a, M> {
     let px = len(px);
     let face: Element<'a, M> = match handle {
-        Some(h) => image(h)
+        Some(h) => media::picture(h)
             .opacity(super::fade::alpha())
             .width(px)
             .height(px)
             .content_fit(iced::ContentFit::Cover)
             .border_radius(half(corner))
             .into(),
-        None => {
-            container(icon::icon(Icon::Disc, (px * 0.3).clamp(16.0, 48.0)).color(c().text_muted))
-                .center(px)
-                .style(move |_| {
-                    container::Style::default()
-                        .background(c().track)
-                        .border(Border::default().rounded(half(corner)))
-                })
-                .into()
-        }
+        None => container(icon::icon(glyph, (px * 0.3).clamp(16.0, 48.0)).color(c().text_muted))
+            .center(px)
+            .style(move |_| {
+                container::Style::default()
+                    .background(c().track)
+                    .border(Border::default().rounded(half(corner)))
+            })
+            .into(),
     };
     let rim = container(Space::new().width(px).height(px)).style(move |_| container::Style {
         border: Border {
@@ -627,16 +635,6 @@ pub fn queue_moving<'a, M: Clone + 'a>(
     .width(Fill)
     .height(Fill)
     .into()
-}
-
-/// The narrow window's way to the queue (below 1100 px it is a slide-over): a round
-/// `list-music` button, `on` while the queue is open.
-pub fn queue_toggle<'a, M: Clone + 'a>(
-    open: bool,
-    words: Words,
-    on: impl Fn(Press) -> M,
-) -> Element<'a, M> {
-    ft::action(Action::new(Icon::ListMusic, words.queue, "Q", Some(on(Press::Queue))).on(open))
 }
 
 /// The two cards on the pane, `GUTTER` apart: the stage, then (wide enough) the queue, which

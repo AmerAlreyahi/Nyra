@@ -54,3 +54,52 @@ impl<Message> Hook<Message> for Dots {
 pub fn dotted<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     wrap(content, Dots)
 }
+
+/// A dash and the gap after it, px (the design's `2px dashed`).
+const DASH: [f32; 2] = [6.0, 4.0];
+
+/// A dashed accent frame as big as its room (where something held can be dropped).
+pub fn dashed_frame<'a, M: 'a>(corner: f32, line: f32) -> Element<'a, M> {
+    iced::widget::canvas::Canvas::new(Dashes { corner, line })
+        .width(iced::Fill)
+        .height(iced::Fill)
+        .into()
+}
+
+struct Dashes {
+    corner: f32,
+    line: f32,
+}
+
+impl<M> iced::widget::canvas::Program<M> for Dashes {
+    type State = ();
+
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, LineDash, Path, Stroke};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let half = self.line / 2.0;
+        let path = Path::rounded_rectangle(
+            iced::Point::new(half, half),
+            Size::new(bounds.width - self.line, bounds.height - self.line),
+            self.corner.into(),
+        );
+        let stroke = Stroke {
+            line_dash: LineDash {
+                segments: &DASH,
+                offset: 0,
+            },
+            ..Stroke::default()
+                .with_width(self.line)
+                .with_color(super::fade::apply(c().accent))
+        };
+        frame.stroke(&path, stroke);
+        vec![frame.into_geometry()]
+    }
+}

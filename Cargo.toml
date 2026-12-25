@@ -2,13 +2,14 @@
 resolver = "3"
 members = ["crates/*"]
 # The design-mock renderer (local only, not part of the app).
-exclude = ["crates/lucidra-design"]
+exclude = ["crates/lucidra-design", "vendor"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.89"
+# 1.91: tract-onnx 0.23.11 (the tagging helper) requires it.
+rust-version = "1.91"
 repository = "https://github.com/AmerAlreyahi/Nyra"
 
 [profile.release]
@@ -17,3 +18,31 @@ lto = "thin"
 codegen-units = 1
 # panic stays "unwind": a worker thread's panic must not kill the app (PLAN.md §14).
 
+
+# tract's graph and ONNX code is cold (it runs once at model load); its matmul kernels
+# (tract-linalg) are the hot part and stay at the profile's level. Size over speed for the cold part:
+# the helper's linked tract was ~24 MB at opt-level 3 (docs/perf.md "Tagging helper").
+[profile.release.package.tract-core]
+opt-level = "s"
+[profile.release.package.tract-hir]
+opt-level = "s"
+[profile.release.package.tract-onnx]
+opt-level = "s"
+[profile.release.package.tract-onnx-opl]
+opt-level = "s"
+[profile.release.package.tract-nnef]
+opt-level = "s"
+[profile.release.package.tract-data]
+opt-level = "s"
+[profile.release.package.tract-extra]
+opt-level = "s"
+[profile.release.package.tract-transformers]
+opt-level = "s"
+
+# iced 0.14.0 with iced's own fix of its layer merging (words vanished on the GPU), and its drawing
+# pipelines made side by side (a faster start): vendor/README.md
+[patch.crates-io]
+iced_graphics = { path = "vendor/iced_graphics" }
+iced_wgpu = { path = "vendor/iced_wgpu" }
+iced_winit = { path = "vendor/iced_winit" }
+wgpu-hal = { path = "vendor/wgpu-hal" }

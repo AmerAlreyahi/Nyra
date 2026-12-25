@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// The running version (What's new's rule, the header's, `last_seen_version`).
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 impl State {
     /// A state showing `settings` (no saving: goldens and tests).
     pub fn new(settings: Settings) -> State {
@@ -12,10 +15,15 @@ impl State {
         };
         let mut viewer = Viewer::default();
         viewer.default_mode = settings.viewer.zoom_mode.into();
+        let mut library = Library::default();
+        if let Route::Category(id) = now {
+            library.category.id = id;
+        }
         let state = State {
             settings,
             history: History::new(now),
             os_dark: None,
+            os_saver: None,
             modal: Modal::None,
             search: String::new(),
             find: Find::default(),
@@ -32,6 +40,7 @@ impl State {
             maximise_hot: false,
             saver: None,
             measure: None,
+            tray_start: false,
             player: Player::default(),
             recent_view: None,
             recent_gen: 0,
@@ -39,16 +48,26 @@ impl State {
             viewer,
             warm: crate::warm::Warm::default(),
             video: Video::default(),
+            link: Default::default(),
+            sample: Default::default(),
             current: Current::default(),
             os_media: os_media::Controller::default(),
             focused: true,
-            library: Library::default(),
+            library,
+            real: false,
             library_paths: None,
             wanted: None,
             os_scale: 1.0,
             screen: None,
+            select: Default::default(),
+            undo: Default::default(),
+            trash: Default::default(),
+            trash_failed: None,
+            trashing: false,
             ctx: None,
+            prefs: Default::default(),
             ctx_failed: None,
+            updates: Default::default(),
             now: Instant::now(),
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
             nav_back: false,
@@ -57,15 +76,13 @@ impl State {
                 [crate::view::RIM, crate::view::WINDOW_RADIUS],
                 Instant::now(),
             ),
-            indexing: lucidra_kit::anim::Appear::new(
-                lucidra_kit::motion::WIDGET,
-                lucidra_kit::motion::POPOVER_ENTER,
-                Instant::now(),
-            ),
+            activity: crate::activity::Activity::default(),
+            card: None,
+            storage: crate::storage::Storage::default(),
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             notes: crate::notes::Notes::new(Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
-            lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
+            lit_x: lucidra_kit::anim::Glide::new([0.0; 16], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
             settings_pages: lucidra_kit::anim::Switch::slide(
                 SettingsPage::Appearance,
@@ -103,9 +120,16 @@ impl State {
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
-            copied_at: None,
+            category_body: lucidra_kit::anim::Crossfade::pages(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
             serving: false,
             bg: Default::default(),
+            guide: None,
+            news: None,
+            tour: None,
+            pending_show: crate::onboarding::Show::Nothing,
             primary: None,
             fades: crate::fades::Fades::new(
                 crate::fades::Targets {
@@ -142,10 +166,39 @@ impl State {
 
     /// The app at start from what [`load`] read: the saver started, the OS theme asked for.
     pub fn start(start: Start, options: &Options) -> (State, Task<Message>) {
+        // (what shows by itself once the window is up: one bool and one string read here; a run
+        // that reads no settings, the smoke tests and `--measure-startup`, shows nothing)
+        let show = match options.no_settings {
+            true => crate::onboarding::Show::Nothing,
+            false => crate::onboarding::when::decide(&start.found, &start.settings, VERSION),
+        };
         let mut state = State::new(start.settings);
+        state.pending_show = show;
+        if let Some((size, scale)) = start.opens_at {
+            state.os_scale = scale;
+            state.window_size = size * (1.0 / state.scale_factor());
+            let scale = state.device_scale();
+            state.viewer.opens_at(state.window_size, scale);
+        }
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;
+        // (the updater only in a real run: not for `--no-settings` smoke runs, perf runs and tests)
+        if !options.no_settings && options.measure_startup.is_none() {
+            state.updates = crate::updates::Updates::new(lucidra_core::paths::cache_dir());
+        }
+        // (Saver mode before the first frame, so glass never flashes: Windows and macOS read the
+        // OS saver locally; Linux learns it from the watcher's first report)
+        if let Some(on) = lucidra_platform::power::now() {
+            state.os_saver(on);
+        } else {
+            state.refresh_saver();
+        }
+        // (the OS's start-up entry is touched by a real run only)
+        if !options.no_settings {
+            state.prefs.autostart = Some(lucidra_platform::autostart::set);
+        }
+        state.tray_start = options.tray;
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)
         if let Some(primary) = &options.instance {
@@ -170,6 +223,7 @@ impl State {
             // (started once the window is open: its threads never compete with the first frame;
             // the page waits empty until then, no empty state flashes)
             state.library.expect();
+            state.real = true;
             state.library_paths = Some((data, lucidra_core::paths::cache_dir()));
         }
         // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)
@@ -177,9 +231,11 @@ impl State {
         state.player = player;
         // a file from the command line: its decode starts now, before the window opens
         let opened = state.forwarded(options.open.clone());
+        let login = state.refresh_login_entry();
         (
             state,
             Task::batch([
+                login,
                 iced::system::theme().map(Message::OsTheme),
                 tags.map(Message::Player),
                 opened,

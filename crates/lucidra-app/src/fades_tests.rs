@@ -72,6 +72,7 @@ fn ac_ml_5_a_viewer_coming_up_grows_in_and_rests() {
     let mut f = Fades::new(closed, t0);
     assert!(!f.moving());
     f.follow(closed, shown, None, ms(0));
+    f.tick(ms(0)); // (the first drawn frame: the grow begins, AC-OL-4)
     assert!(f.moving() && f.hero.alpha() < 1.0, "it grows in");
     f.tick(ms(60));
     let mid = f.hero.shift(motion::HERO_ENTER, Point::ORIGIN);
@@ -568,4 +569,76 @@ fn review_a_submenu_asked_again_while_it_leaves_does_not_blink() {
     menu.sub = Some(sub);
     f.follow(off(), off(), Some(&menu), ms(540));
     assert!((f.sub.alpha() - mid).abs() < 1e-6, "from where it is");
+}
+
+/// Owner 2026-12-23 ("motions arent smooth"): the Player's Up next panel moves on every frame of
+/// its entrance, from its whole distance to its place (it stood still at the window's edge for
+/// two thirds of it, then jumped), and closing it does not move it.
+#[test]
+fn owner_2026_12_23_the_up_next_panel_moves_on_every_frame() {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    motion::set_reduced(false);
+    let _ltr = lucidra_kit::dir::scope(false);
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.video.shown = true;
+    s.window_size = iced::Size::new(1280.0, 800.0);
+    let panel = |s: &mut State| {
+        lucidra_kit::fade::set_cpu(false);
+        let _ = s.update(crate::app::Message::Current(crate::current::Msg::Panel));
+    };
+    if s.settings.player.panel {
+        panel(&mut s);
+        let _ = s.update(crate::app::Message::Tick(s.now + Duration::from_secs(1)));
+    }
+    panel(&mut s);
+    let x = |s: &State| crate::view::current::panel_shift(s).offset.x;
+    assert_eq!(
+        x(&s),
+        motion::PANEL_ENTER.dx,
+        "it starts its whole distance away"
+    );
+    let start = s.now;
+    let mut last = x(&s);
+    for ms in (8..=200).step_by(8) {
+        let _ = s.update(crate::app::Message::Tick(start + Duration::from_millis(ms)));
+        assert!(
+            x(&s) < last,
+            "at {ms} ms it stands still: {last} -> {}",
+            x(&s)
+        );
+        last = x(&s);
+    }
+    let _ = s.update(crate::app::Message::Tick(start + Duration::from_secs(1)));
+    assert_eq!(x(&s), 0.0);
+}
+
+/// The same: a playing film's pictures (a message each) and the mouse do not move the clock of a
+/// motion between two frames; with nothing moving, or no frames drawn, the time is the real one.
+#[test]
+fn owner_2026_12_23_events_between_frames_do_not_move_a_motion() {
+    use crate::app::Message;
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    motion::set_reduced(false);
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    let film = || {
+        Message::Video(crate::video::Msg::Engine(
+            lucidra_player::video::VideoEvent::Frame,
+        ))
+    };
+    let t = Instant::now();
+    let _ = s.update(film());
+    assert!(s.now >= t, "at rest: the real time");
+    let _ = s.update(Message::ToggleShortcuts);
+    assert!(s.animating());
+    let frame = Instant::now();
+    let _ = s.update(Message::Tick(frame));
+    std::thread::sleep(Duration::from_millis(5));
+    let _ = s.update(film());
+    assert_eq!(s.now, frame, "the motion waits for the next frame");
+    // (minimised: no frame is drawn, the time goes on)
+    std::thread::sleep(Duration::from_millis(110));
+    let _ = s.update(film());
+    assert!(s.now > frame);
 }

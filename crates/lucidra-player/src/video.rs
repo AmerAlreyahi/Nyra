@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
+use lucidra_core::film::{Gains, Look, SubStyle};
+
 /// Video file extensions (lower case) the Player opens (AC-VIDEO-1). The installers and the
 /// `.desktop` file declare the same list (a test keeps them equal).
 pub const EXTENSIONS: &[&str] = &[
@@ -59,6 +61,16 @@ pub struct VideoOptions {
     /// 0–100 (%).
     pub volume: u8,
     pub muted: bool,
+    /// Where the sound plays (mpv's name; empty: the system's choice).
+    pub audio_device: String,
+    /// Interlaced video is cleaned up.
+    pub smooth: bool,
+    /// Keep the frames on the graphics card where this PC can (ADR 0029); else, and by default, the
+    /// software renderer's bytes.
+    pub card: bool,
+    /// Where mpv keeps the drawing programs it compiled for the card, so that the next film starts
+    /// without that (`None`: compiled for every film).
+    pub shaders: Option<std::path::PathBuf>,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-video` use `"null"`.
     pub audio_out: Option<String>,
 }
@@ -69,16 +81,22 @@ impl Default for VideoOptions {
             hwdec: true,
             volume: 80,
             muted: false,
+            audio_device: String::new(),
+            smooth: true,
+            card: false,
+            shaders: None,
             audio_out: None,
         }
     }
 }
 
-/// mpv's `hwdec` for the setting on the software render path (ADR 0012 §4).
-pub fn hwdec_value(on: bool) -> &'static str {
-    match on {
-        true => "auto-copy-safe",
-        false => "no",
+/// mpv's `hwdec` for the setting: the software renderer needs every frame in memory (ADR 0012 §4),
+/// the card's keeps them there where it can.
+pub fn hwdec_value(on: bool, card: bool) -> &'static str {
+    match (on, card) {
+        (true, true) => "auto-safe",
+        (true, false) => "auto-copy-safe",
+        (false, _) => "no",
     }
 }
 
@@ -123,6 +141,15 @@ pub enum VideoEvent {
     Speed(f64),
     /// The file's tracks (and which are selected) changed.
     Tracks(Vec<Track>),
+    /// The film's chapters, in order: where each starts (s) and its title, if it has one.
+    Chapters(Vec<(f64, Option<String>)>),
+    /// The sound outputs there are: mpv's name and the one to show.
+    Devices(Vec<(String, String)>),
+    /// A picture was saved: where, and the quarter turns clockwise it is shown with (the file has it as
+    /// the film stores it); or why not.
+    PictureSaved(Result<(PathBuf, u8), String>),
+    /// The film waits for its data: a seek is under way, or a slow source has not kept up.
+    Waiting(bool),
     /// The file played to its end (the last frame stays, paused).
     Ended,
     /// The file could not be played (mpv's own message).
@@ -162,6 +189,26 @@ pub trait VideoEngine: Send + Sync {
     /// The subtitles' place, % of the picture's height from its top (mpv `sub-pos`; 100 = its
     /// default, at the bottom): raised over the controls card while it shows.
     fn set_subtitle_position(&self, percent: u32);
+    /// The subtitles' delay (s): positive shows them later (mpv `sub-delay`).
+    fn set_subtitle_delay(&self, secs: f64);
+    /// The subtitles' size, 1.0 as the film or mpv has it (mpv `sub-scale`).
+    fn set_subtitle_scale(&self, scale: f64);
+    /// A second subtitle at the picture's other end (`None`: off).
+    fn set_second_subtitle(&self, id: Option<i64>);
+    fn set_subtitle_style(&self, style: &SubStyle);
+    /// The picture's settings and shape; `smooth`: interlaced video is cleaned up.
+    fn set_look(&self, look: &Look, smooth: bool);
+    /// The equaliser's curve (`None`: off).
+    fn set_equaliser(&self, gains: Option<Gains>);
+    /// The sound's delay (s): positive plays it later.
+    fn set_audio_delay(&self, secs: f64);
+    /// Where the sound plays, as [`VideoEvent::Devices`] names it (empty: the system's choice).
+    fn set_audio_device(&self, name: &str);
+    /// Asks for [`VideoEvent::Devices`], now and on every change.
+    fn watch_devices(&self);
+    /// The film's frame on screen, whole, as the PNG file `to` ([`VideoEvent::PictureSaved`] says how it
+    /// went). `to` is written over: give a name nothing has.
+    fn save_picture(&self, to: &Path);
     /// The film's size preset, zoom and pan (docs/specs/video-zoom.md). Anything but Fit at 100 %
     /// makes the engine render at the stage's size, so the stage is filled by mpv itself.
     fn set_view(&self, view: crate::video_view::View);
@@ -184,7 +231,88 @@ pub struct Frame {
     /// Quarter turns clockwise the picture is shown with (0..=3): the film's rotation flag.
     /// mpv's software renderer does not apply it, so `data` is as stored and the surface turns it.
     pub turns: u8,
+    /// The rows; empty when the picture is on the graphics card ([`Frame::card`]).
     pub data: Vec<u8>,
+    pub card: Option<CardFrame>,
+}
+
+/// A frame that stayed on the graphics card (ADR 0029).
+#[derive(Debug, Clone)]
+pub struct CardFrame {
+    pub ring: Arc<CardRing>,
+    /// Which of the ring's textures holds it.
+    pub slot: usize,
+    /// It is finished when the ring's fence reaches this.
+    pub value: u64,
+}
+
+/// Textures of one size the video engine fills in turn and the app opens on its own device.
+#[derive(Debug)]
+pub struct CardRing {
+    /// Process-unique: the app opens each ring once.
+    pub id: u64,
+    pub width: u32,
+    pub height: u32,
+    /// The system's handles of the textures and of the fence (Windows: NT handles, closed with it).
+    pub textures: [isize; CardRing::LEN],
+    pub fence: isize,
+    last: AtomicU8,
+    shown: AtomicU8,
+}
+
+impl CardRing {
+    /// One shown, one newest, one free to draw into.
+    pub const LEN: usize = 3;
+
+    pub fn new(
+        width: u32,
+        height: u32,
+        textures: [isize; CardRing::LEN],
+        fence: isize,
+    ) -> CardRing {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        CardRing {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            width,
+            height,
+            textures,
+            fence,
+            last: AtomicU8::new(0),
+            shown: AtomicU8::new(0),
+        }
+    }
+
+    /// The texture to draw the next frame into: neither the newest frame's nor the one shown.
+    pub fn next(&self) -> usize {
+        let taken = [
+            self.last.load(Ordering::Acquire),
+            self.shown.load(Ordering::Acquire),
+        ];
+        let free = (0..Self::LEN as u8)
+            .find(|s| !taken.contains(s))
+            .unwrap_or_default();
+        self.last.store(free, Ordering::Release);
+        usize::from(free)
+    }
+
+    /// The app draws from this texture from now on.
+    pub fn show(&self, slot: usize) {
+        self.shown.store(slot as u8, Ordering::Release);
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CardRing {
+    fn drop(&mut self) {
+        for h in self.textures.into_iter().chain([self.fence]) {
+            // SAFETY: handles this ring owns, closed once.
+            let _ = unsafe {
+                windows::Win32::Foundation::CloseHandle(windows::Win32::Foundation::HANDLE(
+                    h as *mut std::ffi::c_void,
+                ))
+            };
+        }
+    }
 }
 
 impl Frame {
@@ -192,6 +320,9 @@ impl Frame {
     /// renderer's copy: it has no shader to turn it); the size it makes. Pixels are copied as
     /// they are (the fourth byte is not touched).
     pub fn pack_turned(&self, mut put: impl FnMut(&[u8])) -> (u32, u32) {
+        if self.data.is_empty() {
+            return (0, 0);
+        }
         let (w, h) = (self.width as usize, self.height as usize);
         let px = |x: usize, y: usize| &self.data[y * self.stride + x * 4..][..4];
         match self.turns % 4 {
@@ -273,6 +404,8 @@ pub struct Frames {
     /// player's small card and a hidden window ask for fewer (each published frame costs the app
     /// an update, a view and a redraw).
     gap_us: AtomicU64,
+    /// The app cannot open the card's textures: frames come as bytes.
+    read_back: AtomicBool,
     wake: Mutex<Wake>,
     cv: Condvar,
 }
@@ -292,6 +425,7 @@ impl Default for Frames {
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
             gap_us: AtomicU64::default(),
+            read_back: AtomicBool::default(),
             wake: Mutex::default(),
             cv: Condvar::new(),
         }
@@ -323,6 +457,18 @@ impl Frames {
     /// The shortest time between two published frames (zero: no limit).
     pub fn gap(&self) -> std::time::Duration {
         std::time::Duration::from_micros(self.gap_us.load(Ordering::Relaxed))
+    }
+
+    /// A frame came on the graphics card and the app cannot use it there (its window is drawn by
+    /// another card, or by the processor): the current frame again, and every later one, as bytes.
+    pub fn refuse_card(&self) {
+        if !self.read_back.swap(true, Ordering::Relaxed) {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
+    pub fn reads_back(&self) -> bool {
+        self.read_back.load(Ordering::Relaxed)
     }
 
     /// The surface's size (physical px): the next render fits the video into it.
@@ -451,6 +597,13 @@ impl Frames {
         }
         self.video.store(0, Ordering::Relaxed);
         self.turns.store(0, Ordering::Relaxed);
+    }
+
+    /// The film playing opens again (at another place): its last frame stays on screen until
+    /// [`Frames::loaded`], and nothing in between is shown.
+    pub fn hold(&self) {
+        let _front = self.front.lock().unwrap_or_else(|e| e.into_inner());
+        self.loading.store(true, Ordering::Release);
     }
 
     /// The file loaded: its frames are published again (and the current one rendered again,

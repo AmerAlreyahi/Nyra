@@ -150,7 +150,7 @@ fn creator<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
 /// The card, centred: logo on its glow, name, tagline, pills, links, creator.
 fn hero<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let logo = container(
-        iced::widget::image(lucidra_kit::logo::logo(LOGO))
+        lucidra_kit::fade::picture(lucidra_kit::logo::logo(LOGO))
             .width(LOGO as f32)
             .height(LOGO as f32),
     )
@@ -173,6 +173,11 @@ fn hero<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Message::OpenLink(LICENCE_URL),
         ),
         link(Icon::Heart, s.about_credits, Message::OpenLink(CREDITS_URL)),
+        link(
+            Icon::Sparkles,
+            s.about_whats_new,
+            Message::ShowWhatsNew(None),
+        ),
     ])
     // (24 between the links, 8 + 8 of it inside each)
     .spacing(8);

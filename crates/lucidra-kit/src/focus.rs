@@ -212,15 +212,22 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
 /// What the arrows send (`Stop::arrows`).
 type Arrows<'a, Message> = Box<dyn Fn(i32, i32) -> Option<Message> + 'a>;
 
+/// What a key sends while the stop is focused (`Stop::keys`).
+type Keys<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>;
+
 /// A focusable control: `content` and what its keys send.
 pub struct Stop<'a, Message> {
     content: Element<'a, Message>,
     radius: f32,
     press: Option<Message>,
     steps: Option<Box<dyn Fn(Step) -> Option<Message> + 'a>>,
+    /// A second message a step sends, after `steps`'.
+    after_steps: Option<Box<dyn Fn(Step) -> Option<Message> + 'a>>,
     /// The arrows in two dimensions (a colour square): `(dx, dy)` as seen, right and up
     /// positive, 10 with Shift; `(0, 0)` = Enter / Space.
     arrows: Option<Arrows<'a, Message>>,
+    /// Every key, with the modifiers held (a grid tile: arrows, Space, Delete, Esc).
+    keys: Option<Keys<'a, Message>>,
     up_is_on: bool,
     rtl: bool,
     id: Option<Id>,
@@ -244,7 +251,9 @@ pub fn stop<'a, Message: 'a>(
         radius,
         press,
         steps: None,
+        after_steps: None,
         arrows: None,
+        keys: None,
         up_is_on: false,
         rtl: super::dir::rtl(),
         id: None,
@@ -269,9 +278,24 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self.steps = Some(Box::new(steps));
         self
     }
+    /// What a step sends after its [`steps`](Self::steps) message (a seek's end).
+    pub fn after_steps(mut self, after: impl Fn(Step) -> Option<Message> + 'a) -> Self {
+        self.after_steps = Some(Box::new(after));
+        self
+    }
     /// The arrows move a handle in two dimensions (a colour square): what each step sends.
     pub fn arrows(mut self, arrows: impl Fn(i32, i32) -> Option<Message> + 'a) -> Self {
         self.arrows = Some(Box::new(arrows));
+        self
+    }
+    /// Any key: what it sends while this stop is focused (`None`: the key is not the stop's and
+    /// goes on). A key it takes is captured, so it never reaches the window's own key handling
+    /// (a grid tile's Space does not pause the player).
+    pub fn keys(
+        mut self,
+        keys: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a,
+    ) -> Self {
+        self.keys = Some(Box::new(keys));
         self
     }
     /// Up is more (a slider), not back.
@@ -290,8 +314,8 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self.glyph = Some((glyph, px, colour));
         self
     }
-    pub fn id(mut self, id: &'static str) -> Self {
-        self.id = Some(Id::new(id));
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
         self
     }
     /// How it answers the pointer (default `Look::STILL`: it never moves; hover and press show in its fill).
@@ -300,7 +324,7 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self
     }
     fn live(&self) -> bool {
-        self.press.is_some() || self.steps.is_some() || self.arrows.is_some()
+        self.press.is_some() || self.steps.is_some() || self.arrows.is_some() || self.keys.is_some()
     }
 }
 
@@ -433,6 +457,17 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         if !state.focused || shell.is_event_captured() {
             return;
         }
+        if let (Some(keys), Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })) =
+            (&self.keys, event)
+            && let Some(m) = keys(key, *modifiers)
+        {
+            lead(true);
+            hold(self.id.clone());
+            shell.publish(m);
+            shell.capture_event();
+            shell.request_redraw();
+            return;
+        }
         if let (Some(arrows), Some((dx, dy))) = (&self.arrows, arrow_dir(event)) {
             lead(true);
             hold(self.id.clone());
@@ -443,17 +478,21 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
             shell.request_redraw();
             return;
         }
+        let mut after = None;
         let sent = match key(event, self.rtl, self.up_is_on) {
             Some(Key::Press) => self.press.clone(),
             Some(Key::Step(s)) => match &self.steps {
-                Some(steps) => steps(s),
+                Some(steps) => {
+                    after = self.after_steps.as_ref().and_then(|f| f(s));
+                    steps(s)
+                }
                 None => return,
             },
             None => return,
         };
         lead(true);
         hold(self.id.clone());
-        if let Some(m) = sent {
+        for m in sent.into_iter().chain(after) {
             shell.publish(m);
         }
         shell.capture_event();
@@ -495,13 +534,24 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
 
 /// A window's content with Tab / Shift+Tab walking its stops (and fields).
 pub fn scope<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    scope_if(true, content)
+}
+
+/// [`scope`] that walks its stops only while `live` (a page under an open dialog does not): the
+/// widget tree is the same either way, so the page keeps its scroll when a dialog comes and goes.
+pub fn scope_if<'a, Message: 'a>(
+    live: bool,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
     Element::new(Scope {
         content: content.into(),
+        live,
     })
 }
 
 struct Scope<'a, Message> {
     content: Element<'a, Message>,
+    live: bool,
 }
 
 /// Runs `op` (and what it chains) over `content`.
@@ -767,6 +817,7 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         viewport: &Rectangle,
     ) {
         match event {
+            _ if !self.live => {}
             Event::Mouse(mouse::Event::ButtonPressed(_)) => lead(false),
             // (the focus still shows, but the chrome no longer holds still for it)
             Event::Mouse(mouse::Event::CursorMoved { .. }) => HOLD.set(false),
@@ -790,7 +841,7 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         else {
             return;
         };
-        if shell.is_event_captured() || modifiers.control() || modifiers.alt() {
+        if !self.live || shell.is_event_captured() || modifiers.control() || modifiers.alt() {
             return;
         }
         let child = &mut tree.children[0];

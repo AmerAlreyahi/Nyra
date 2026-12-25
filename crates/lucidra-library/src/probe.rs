@@ -14,8 +14,8 @@ use lofty::probe::Probe;
 use crate::db::Facts;
 use crate::ident::{self, CHUNK};
 use crate::kind::{self, Kind};
-use crate::mp4;
 use crate::walk::Found;
+use lucidra_core::mp4;
 
 /// How far an image's probe reads when its header is not in the first chunk (a camera JPEG's
 /// EXIF segment alone may be 64 KiB; the frame header comes after it). The quick id still hashes
@@ -74,6 +74,11 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    let file_name = f
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut facts = Facts {
         id,
         kind,
@@ -84,8 +89,12 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
         orientation: None,
         duration_ms: None,
         taken_at: None,
+        taken_sub_ms: None,
         modified_at: f.mtime,
         camera: None,
+        lens: None,
+        is_screenshot: false,
+        is_selfie: false,
         title: None,
         artist: None,
         album: None,
@@ -101,11 +110,23 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
                 facts.width = p.size.map(|s| s.0);
                 facts.height = p.size.map(|s| s.1);
                 facts.orientation = Some(p.orientation);
-                facts.taken_at = p
-                    .taken
-                    .as_deref()
-                    .and_then(lucidra_media::image::probe::wall_seconds);
+                facts.taken_at = p.taken_secs.or_else(|| {
+                    p.taken
+                        .as_deref()
+                        .and_then(lucidra_media::image::probe::wall_seconds)
+                });
+                facts.taken_sub_ms = p.taken_sub_ms;
                 facts.camera = p.camera;
+                facts.lens = p.lens;
+                let has_cam_or_lens = facts.camera.is_some() || facts.lens.is_some();
+                facts.is_screenshot = crate::categories::is_screenshot(
+                    true,
+                    has_cam_or_lens,
+                    &file_name,
+                    p.user_comment.as_deref(),
+                );
+                facts.is_selfie =
+                    crate::categories::is_selfie(true, facts.lens.as_deref(), &file_name);
             }
         }
         Kind::Video => {
