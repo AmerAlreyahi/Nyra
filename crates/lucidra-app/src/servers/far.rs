@@ -112,7 +112,17 @@ impl Far for Records<'_> {
             item: i.id,
         };
         let song = lucidra_library::remote::songs::song(self.2, &at).ok_or(Fault::Gone)?;
-        self.0.original(&song.id, most, to, stop)
+        self.0.original(&song.id, most, to, stop)?;
+        // (the server keeps covers apart: without it the copy would have none. A cover that does not come is no
+        // reason to do without the song.)
+        let beside = to.with_file_name(lucidra_core::folder_art::OWN);
+        if let Some(word) = &song.cover
+            && !beside.exists()
+            && lucidra_core::cover_bytes::embedded(to).is_none()
+        {
+            let _ = self.0.cover(word, open::COVER, &beside, stop);
+        }
+        Ok(())
     }
 
     fn film(

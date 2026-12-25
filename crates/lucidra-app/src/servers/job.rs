@@ -29,8 +29,8 @@ pub(super) struct Ask {
     /// Its items show in the views.
     pub shown: bool,
     pub hearts: bool,
-    /// So many deletes were agreed to.
-    pub deletes: usize,
+    /// What was shown and agreed to: its deletes, and no others.
+    pub agreed: Option<Arc<Plan>>,
     /// Metered or not, Saver or not.
     pub anyway: bool,
     pub stop: Arc<AtomicBool>,
@@ -185,14 +185,7 @@ fn files(server: &Client, ask: &Ask, home: &Home) -> Ended {
     STEPS.send(Msg::Planning(ask.source));
     let ended = mirror(server, ask, home, &stop, |m| {
         let mut plan = m.plan()?;
-        let waiting = match plan.deletes() > ask.deletes.max(DELETES) {
-            true => plan.deletes(),
-            false => 0,
-        };
-        if waiting > 0 {
-            plan.drop_here.clear();
-            plan.drop_there.clear();
-        }
+        let waiting = hold(&mut plan, ask.agreed.as_deref());
         let (did, end) = m.run(plan, ask.source);
         Ok((did, end, waiting))
     });
@@ -217,9 +210,51 @@ fn files(server: &Client, ask: &Ask, home: &Home) -> Ended {
     }
 }
 
+/// Leaves in `plan` the deletes that were agreed to, and the others when they are few; how many it took out, to wait for
+/// a yes (AC-SYNC-5).
+fn hold(plan: &mut Plan, agreed: Option<&Plan>) -> usize {
+    let here = |p: &PathBuf| agreed.is_some_and(|a| a.drop_here.contains(p));
+    let there = |d: &(PathBuf, _)| agreed.is_some_and(|a| a.drop_there.contains(d));
+    let new = plan.drop_here.iter().filter(|p| !here(p)).count()
+        + plan.drop_there.iter().filter(|d| !there(d)).count();
+    if new <= DELETES {
+        return 0;
+    }
+    plan.drop_here.retain(here);
+    plan.drop_there.retain(there);
+    new
+}
+
 /// The views show once what is on both sides.
 pub(super) fn twins(source: Source, home: &Home) {
     if let Some(all) = lucidra_library::mirror::twins_changed(&home.data, &source) {
         home.shelf.twins(source, all);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ac_sync_5_a_yes_is_for_the_deletes_that_were_shown() {
+        let of = |here: std::ops::Range<u32>, there: std::ops::Range<u32>| Plan {
+            drop_here: here.map(|n| format!("/h/{n}").into()).collect(),
+            drop_there: there
+                .map(|n| (format!("/t/{n}").into(), [n as u8; 16]))
+                .collect(),
+            ..Plan::default()
+        };
+        let mut few = of(0..10, 0..10);
+        assert_eq!((hold(&mut few, None), few.deletes()), (0, 20));
+        let mut many = of(0..11, 0..10);
+        assert_eq!((hold(&mut many, None), many.deletes()), (21, 0));
+        // as many as were agreed to, on the other side: not those
+        let mut other = of(0..0, 0..30);
+        assert_eq!(hold(&mut other, Some(&of(0..30, 0..0))), 30);
+        // the agreed ones go; new ones wait when they are many
+        let mut more = of(0..60, 0..5);
+        assert_eq!(hold(&mut more, Some(&of(0..30, 0..5))), 30);
+        assert_eq!((more.drop_here.len(), more.drop_there.len()), (30, 5));
     }
 }

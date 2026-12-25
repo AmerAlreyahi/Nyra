@@ -60,6 +60,8 @@ pub struct Given {
     /// The key is a password to sign in with (an Immich's; a music server is always asked with one).
     pub signs_in: bool,
     pub trusted: Option<Print>,
+    /// The user went on without waiting for it.
+    pub dropped: Arc<AtomicBool>,
 }
 
 fn signed(g: &Given) -> Result<Immich, Trouble> {
@@ -85,27 +87,45 @@ pub(super) fn check(g: Given) -> Result<Server, Trouble> {
     found
 }
 
-/// Asks who the server is, then keeps its key: the one given, or the one it makes for Nyra.
-pub(super) fn connect(mut g: Given) -> Result<(Server, Link), Trouble> {
-    if g.signs_in {
-        let c = signed(&g)?;
-        // (its name says which computer's it is, in the server's own list)
-        let computer = lucidra_platform::this_pc::name();
-        let name = computer.map_or("Nyra".into(), |c| format!("Nyra · {c}"));
-        let made = c.make_key(&name).map_err(Trouble::Server);
-        c.sign_out();
-        g.key = made?;
-        g.signs_in = false;
+/// Asks who the server is, then keeps its key: the one given, or the one it makes for Nyra. One made for nothing (the
+/// server or the keyring did not take part, or the user cancelled meanwhile) is taken back.
+pub(super) fn connect(g: Given) -> Result<(Server, Link), Trouble> {
+    if !g.signs_in {
+        return keep(g);
     }
+    let c = signed(&g)?;
+    // (its name says which computer's it is, in the server's own list)
+    let computer = lucidra_platform::this_pc::name();
+    let name = computer.map_or("Nyra".into(), |c| format!("Nyra · {c}"));
+    let done = c.make_key(&name).map_err(Trouble::Server).and_then(|made| {
+        let key = made.secret.clone();
+        let kept = keep(Given {
+            key,
+            signs_in: false,
+            ..g
+        });
+        if kept.is_err() {
+            c.drop_key(&made);
+        }
+        kept
+    });
+    c.sign_out();
+    done
+}
+
+fn keep(g: Given) -> Result<(Server, Link), Trouble> {
     let link = client(&g);
     let server = who(&link)?;
+    if g.dropped.load(Ordering::Relaxed) {
+        return Err(Trouble::Missing);
+    }
     keys::save(&account(g.kind, &server.source), &g.key).map_err(|_| Trouble::Keyring)?;
     Ok((server, Link(Arc::new(link))))
 }
 
 impl State {
     pub(super) fn ask_form(&mut self, kind: ServerKind, which: Option<Source>) -> Task<Message> {
-        self.servers.press += 1;
+        self.servers.next_press();
         let known = which.and_then(|s| self.server(&s)).cloned();
         let known = known.as_ref();
         self.servers.form = Some(Form {
@@ -130,7 +150,7 @@ impl State {
             // (what was found belongs to the words it was asked with)
             f.answer = None;
             f.busy = false;
-            self.servers.press += 1;
+            self.servers.next_press();
         }
     }
 
@@ -140,7 +160,7 @@ impl State {
         ask: impl FnOnce(Given) -> Result<T, Trouble> + Send + 'static,
         then: fn(u64, Result<T, Trouble>) -> Msg,
     ) -> Task<Message> {
-        self.servers.press += 1;
+        let dropped = self.servers.next_press();
         let press = self.servers.press;
         let Some(f) = self.servers.form.as_mut().filter(|f| !f.busy) else {
             return Task::none();
@@ -158,6 +178,7 @@ impl State {
                 key: if named { &*f.key } else { f.key.trim() }.to_string(),
                 signs_in: named && f.kind == ServerKind::Immich,
                 trusted: f.trusted,
+                dropped,
             }),
         };
         match at {

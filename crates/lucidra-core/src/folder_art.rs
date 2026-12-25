@@ -21,6 +21,9 @@ pub const NAMES: &[&str] = &[
     "albumart",
     "albumartsmall",
 ];
+/// The cover Nyra puts beside songs it copied from a server that have no picture in them (it comes last here, and no scan
+/// takes it for a photo).
+pub const OWN: &str = ".cover.jpg";
 /// The cover formats read.
 pub const EXTS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 /// The most directory entries one lookup looks at (a folder of tens of thousands of files is a
@@ -39,6 +42,10 @@ pub fn find(dir: &Path) -> Option<PathBuf> {
             continue;
         }
         let path = entry.path();
+        if entry.file_name() == OWN {
+            best.get_or_insert((NAMES.len(), path));
+            continue;
+        }
         let (Some(stem), Some(ext)) = (
             path.file_stem().and_then(|s| s.to_str()),
             path.extension().and_then(|s| s.to_str()),
@@ -112,4 +119,25 @@ impl FolderArt {
 pub fn shared() -> &'static FolderArt {
     static SHARED: OnceLock<FolderArt> = OnceLock::new();
     SHARED.get_or_init(FolderArt::new)
+}
+
+#[cfg(test)]
+mod own_tests {
+    use super::*;
+
+    /// AC-SYNC-2: the cover Nyra put beside copied songs is used, but never before one of the user's.
+    #[test]
+    fn ac_sync_2_the_copied_cover_comes_last() {
+        let dir = std::env::temp_dir().join(format!("nyra-own-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |name: &str| std::fs::write(dir.join(name), b"x").unwrap();
+        put(OWN);
+        assert_eq!(find(&dir), Some(dir.join(OWN)));
+        put("a.jpg");
+        put("b.jpg");
+        assert_eq!(find(&dir), Some(dir.join(OWN)), "two photos are no cover");
+        put("front.png");
+        assert_eq!(find(&dir), Some(dir.join("front.png")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

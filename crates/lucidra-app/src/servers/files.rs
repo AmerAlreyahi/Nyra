@@ -220,7 +220,7 @@ impl State {
             files,
             shown: s.started && s.shown,
             hearts: s.hearts,
-            deletes: 0,
+            agreed: None,
             anyway: false,
             stop,
         })
@@ -235,12 +235,12 @@ impl State {
             return Task::none();
         }
         if d.files.mode == Mode::Look {
-            return self.start_sync(0);
+            return self.start_sync(None);
         }
         (d.busy, d.halt) = (true, None);
         let (source, files) = (d.source, d.files.clone());
         self.stop_sync(&source);
-        self.servers.press += 1;
+        self.servers.next_press();
         let press = self.servers.press;
         let stop = Arc::new(AtomicBool::new(false));
         self.servers.planning = Some(stop.clone());
@@ -258,7 +258,7 @@ impl State {
     pub(super) fn halt_plan(&mut self) {
         if let Some(stop) = self.servers.planning.take() {
             stop.store(true, Ordering::Relaxed);
-            self.servers.press += 1;
+            self.servers.next_press();
         }
         if let Some(d) = &mut self.servers.draft {
             d.busy = false;
@@ -290,8 +290,8 @@ impl State {
         }
     }
 
-    /// Start: the choices hold from now on. `deletes`: how many were shown and agreed to.
-    pub(super) fn start_sync(&mut self, deletes: usize) -> Task<Message> {
+    /// Start: the choices hold from now on. `agreed`: what was shown and agreed to.
+    pub(super) fn start_sync(&mut self, agreed: Option<Arc<Plan>>) -> Task<Message> {
         self.servers.preview = None;
         let Some(d) = self.servers.draft.take() else {
             return Task::none();
@@ -302,7 +302,7 @@ impl State {
             }
         }
         self.remember();
-        self.run_sync(d.source, deletes, false)
+        self.run_sync(d.source, agreed, false)
     }
 
     /// Deletes that waited are shown (AC-SYNC-5).
@@ -315,7 +315,7 @@ impl State {
     pub(super) fn run_sync(
         &mut self,
         source: Source,
-        deletes: usize,
+        agreed: Option<Arc<Plan>>,
         anyway: bool,
     ) -> Task<Message> {
         let ready = (self.server(&source)).is_some_and(|s| s.started);
@@ -331,7 +331,7 @@ impl State {
             return Task::none();
         };
         let ask = Ask {
-            deletes,
+            agreed,
             anyway,
             ..ask
         };
@@ -365,6 +365,9 @@ impl State {
         let Some(live) = self.servers.live(&source) else {
             return Task::none();
         };
+        // (one that came to its end before the pause did is no paused one)
+        let ended = !matches!(listed, Err(Stopped::Asked)) && !matches!(moved, Err(Halt::Asked));
+        live.paused &= !ended;
         let paused = live.paused;
         let mut now = match listed {
             Err(Stopped::Server(f)) => Doing::Failed(f),
@@ -388,7 +391,7 @@ impl State {
         }
         let did = live.did.as_ref();
         let came = did.is_some_and(|d| d.step.down > 0);
-        if paused && now == Doing::Nothing {
+        if paused {
             now = Doing::Paused;
         }
         self.servers.set(source, now);
@@ -427,6 +430,7 @@ impl State {
                 asset: item.map(|i| i.0),
                 item: item.map(|i| i.1),
                 size: item.map_or(0, |i| i.2),
+                name: (path.file_name().unwrap_or_default().to_string_lossy()).into_owned(),
                 ..Default::default()
             }
         };
@@ -466,7 +470,7 @@ impl State {
             .filter(|s| !self.servers.is_paused(s))
             .collect();
         let mut tasks: Vec<_> = (up.into_iter())
-            .map(|s| self.run_sync(s, 0, false))
+            .map(|s| self.run_sync(s, None, false))
             .collect();
         tasks.push(self.count_twins());
         Task::batch(tasks)

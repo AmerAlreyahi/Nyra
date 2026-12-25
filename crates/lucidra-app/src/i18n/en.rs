@@ -1098,7 +1098,7 @@ pub static EN: Strings = Strings {
     srv_sync: "Sync now",
     srv_key_missing: "Its key is not in the keyring",
     srv_disconnect: "Disconnect",
-    srv_disconnect_d: "Its photos and videos leave Nyra, with their thumbnails and your key. Nothing changes on the server.",
+    srv_disconnect_d: "Its photos and videos leave Nyra, with their thumbnails and your key. Nothing changes on the server: Nyra's key stays in Immich's list until you delete it there.",
     srv_left: "The server's key or some of its pictures could not be removed from this computer",
     srv_photo_offline: "The server can't be reached. Photos you have opened before still open.",
     srv_heart_failed: "The server did not take the favourite",

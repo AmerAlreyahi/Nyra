@@ -1092,7 +1092,7 @@ pub static MS: Strings = Strings {
     srv_sync: "Segerak sekarang",
     srv_key_missing: "Kuncinya tiada dalam rantai kunci",
     srv_disconnect: "Putuskan",
-    srv_disconnect_d: "Foto dan videonya keluar daripada Nyra, bersama gambar kecil dan kunci anda. Tiada apa-apa berubah pada pelayan.",
+    srv_disconnect_d: "Foto dan videonya keluar daripada Nyra, bersama gambar kecil dan kunci anda. Tiada apa-apa berubah pada pelayan: kunci Nyra kekal dalam Immich sehingga anda memadamnya di sana.",
     srv_left: "Kunci pelayan atau sebahagian gambarnya tidak dapat dibuang daripada komputer ini",
     srv_photo_offline: "Pelayan tidak dapat dicapai. Foto yang pernah dibuka masih boleh dibuka.",
     srv_heart_failed: "Pelayan tidak menerima kegemaran ini",

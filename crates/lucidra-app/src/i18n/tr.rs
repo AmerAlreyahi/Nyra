@@ -1092,7 +1092,7 @@ pub static TR: Strings = Strings {
     srv_sync: "Şimdi eşitle",
     srv_key_missing: "Anahtarı anahtarlıkta değil",
     srv_disconnect: "Bağlantıyı kes",
-    srv_disconnect_d: "Fotoğrafları ve videoları, küçük resimleri ve anahtarınızla birlikte Nyra'dan çıkar. Sunucuda hiçbir şey değişmez.",
+    srv_disconnect_d: "Fotoğrafları ve videoları, küçük resimleri ve anahtarınızla Nyra'dan ayrılır. Sunucuda hiçbir şey değişmez: Nyra'nın anahtarı, siz orada silene kadar Immich'te kalır.",
     srv_left: "Sunucunun anahtarı veya bazı resimleri bu bilgisayardan kaldırılamadı",
     srv_photo_offline: "Sunucuya ulaşılamıyor. Daha önce açtığınız fotoğraflar yine açılır.",
     srv_heart_failed: "Sunucu favoriyi kabul etmedi",

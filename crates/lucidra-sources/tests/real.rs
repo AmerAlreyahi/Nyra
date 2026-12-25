@@ -187,7 +187,12 @@ fn ac_svc_2_a_real_server_gives_a_key_and_takes_a_file() {
     assert_eq!(wrong, Some(Fault::WrongKey));
     let signed = Immich::sign_in(&base, &user, &var("NYRA_IMMICH_PASSWORD"), None).unwrap();
     signed.check().unwrap();
-    let key = signed.make_key("Nyra test").unwrap();
+    let spare = signed.make_key("Nyra spare").unwrap();
+    assert!(Immich::new(&base, &spare.secret).check().is_ok());
+    signed.drop_key(&spare);
+    let gone = Immich::new(&base, &spare.secret).check();
+    assert_eq!(gone, Err(Fault::WrongKey), "a key taken back");
+    let key = signed.make_key("Nyra test").unwrap().secret;
     signed.sign_out();
     assert_eq!(signed.check(), Err(Fault::WrongKey), "the sign-in is over");
     let c = Immich::new(&base, &key);

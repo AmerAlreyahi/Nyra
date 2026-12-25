@@ -15,7 +15,7 @@ fn server() -> Fake {
         let text = match a.at.split('?').next().unwrap() {
             "/api/auth/login" if a.body.contains("good") => r#"{"accessToken":"t"}"#.into(),
             "/api/auth/login" => return (401, vec![]),
-            "/api/api-keys" => r#"{"secret":"good"}"#.into(),
+            "/api/api-keys" => r#"{"id":"k1","secret":"good"}"#.into(),
             "/api/auth/logout" | "/api/server/features" => "{}".into(),
             "/api/server/version" => r#"{"major":4,"minor":0,"patch":1}"#.into(),
             _ if a.key != "good" && a.key != "Bearer t" => return (401, vec![]),
@@ -67,6 +67,7 @@ fn given(kind: ServerKind, at: &str, user: &str, key: &str) -> Given {
         key: key.into(),
         signs_in: false,
         trusted: None,
+        dropped: Arc::default(),
     }
 }
 
@@ -541,4 +542,57 @@ fn ac_svc_6_what_the_choices_ask_of_the_sync() {
     let both = job::choice(&f, "Desk");
     assert!(both.up.len() == 1 && both.down.is_some() && both.deletes);
     assert_eq!(both.take, Take::Favorites);
+}
+
+#[test]
+fn ac_svc_2_a_key_made_for_nothing_is_taken_back() {
+    let (mut s, server) = (state(), server());
+    send(&mut s, Msg::Page(Some(ServerKind::Immich)));
+    let g = Given {
+        signs_in: true,
+        ..given(ServerKind::Immich, &server.base, "a@b.c", "good")
+    };
+    g.dropped.store(true, Ordering::Relaxed);
+    assert!(form::connect(g).is_err());
+    let asked = server.asked.lock().unwrap();
+    let back = |a: &&lucidra_sources::fake::Asked| a.at == "/api/api-keys/k1";
+    assert_eq!(asked.iter().find(back).unwrap().method, "DELETE");
+    assert!(asked.last().unwrap().at.ends_with("logout"));
+    // every press after it tells the one before
+    let first = s.servers.next_press();
+    send(&mut s, Msg::Key("x".into()));
+    assert!(first.load(Ordering::Relaxed));
+}
+
+/// AC-SYNC-11: the copies that went with the server are in Nyra's Trash, though no server is left to be heard.
+#[test]
+fn ac_sync_11_copies_that_went_with_the_server_can_be_put_back() {
+    let mut s = state();
+    assert!(s.settings.servers.is_empty());
+    let gone = vec!["/copies/a.jpg".into(), "/copies/b.jpg".into()];
+    send(&mut s, Msg::Gone([1; 16], true, gone));
+    assert_eq!(s.undo.len(), 2);
+}
+
+#[test]
+fn ac_sync_11_empty_folders_go_and_no_other() {
+    let dir = std::env::temp_dir().join(format!("nyra-tidy-{}", std::process::id()));
+    let own = lucidra_core::folder_art::OWN;
+    let write = |at: &str| {
+        let at = dir.join(at);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, b"x").unwrap();
+        at
+    };
+    write(&format!("Nav/Sea/One/{own}"));
+    write(&format!("Nav/Sea/Two/{own}"));
+    write("Nav/Sea/Two/mine.txt");
+    let gone = ["Nav/Sea/One/a.mp3", "Nav/Sea/Two/b.mp3"].map(|f| dir.join(f));
+    tidy(&dir.join("Nav"), &gone);
+    assert!(!dir.join("Nav/Sea/One").exists());
+    assert!(dir.join("Nav/Sea/Two").join(own).exists());
+    std::fs::remove_file(dir.join("Nav/Sea/Two/mine.txt")).unwrap();
+    tidy(&dir.join("Nav"), &gone);
+    assert!(!dir.join("Nav/Sea").exists() && dir.join("Nav").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

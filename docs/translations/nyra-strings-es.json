@@ -1087,7 +1087,7 @@
   "srv_sync": "Sincronizar ahora",
   "srv_key_missing": "Su clave no está en el llavero",
   "srv_disconnect": "Desconectar",
-  "srv_disconnect_d": "Sus fotos y vídeos salen de Nyra, con sus miniaturas y tu clave. En el servidor no cambia nada.",
+  "srv_disconnect_d": "Sus fotos y vídeos salen de Nyra, con sus miniaturas y tu clave. En el servidor no cambia nada: la clave de Nyra sigue en Immich hasta que la borres allí.",
   "srv_left": "No se han podido quitar de este equipo la clave del servidor o algunas de sus imágenes",
   "srv_photo_offline": "No se puede acceder al servidor. Las fotos que ya abriste se siguen abriendo.",
   "srv_heart_failed": "El servidor no ha aceptado el favorito",

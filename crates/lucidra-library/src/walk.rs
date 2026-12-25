@@ -232,6 +232,10 @@ fn list<S>(
         if !ft.is_file() {
             continue; // links, devices, FIFOs, sockets
         }
+        // (a cover Nyra put beside copied songs is no photo of the user's)
+        if entry.file_name() == lucidra_core::folder_art::OWN {
+            continue;
+        }
         let Some(kind) = kind::by_extension(&path) else {
             continue;
         };

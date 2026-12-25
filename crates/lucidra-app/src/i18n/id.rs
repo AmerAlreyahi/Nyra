@@ -1092,7 +1092,7 @@ pub static ID: Strings = Strings {
     srv_sync: "Sinkronkan sekarang",
     srv_key_missing: "Kuncinya tidak ada di keyring",
     srv_disconnect: "Putuskan",
-    srv_disconnect_d: "Foto dan videonya keluar dari Nyra, beserta gambar kecil dan kunci Anda. Tidak ada yang berubah di server.",
+    srv_disconnect_d: "Foto dan videonya keluar dari Nyra, beserta gambar kecil dan kunci Anda. Tidak ada yang berubah di server: kunci Nyra tetap ada di Immich sampai Anda menghapusnya di sana.",
     srv_left: "Kunci server atau sebagian gambarnya tidak dapat dihapus dari komputer ini",
     srv_photo_offline: "Server tidak dapat dijangkau. Foto yang pernah dibuka tetap bisa dibuka.",
     srv_heart_failed: "Server tidak menerima favorit ini",

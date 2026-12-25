@@ -22,6 +22,13 @@ const MAY: [&str; 13] = [
     "server.about",
 ];
 
+/// A key just made.
+#[derive(Deserialize)]
+pub struct Made {
+    id: String,
+    pub secret: String,
+}
+
 impl Immich {
     /// Signed in for a moment: [`Self::make_key`] or [`Self::check`], then [`Self::sign_out`].
     pub fn sign_in(
@@ -61,14 +68,18 @@ impl Immich {
     }
 
     /// A key named `name` on the server, for what Nyra does and nothing else.
-    pub fn make_key(&self, name: &str) -> Result<String, Fault> {
-        #[derive(Deserialize)]
-        struct Made {
-            secret: String,
-        }
+    pub fn make_key(&self, name: &str) -> Result<Made, Fault> {
         let ask = serde_json::json!({ "name": name, "permissions": MAY });
-        let made: Made = self.send("POST", "/api-keys", &ask)?;
-        Ok(made.secret)
+        self.send("POST", "/api-keys", &ask)
+    }
+
+    /// Takes a key back that came to no use (only the sign-in that made it may: a key of Nyra's cannot, or it could
+    /// take the user's other keys too).
+    pub fn drop_key(&self, made: &Made) {
+        let id: String = (made.id.chars())
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        let _ = self.ask("DELETE", &format!("/api-keys/{id}"), None);
     }
 
     /// The moment's sign-in is over (a server that did not hear it ends it by itself).

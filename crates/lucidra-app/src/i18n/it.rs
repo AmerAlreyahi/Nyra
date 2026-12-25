@@ -1092,7 +1092,7 @@ pub static IT: Strings = Strings {
     srv_sync: "Sincronizza ora",
     srv_key_missing: "La sua chiave non è nel portachiavi",
     srv_disconnect: "Disconnetti",
-    srv_disconnect_d: "Le sue foto e i suoi video lasciano Nyra, con le miniature e la tua chiave. Sul server non cambia nulla.",
+    srv_disconnect_d: "Le sue foto e i suoi video lasciano Nyra, con le miniature e la tua chiave. Sul server non cambia nulla: la chiave di Nyra resta in Immich finché non la elimini lì.",
     srv_left: "Non è stato possibile rimuovere da questo computer la chiave del server o alcune sue immagini",
     srv_photo_offline: "Il server non è raggiungibile. Le foto già aperte si aprono ancora.",
     srv_heart_failed: "Il server non ha accettato il preferito",

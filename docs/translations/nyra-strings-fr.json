@@ -1087,7 +1087,7 @@
   "srv_sync": "Synchroniser",
   "srv_key_missing": "Sa clé n'est pas dans le trousseau",
   "srv_disconnect": "Déconnecter",
-  "srv_disconnect_d": "Ses photos et vidéos quittent Nyra, avec leurs miniatures et votre clé. Rien ne change sur le serveur.",
+  "srv_disconnect_d": "Ses photos et vidéos quittent Nyra, avec leurs miniatures et votre clé. Rien ne change sur le serveur : la clé de Nyra reste dans Immich jusqu'à ce que vous l'y supprimiez.",
   "srv_left": "La clé du serveur ou certaines de ses images n'ont pas pu être retirées de cet ordinateur",
   "srv_photo_offline": "Le serveur est injoignable. Les photos déjà ouvertes s'ouvrent toujours.",
   "srv_heart_failed": "Le serveur n'a pas pris le favori",

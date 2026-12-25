@@ -34,7 +34,8 @@ pub fn over<'a>(
     {
         (left_out(&did.bad, s), Msg::Bad(false))
     } else {
-        return under;
+        // (the same tree with and without a question: the page under it stays where it was scrolled)
+        return iced::widget::stack![under].into();
     };
     let card = container(body).padding(24).width(Fill);
     modal::over(under, card, WIDTH, on(close))

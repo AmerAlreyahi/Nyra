@@ -1087,7 +1087,7 @@
   "srv_sync": "Jetzt synchronisieren",
   "srv_key_missing": "Sein Schlüssel ist nicht im Schlüsselbund",
   "srv_disconnect": "Trennen",
-  "srv_disconnect_d": "Seine Fotos und Videos verlassen Nyra, mit ihren Vorschaubildern und Ihrem Schlüssel. Auf dem Server ändert sich nichts.",
+  "srv_disconnect_d": "Seine Fotos und Videos verlassen Nyra, mit Miniaturen und Schlüssel. Auf dem Server ändert sich nichts: Der Schlüssel von Nyra bleibt in Immich, bis Sie ihn dort löschen.",
   "srv_left": "Der Schlüssel des Servers oder einige seiner Bilder konnten nicht von diesem Computer entfernt werden",
   "srv_photo_offline": "Der Server ist nicht erreichbar. Schon geöffnete Fotos lassen sich weiter öffnen.",
   "srv_heart_failed": "Der Server hat den Favoriten nicht übernommen",

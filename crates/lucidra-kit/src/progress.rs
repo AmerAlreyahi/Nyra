@@ -18,7 +18,8 @@ pub fn bar<'a, Message: 'a>(share: f32) -> Element<'a, Message> {
 pub fn bar_on<'a, Message: 'a>(share: f32, track: Color) -> Element<'a, Message> {
     const GLOW: f32 = 6.0;
     let share = share.clamp(0.0, 1.0);
-    let portion = |s: f32| Length::FillPortion((s * 1000.0).round() as u16);
+    let portion = |s: f32| Length::FillPortion((s * 1000.0).round().max(1.0) as u16);
+    // (a part of nearly no share is a thousandth, never 0)
     // a part of no share is left out: iced lays a `FillPortion(0)` out as if
     // it had no portion, so an empty bar showed full and a full one empty
     let rest = || (share < 1.0).then(|| Space::new().width(portion(1.0 - share)));

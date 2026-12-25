@@ -260,7 +260,8 @@ impl Bench {
             }
         }
         self.lib.lib.send(Cmd::Rescan(None));
-        let on_disk = files(&self.here).len() + files(&self.copies).len();
+        let media = |dir| files(dir).keys().filter(|n| !n.contains(".nyra")).count();
+        let on_disk = media(&self.here) + media(&self.copies);
         crate::remote::Sync {
             server: &self.server,
             source: S,
@@ -522,10 +523,15 @@ fn ac_sync_6_a_run_goes_on_from_where_it_ended() {
     assert_eq!((did.step.down, did.step.bad), (3, 1), "{did:?}");
     *b.server.lasts.lock().unwrap() = None;
     *b.server.spoils.lock().unwrap() = Some([9; 16]);
+    // (killed as it wrote: what that left goes; a file of the user's of nearly that name does not)
+    let month = b.copies.join("2026/12");
+    fs::write(month.join(".nyra-0909.partThreadId(7)"), b"half").unwrap();
+    fs::write(b.copies.join(".nyra-mine"), b"not Nyra's").unwrap();
     let done = b.server.gets.load(Ordering::Relaxed);
     let did = b.go(&b.both());
     let copies = files(&b.copies);
-    assert_eq!(copies.len(), 9, "{:?}", copies.keys());
+    assert_eq!(copies.len(), 10, "{:?}", copies.keys());
+    fs::remove_file(b.copies.join(".nyra-mine")).unwrap();
     assert!(copies.keys().all(|n| !n.contains("part")));
     assert_eq!(b.server.gets.load(Ordering::Relaxed) - done, 7);
     let bad: HashMap<&str, Why> = did.bad.iter().map(|b| (&*b.name, b.why)).collect();

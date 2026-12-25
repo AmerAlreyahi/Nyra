@@ -16,7 +16,7 @@ use crate::subsonic::Subsonic;
 /// How long a server that did not answer is left alone: a page full of tiles asks once, not once each.
 const REST: Duration = Duration::from_secs(10);
 /// The side covers are asked for in (px): the player's largest; tiles are made from it.
-const COVER: u32 = 1000;
+pub const COVER: u32 = 1000;
 
 /// A connected server, by what it has.
 #[derive(Debug)]

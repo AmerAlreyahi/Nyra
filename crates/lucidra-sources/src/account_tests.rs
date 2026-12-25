@@ -10,7 +10,7 @@ fn server(password_login: bool) -> Fake {
             "/api/auth/login" if a.body.contains("not-an-email") => return (400, vec![]),
             "/api/auth/login" => return (401, vec![]),
             "/api/server/features" => format!(r#"{{"passwordLogin":{password_login}}}"#),
-            "/api/api-keys" => r#"{"secret":"made"}"#.into(),
+            "/api/api-keys" => r#"{"id":"k/1","secret":"made"}"#.into(),
             _ => "{}".into(),
         };
         (200, text.into_bytes())
@@ -21,11 +21,21 @@ fn server(password_login: bool) -> Fake {
 fn ac_svc_2_a_password_is_used_once_for_a_key_that_may_do_little() {
     let s = server(true);
     let c = Immich::sign_in(&s.base, " a@b.c ", " pw ", None).unwrap();
-    assert_eq!(c.make_key("Nyra").as_deref(), Ok("made"));
+    let made = c.make_key("Nyra").unwrap();
+    assert_eq!(made.secret, "made");
+    c.drop_key(&made);
     c.sign_out();
     let asked = s.asked.lock().unwrap();
     let at: Vec<&str> = asked.iter().map(|a| &*a.at).collect();
-    assert_eq!(at, ["/api/auth/login", "/api/api-keys", "/api/auth/logout"]);
+    assert_eq!(
+        at,
+        [
+            "/api/auth/login",
+            "/api/api-keys",
+            "/api/api-keys/k1",
+            "/api/auth/logout"
+        ]
+    );
     assert!(asked[1..].iter().all(|a| !a.body.contains("pw")));
     let key = &asked[1].body;
     for no in ["\"all\"", "apiKey", "user.update", "admin", "album.delete"] {

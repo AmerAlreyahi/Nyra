@@ -254,6 +254,7 @@ impl<F: Far> Mirror<'_, F> {
             return Ok(());
         };
         fs::create_dir_all(copies).map_err(|_| Halt::Away(copies.clone()))?;
+        sweep(copies, all);
         each(all, |item| {
             self.go()?;
             match self.fetch_one(item, copies, work) {
@@ -280,12 +281,9 @@ impl<F: Far> Mirror<'_, F> {
         // (a server may send more than it said: no hand writes more than it has spoken for)
         let held = Held::of(&work.held, free(), item.size);
         let held = held.ok_or_else(|| all(Halt::Full(copies.to_path_buf())))?;
-        let folder: PathBuf = (item.folder.iter())
-            .map(|p| plain(&p.to_string_lossy()))
-            .collect();
-        let folder = copies.join(folder);
+        let folder = copies.join(folder_of(item));
         fs::create_dir_all(&folder).map_err(|_| Stop::File(Why::Unwritable))?;
-        let part = |n: &str| folder.join(format!(".nyra-{}{n}.part", remote::hex(&item.id)));
+        let part = |n: &str| folder.join(format!("{HALF}{}{n}.part", remote::hex(&item.id)));
         let (photo, film) = (Part(part("")), Part(part("-film")));
         let failed = |f| match free() == 0 {
             true => Stop::All(Halt::Full(copies.to_path_buf())),
@@ -369,6 +367,29 @@ impl<'a> Held<'a> {
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) -= self.1;
+    }
+}
+
+/// What a half file's name begins with.
+const HALF: &str = ".nyra-";
+
+fn folder_of(item: &Item) -> PathBuf {
+    let part = |p: &std::ffi::OsStr| plain(&p.to_string_lossy());
+    item.folder.iter().map(part).collect()
+}
+
+/// Half files of a run that was killed: they are in the folders of what is still to come.
+fn sweep(copies: &Path, all: &[Item]) {
+    let folders: std::collections::HashSet<PathBuf> = all.iter().map(folder_of).collect();
+    for folder in folders {
+        let files = fs::read_dir(copies.join(folder)).into_iter().flatten();
+        for f in files.flatten() {
+            let name = f.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(HALF) && name.contains(".part") {
+                let _ = fs::remove_file(f.path());
+            }
+        }
     }
 }
 

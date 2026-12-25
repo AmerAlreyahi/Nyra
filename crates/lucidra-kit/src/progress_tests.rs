@@ -15,5 +15,8 @@ fn an_empty_bar_is_empty_and_a_full_one_full() {
     };
     assert!(!at(0.0, 50) && !at(0.0, 150), "empty");
     assert!(at(1.0, 50) && at(1.0, 150), "full");
+    // (2026-12-25: a sync at 3,083 of 3,084 showed an empty bar)
+    assert!(at(0.9997, 50) && at(0.9997, 150), "nearly full");
+    assert!(!at(0.0003, 50) && !at(0.0003, 150), "nearly empty");
     assert!(at(0.5, 50) && !at(0.5, 150), "half");
 }

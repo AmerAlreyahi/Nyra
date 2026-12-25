@@ -102,8 +102,9 @@ pub enum Msg {
     TrashCopies(bool),
     KeepConnected,
     Disconnect,
-    /// It is gone from this computer; `false`: not all of it (its key, or pictures of it).
-    Gone(Source, bool),
+    /// It is gone from this computer, and these copies went to the trash; `false`: not all of it went (its key, or
+    /// pictures of it).
+    Gone(Source, bool, Vec<std::path::PathBuf>),
 }
 
 /// The kinds there are, in the order of their names ([`crate::settings_search::SERVERS`]).
@@ -187,6 +188,8 @@ pub struct Servers {
     told: told::Told,
     /// The form's (or the plan's) last press; an older answer is dropped.
     press: u64,
+    /// Tells the last press that nobody waits for it any more.
+    dropped: Arc<AtomicBool>,
     planning: Option<Arc<AtomicBool>>,
     /// The library's own files at its last rest.
     own: u64,
@@ -246,12 +249,20 @@ impl Servers {
         self.live.iter().find_map(|l| n(&l.doing))
     }
 
+    /// What was pressed before counts no more; the flag that will say so of this one.
+    fn next_press(&mut self) -> Arc<AtomicBool> {
+        self.press += 1;
+        self.dropped.store(true, Ordering::Relaxed);
+        self.dropped = Arc::default();
+        self.dropped.clone()
+    }
+
     /// No service's page is open, nor what was on it.
     pub(crate) fn close(&mut self) {
         if let Some(stop) = self.planning.take() {
             stop.store(true, Ordering::Relaxed);
         }
-        self.press += 1;
+        self.next_press();
         (self.page, self.form, self.draft) = (None, None, None);
         (self.preview, self.leaving, self.bad) = (None, None, false);
         self.found_so_far = 0;
@@ -308,6 +319,7 @@ impl State {
                     key: String::new(),
                     signs_in: false,
                     trusted: lucidra_sources::cert::parse(&s.certificate),
+                    dropped: Arc::default(),
                 };
                 Some((s.id()?, given))
             })
@@ -348,7 +360,7 @@ impl State {
             }
             Msg::Cancel => {
                 self.halt_plan();
-                self.servers.press += 1;
+                self.servers.next_press();
                 self.servers.form = None;
                 self.servers.draft = None;
                 // (nothing else is on the page of one that does nothing yet)
@@ -422,8 +434,8 @@ impl State {
             }
             Msg::NotYet => self.servers.preview = None,
             Msg::Go => {
-                let n = (self.servers.preview.as_ref()).map_or(0, |p| p.plan.deletes());
-                return Task::batch([self.start_sync(n), crate::app::settings_to_top()]);
+                let plan = self.servers.preview.as_ref().map(|p| p.plan.clone());
+                return Task::batch([self.start_sync(plan), crate::app::settings_to_top()]);
             }
             Msg::Review(source) => return self.review(source),
             Msg::Show(source, on) => {
@@ -448,9 +460,9 @@ impl State {
             Msg::Sync(source) => {
                 open::wake(&source);
                 self.library.look_again(&source);
-                return self.run_sync(source, 0, false);
+                return self.run_sync(source, None, false);
             }
-            Msg::SyncAnyway(source) => return self.run_sync(source, 0, true),
+            Msg::SyncAnyway(source) => return self.run_sync(source, None, true),
             Msg::Pause(source) => {
                 if let Some(l) = self.servers.live(&source) {
                     l.paused = true;
@@ -511,12 +523,24 @@ impl State {
                     return self.disconnect_server(leaving);
                 }
             }
-            Msg::Gone(_, whole) => {
+            Msg::Gone(source, whole, trashed_here) => {
+                let trashed = !trashed_here.is_empty();
+                let left = self.left(
+                    source,
+                    Did {
+                        trashed_here,
+                        ..Did::default()
+                    },
+                );
                 if !whole {
                     self.notify(crate::activity::New::info(
                         crate::activity::What::ServerLeft,
                     ));
                 }
+                if trashed {
+                    self.library.send(lucidra_library::Cmd::Rescan(None));
+                }
+                return left;
             }
         }
         Task::none()
@@ -559,7 +583,7 @@ impl State {
         open::connect(source, link.0);
         self.servers.set(source, Doing::Nothing);
         match self.server(&source).is_some_and(|s| s.files.by_itself) {
-            true => self.run_sync(source, 0, false),
+            true => self.run_sync(source, None, false),
             false => Task::none(),
         }
     }
@@ -583,7 +607,8 @@ impl State {
     fn disconnect_server(&mut self, leaving: Leaving) -> Task<Message> {
         let source = leaving.source;
         self.stop_sync(&source);
-        let Some(kind) = self.server(&source).map(|s| s.kind) else {
+        let of = |s: &Saved| (s.kind, s.files.copies.clone());
+        let Some((kind, copies)) = self.server(&source).map(of) else {
             return Task::none();
         };
         // (its film goes with it, and its songs)
@@ -599,20 +624,19 @@ impl State {
         self.remember();
         let (shelf, cache) = (self.library.shelf(), self.library.cache_dir());
         let data = self.library.data.clone();
+        let copies = std::path::PathBuf::from(copies);
         let leave = move || {
             // (first: from here on nothing of it is written)
             open::disconnect(&source);
+            let mut trashed = Vec::new();
             if let Some(data) = data {
                 if leaving.trash {
                     let all = lucidra_library::mirror::copies(&data, &source);
-                    let all = all.into_iter().map(|c| c.0).collect();
+                    let all: Vec<_> = all.into_iter().map(|c| c.0).collect();
                     let went = crate::files::trash_many(all).into_iter();
-                    let trashed_here = went.filter_map(|(p, r)| r.ok().map(|()| p)).collect();
-                    let did = Did {
-                        trashed_here,
-                        ..Did::default()
-                    };
-                    STEPS.send(Msg::Left(source, did));
+                    // (told with the answer: nothing hears a sync's steps once no server is left)
+                    trashed.extend(went.filter_map(|(p, r)| r.ok().map(|()| p)));
+                    tidy(&copies, &trashed);
                 }
                 lucidra_library::mirror::forget(&data, &source);
             }
@@ -623,12 +647,35 @@ impl State {
                 None => false,
             };
             let copies = open::clear(&source).is_ok();
-            key && rest && copies
+            (key && rest && copies, trashed)
         };
-        let gone = Task::perform(blocking("nyra-servers", leave), move |whole| {
-            Message::Servers(Msg::Gone(source, whole == Some(true)))
+        let gone = Task::perform(blocking("nyra-servers", leave), move |r| {
+            let (whole, trashed) = r.unwrap_or_default();
+            Message::Servers(Msg::Gone(source, whole, trashed))
         });
         Task::batch([film, songs.map(Message::Player), gone])
+    }
+}
+
+/// The folders under `copies` that `files` left empty go, with the covers Nyra put in them; one that has anything else in
+/// it stays, and `copies` itself: it is one of the library's folders.
+fn tidy(copies: &Path, files: &[std::path::PathBuf]) {
+    let mut folders: Vec<&Path> = files.iter().filter_map(|f| f.parent()).collect();
+    folders.sort_unstable();
+    folders.dedup();
+    for folder in folders {
+        let own = lucidra_core::folder_art::OWN;
+        let inside = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        if inside.into_iter().all(|f| f.file_name() == own) {
+            let _ = std::fs::remove_file(folder.join(own));
+        }
+        let inner = |p: &&Path| p.starts_with(copies) && *p != copies;
+        for up in folder.ancestors().take_while(inner) {
+            // (it does nothing to a folder that is not empty)
+            if std::fs::remove_dir(up).is_err() {
+                break;
+            }
+        }
     }
 }
 

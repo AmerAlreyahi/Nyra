@@ -40,6 +40,8 @@ impl State {
             }
             None => self.activity.on_idle(self.now),
         }
+        let share = self.activity.indexing.as_ref().map_or(0.0, |i| i.share);
+        self.index_share.set([share], self.now);
     }
 
     /// Follows a library event: the pill, the notices and the Storage figures (after the library
