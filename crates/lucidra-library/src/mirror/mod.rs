@@ -71,12 +71,19 @@ pub trait Far: Sync {
         file: &Sent,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Result<ItemId, Self::Fault>;
-    /// Writes the item's own file to `to`.
-    fn get(&self, item: &Item, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), Self::Fault>;
-    /// The film of a Live Photo: written to `to`, its name answered.
+    /// Writes the item's own file to `to`, no more than `most` bytes of it.
+    fn get(
+        &self,
+        item: &Item,
+        most: u64,
+        to: &Path,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), Self::Fault>;
+    /// The film of a Live Photo: written to `to` like [`Self::get`], its name answered.
     fn film(
         &self,
         item: &Item,
+        most: u64,
         to: &Path,
         stop: &dyn Fn() -> bool,
     ) -> Result<Option<String>, Self::Fault>;
@@ -149,7 +156,7 @@ pub struct Plan {
     pub same: u64,
     /// Files here whose item was deleted there, and the other way round.
     pub drop_here: Vec<PathBuf>,
-    pub drop_there: Vec<ItemId>,
+    pub drop_there: Vec<(PathBuf, ItemId)>,
 }
 
 impl Plan {

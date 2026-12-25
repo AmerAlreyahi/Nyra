@@ -5,11 +5,12 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use lucidra_core::remote::{self, ItemId};
 
-use super::here::{each, stat};
+use super::here::{each, is_gone, stat};
 use super::ledger::{Ledger, Line};
 use super::plan::refused;
 use super::{Bad, Did, Far, Halt, Into, Item, Mirror, Plan, Sent, Step, Sum, There, Up, Why};
@@ -23,6 +24,8 @@ const SPARE: u64 = 500 << 20;
 struct Work<'a> {
     ledger: Mutex<Ledger>,
     did: Mutex<Did>,
+    /// Bytes the hands are about to write.
+    held: AtomicU64,
     tell: &'a (dyn Fn(Step) + Sync),
 }
 
@@ -82,6 +85,7 @@ impl<F: Far> Mirror<'_, F> {
         let work = Work {
             ledger: Mutex::new(ledger),
             did: Mutex::new(did),
+            held: AtomicU64::new(0),
             tell,
         };
         let done = self
@@ -130,8 +134,13 @@ impl<F: Far> Mirror<'_, F> {
         }
         for some in plan.drop_there.chunks(100) {
             self.go()?;
-            self.far.trash(some).map_err(Halt::Server)?;
-            work.note(|d| d.trashed_there += some.len() as u64);
+            // (it may be back since)
+            let gone = some.iter().filter(|(path, _)| is_gone(path));
+            let gone: Vec<ItemId> = gone.map(|(_, item)| *item).collect();
+            if !gone.is_empty() {
+                self.far.trash(&gone).map_err(Halt::Server)?;
+                work.note(|d| d.trashed_there += gone.len() as u64);
+            }
         }
         // (their files' lines go with the next plan, which finds neither side)
         Ok(())
@@ -271,10 +280,23 @@ impl<F: Far> Mirror<'_, F> {
         copies: &Path,
         work: &Work,
     ) -> Result<(), Stop<F::Fault>> {
-        let full = || (self.near.room)(copies).is_some_and(|free| free < item.size + SPARE);
-        if full() {
+        // (what the other hands are about to write is not free any more)
+        let room = || {
+            let free = (self.near.room)(copies).unwrap_or(u64::MAX);
+            let held = work.held.load(Ordering::Relaxed);
+            free.saturating_sub(SPARE).saturating_sub(held)
+        };
+        let full = |need: u64| room() < need.max(1);
+        if full(item.size) {
             return Err(Halt::Full(copies.to_path_buf()).into());
         }
+        // (a server may send more than it said)
+        let most = match item.size {
+            0 => room(),
+            n => n,
+        };
+        work.held.fetch_add(item.size, Ordering::Relaxed);
+        let _held = Held(&work.held, item.size);
         let folder: PathBuf = (item.folder.iter())
             .map(|p| plain(&p.to_string_lossy()))
             .collect();
@@ -282,11 +304,11 @@ impl<F: Far> Mirror<'_, F> {
         fs::create_dir_all(&folder).map_err(|_| Stop::File(Why::Unwritable))?;
         let part = |n: &str| folder.join(format!(".nyra-{}{n}.part", remote::hex(&item.id)));
         let (photo, film) = (Part(part("")), Part(part("-film")));
-        let failed = |f| match full() {
+        let failed = |f| match full(0) {
             true => Stop::All(Halt::Full(copies.to_path_buf())),
             false => self.fault(f, Why::Damaged),
         };
-        (self.far.get(item, &photo.0, self.stop)).map_err(failed)?;
+        (self.far.get(item, most, &photo.0, self.stop)).map_err(failed)?;
         let sum = match item.sum {
             // (checked before it gets a name)
             Some(sum) => match self.far.sum(&photo.0, self.stop) {
@@ -306,7 +328,7 @@ impl<F: Far> Mirror<'_, F> {
             }
         };
         let moves = match item.live {
-            true => (self.far.film(item, &film.0, self.stop)).map_err(failed)?,
+            true => (self.far.film(item, room(), &film.0, self.stop)).map_err(failed)?,
             false => None,
         };
         let same = |at: &Path| {
@@ -327,14 +349,26 @@ impl<F: Far> Mirror<'_, F> {
         };
         if let Some(name) = moves {
             // (beside its photo, under the photo's name: that is what makes the two one)
-            let end = Path::new(&name).extension().unwrap_or("MOV".as_ref());
-            let name = at.with_extension(end);
-            let name = name_of(&name);
+            let end = name.rsplit_once('.').map_or("", |n| n.1);
+            let known = FILMS.iter().any(|f| f.eq_ignore_ascii_case(end));
+            let name = name_of(&at.with_extension(if known { end } else { "MOV" }));
             let film = place(&film.0, &folder, &name, item.taken, &|_| false).map_err(write)?;
             work.write(|l| l.put(&film, &line(&film, None)))?;
         }
         work.write(|l| l.put(&at, &line(&at, sum)))?;
         Ok(())
+    }
+}
+
+/// The endings a Live Photo's film has.
+const FILMS: [&str; 3] = ["mov", "mp4", "m4v"];
+
+/// Room on the drive one hand has spoken for.
+struct Held<'a>(&'a AtomicU64, u64);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(self.1, Ordering::Relaxed);
     }
 }
 

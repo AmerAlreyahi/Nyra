@@ -256,9 +256,15 @@ impl Subsonic {
     }
 
     /// Writes song `id`'s own file to `to`, whole or not at all.
-    pub fn original(&self, id: &str, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), Fault> {
+    pub fn original(
+        &self,
+        id: &str,
+        most: u64,
+        to: &Path,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), Fault> {
         let body = self.song(id)?.read_from(0);
-        crate::web::save(body, to, u64::MAX, stop).map_err(|e| Fault::Unreachable(e.to_string()))
+        crate::web::save(body, to, most, stop).map_err(crate::web::unsaved)
     }
 
     fn form(&self, more: &[(&str, &str)]) -> String {

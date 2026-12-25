@@ -71,7 +71,7 @@ pub(super) fn items(conn: &Connection, s: &Source) -> rusqlite::Result<Vec<Item>
             id,
             name: name.to_string_lossy().into_owned(),
             folder: Path::new(a).join(b),
-            size: r.get::<_, i64>(1)? as u64,
+            size: r.get::<_, i64>(1)?.max(0) as u64,
             sum: r
                 .get::<_, Option<String>>(2)?
                 .and_then(|t| of_base64(&t)),
@@ -93,6 +93,11 @@ pub(super) fn stat(path: &Path) -> Option<(u64, i64)> {
         Err(e) => -(e.duration().as_millis() as i64),
     };
     Some((m.len(), ms))
+}
+
+/// The system says there is no such file: not that it cannot be read now, nor that its drive does not answer.
+pub(super) fn is_gone(path: &Path) -> bool {
+    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// A checksum in base64, as the server's lists have it.

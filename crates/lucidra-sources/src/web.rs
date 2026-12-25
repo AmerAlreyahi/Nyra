@@ -66,6 +66,19 @@ fn config() -> ConfigBuilder<AgentScope> {
         .max_idle_connections_per_host(8)
 }
 
+/// Why a file did not come: the server's line, or the file's own trouble (here, or there).
+pub(crate) fn unsaved(e: io::Error) -> Fault {
+    use io::ErrorKind as K;
+    match e.kind() {
+        K::PermissionDenied
+        | K::NotFound
+        | K::StorageFull
+        | K::ReadOnlyFilesystem
+        | K::FileTooLarge => Fault::Gone,
+        _ => Fault::Unreachable(e.to_string()),
+    }
+}
+
 /// Writes `body` to `to`, whole or not at all, no more than `most` bytes; `stop` ends it between two chunks.
 pub(crate) fn save(
     mut body: impl Read,

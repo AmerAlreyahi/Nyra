@@ -124,6 +124,8 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_Shell",
+    # whether the connection is metered (`this_pc.rs`): the declarations only
+    "Win32_Networking_NetworkListManager",
     # the window's drop target (`dropped.rs`): the declarations only
     "Win32_Graphics_Gdi",
     "Win32_System_Com_StructuredStorage",

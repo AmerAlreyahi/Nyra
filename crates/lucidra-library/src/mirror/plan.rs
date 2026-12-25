@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use lucidra_core::remote::{self, ItemId, Source};
 use rusqlite::Connection;
 
-use super::here::{self, Local, each, stat};
+use super::here::{self, Local, each, is_gone, stat};
 use super::ledger::{Ledger, Line};
 use super::{Far, Halt, Item, Mirror, Plan, Sum, Take, There, Twins, Up};
 use crate::db;
@@ -66,7 +66,10 @@ impl<F: Far> Mirror<'_, F> {
                     }
                 }
                 (Some(_), false) => {}
-                (None, _) => lost.push((path.clone(), item)),
+                (None, _) if is_gone(path) => lost.push((path.clone(), item)),
+                // (it cannot be looked at now: that says nothing of it)
+                (None, true) => drop(present.insert(item)),
+                (None, false) => {}
             }
         }
         self.go()?;
@@ -85,6 +88,11 @@ impl<F: Far> Mirror<'_, F> {
         let chosen = |p: &Path| {
             goes_up(p) || (choice.down.as_ref()).is_some_and(|d| d.is_dir() && p.starts_with(d))
         };
+        // (a drive's empty mount point is a folder like another: something of what was paired in it has to be there)
+        let is_there = |path: &Path| {
+            let folder = (folders.iter().copied().chain(&choice.down)).find(|f| path.starts_with(f));
+            folder.is_some_and(|f| lines.keys().any(|p| p.starts_with(f) && stat(p).is_some()))
+        };
         let mut forget = Vec::new();
         for (path, item) in lost {
             // (its folder is not there, or not one of the sync's any more: that says nothing)
@@ -92,12 +100,13 @@ impl<F: Far> Mirror<'_, F> {
                 continue;
             }
             match there.contains_key(&item) && !present.contains(&item) {
-                true if choice.deletes => plan.drop_there.push(item),
+                true if choice.deletes && !is_there(&path) => {}
+                true if choice.deletes => plan.drop_there.push((path, item)),
                 known => forget.push((path, known.then_some(item))),
             }
         }
-        plan.drop_there.sort_unstable();
-        plan.drop_there.dedup();
+        plan.drop_there.sort_unstable_by_key(|(_, item)| *item);
+        plan.drop_there.dedup_by_key(|(_, item)| *item);
         write(&|| {
             for (path, item) in &forget {
                 if let Some(item) = item {
@@ -131,7 +140,7 @@ impl<F: Far> Mirror<'_, F> {
         if choice.down.is_some() {
             let skipped = ledger.skipped().map_err(catalog)?;
             let wanted = self.wanted(&items)?;
-            let lost: HashSet<ItemId> = plan.drop_there.iter().copied().collect();
+            let lost: HashSet<ItemId> = plan.drop_there.iter().map(|d| d.1).collect();
             plan.down = (items.iter())
                 .filter(|i| wanted.as_ref().is_none_or(|w| w.contains(&i.id)))
                 .filter(|i| {

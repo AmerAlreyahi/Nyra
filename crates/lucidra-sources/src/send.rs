@@ -111,9 +111,8 @@ impl Immich {
         struct Made {
             id: String,
         }
-        let bad = |e: io::Error| Fault::Unreachable(e.to_string());
-        let mut file = File::open(f.path).map_err(bad)?;
-        let long = file.metadata().map_err(bad)?.len();
+        let mut file = File::open(f.path).map_err(crate::web::unsaved)?;
+        let long = file.metadata().map_err(crate::web::unsaved)?.len();
         let name = f.path.file_name().unwrap_or_default().to_string_lossy();
         let line = format!("nyra{}{:x}", hex(&f.sum), f.changed);
         let mut head = Vec::new();
@@ -171,11 +170,12 @@ impl Immich {
         remote::unhex(&made.id).ok_or(Fault::OtherServer)
     }
 
-    /// Writes the item's own file to `to`, whole or not at all.
+    /// Writes the item's own file to `to`, whole or not at all: `size` bytes as far as is known, `most` in any case.
     pub fn original(
         &self,
         item: &ItemId,
         size: u64,
+        most: u64,
         to: &Path,
         stop: &dyn Fn() -> bool,
     ) -> Result<(), Fault> {
@@ -184,7 +184,7 @@ impl Immich {
             true => Box::new(self.file(at)?.read_from(0)),
             false => Box::new(self.ask("GET", &at, None)?.into_body().into_reader()),
         };
-        crate::web::save(body, to, u64::MAX, stop).map_err(|e| Fault::Unreachable(e.to_string()))
+        crate::web::save(body, to, most, stop).map_err(crate::web::unsaved)
     }
 
     /// The film of the Live Photo `item`, and what its file is called.

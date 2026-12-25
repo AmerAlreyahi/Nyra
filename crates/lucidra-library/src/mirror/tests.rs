@@ -168,7 +168,14 @@ impl Far for Fake {
         Ok(id)
     }
 
-    fn get(&self, i: &Item, to: &Path, _: &dyn Fn() -> bool) -> Result<(), &'static str> {
+    fn get(
+        &self,
+        i: &Item,
+        most: u64,
+        to: &Path,
+        _: &dyn Fn() -> bool,
+    ) -> Result<(), &'static str> {
+        assert_eq!(most, i.size);
         self.one_more()?;
         self.gets.fetch_add(1, Ordering::Relaxed);
         let mut bytes = self.items.lock().unwrap()[&i.id].bytes.clone();
@@ -181,13 +188,14 @@ impl Far for Fake {
     fn film(
         &self,
         i: &Item,
+        _: u64,
         to: &Path,
         _: &dyn Fn() -> bool,
     ) -> Result<Option<String>, &'static str> {
         let film = self.items.lock().unwrap()[&i.id].film.clone();
         let film = film.ok_or("no film")?;
         fs::write(to, film).map_err(|_| "disk")?;
-        Ok(Some("whatever.MOV".into()))
+        Ok(Some("whatever/..\\x:.exe".into()))
     }
 
     fn trash(&self, items: &[ItemId]) -> Result<(), &'static str> {
@@ -448,7 +456,19 @@ fn ac_sync_5_a_delete_travels_when_asked_and_only_what_was_synced() {
     fs::rename(&b.here, &away).unwrap();
     let plan = b.mirror(&choice, |m| m.plan().unwrap());
     assert_eq!((sizes(&plan)[0], plan.deletes()), (0, 0), "{plan:?}");
+    // (its empty mount point is there: the same)
+    fs::create_dir_all(&b.here).unwrap();
+    let plan = b.mirror(&choice, |m| m.plan().unwrap());
+    assert_eq!((sizes(&plan)[0], plan.deletes()), (0, 0), "{plan:?}");
+    fs::remove_dir(&b.here).unwrap();
     fs::rename(&away, &b.here).unwrap();
+    // (back before it is deleted there: it is not)
+    fs::rename(b.here.join("c.jpg"), b.lib.dir.join("x")).unwrap();
+    let plan = b.plan(&choice);
+    assert_eq!(plan.deletes(), 1, "{plan:?}");
+    fs::rename(b.lib.dir.join("x"), b.here.join("c.jpg")).unwrap();
+    let (did, _) = b.mirror(&choice, |m| m.run(plan, &|_| {}));
+    assert_eq!(did.trashed_there, 0);
 }
 
 /// AC-SYNC-5: a server's answer that is short of items deletes nothing: each is asked about.

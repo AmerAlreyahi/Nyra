@@ -216,11 +216,12 @@ fn ac_svc_2_a_real_server_gives_a_key_and_takes_a_file() {
     assert_eq!(c.has(&[s]).unwrap(), there(false));
     assert_eq!(c.put(&sent, &go).unwrap(), item, "once more: the same one");
     let back = dir.join("back");
-    c.original(&item, png.len() as u64, &back, &go).unwrap();
+    c.original(&item, png.len() as u64, 1 << 20, &back, &go).unwrap();
     assert_eq!(std::fs::read(&back).unwrap(), png);
     // (as a large file comes, piece by piece)
-    c.original(&item, u64::MAX, &back, &go).unwrap();
+    c.original(&item, u64::MAX, 1 << 20, &back, &go).unwrap();
     assert_eq!(std::fs::read(&back).unwrap(), png);
+    assert_eq!(c.original(&item, 9, 9, &back, &go), Err(Fault::Gone));
     assert_eq!(c.moving(&item).unwrap(), None);
     let album = c.album_named("Nyra test").unwrap();
     assert_eq!(c.album_named("Nyra test").unwrap(), album);

@@ -28,6 +28,100 @@ pub struct Server {
     pub shown: bool,
     /// It is told what is played of it (a music server; off until the user turns it on).
     pub tell: bool,
+    /// The user pressed Start (AC-SVC-5): before that nothing of it shows and nothing is copied.
+    pub started: bool,
+    /// What it said it is ("4.0.1", "navidrome 0.66").
+    pub version: String,
+    /// Its key may upload.
+    pub upload: bool,
+    /// Hearts pressed here are saved there.
+    pub hearts: bool,
+    /// Its own certificate's SHA-256, once the user trusted it; empty: the web's authorities know it.
+    pub certificate: String,
+    /// What goes between it and this computer. (The last: a table of its own.)
+    pub files: Files,
+}
+
+/// What a sync does with files (docs/specs/service-pages.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Nothing is copied.
+    #[default]
+    Look,
+    /// The server's files come here.
+    Copies,
+    /// The files here go to the server.
+    Backup,
+    Both,
+}
+
+impl Mode {
+    pub fn is_down(self) -> bool {
+        matches!(self, Mode::Copies | Mode::Both)
+    }
+
+    pub fn is_up(self) -> bool {
+        matches!(self, Mode::Backup | Mode::Both)
+    }
+}
+
+/// Which album what is uploaded goes into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Album {
+    None,
+    /// One, named after this computer.
+    #[default]
+    Computer,
+    /// One for each folder.
+    Folders,
+}
+
+/// What is downloaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum What {
+    #[default]
+    Everything,
+    Chosen,
+    Favorites,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    pub mode: Mode,
+    /// The folders to upload.
+    pub folders: Vec<String>,
+    pub album: Album,
+    /// Where the copies go.
+    pub copies: String,
+    pub what: What,
+    /// The chosen albums or playlists, by the server's ids.
+    pub chosen: Vec<String>,
+    /// A delete on one side goes to the other's trash.
+    pub deletes: bool,
+    /// It syncs by itself while Nyra is open; else only when asked.
+    pub by_itself: bool,
+    /// It waits on a metered connection and in Saver mode.
+    pub careful: bool,
+}
+
+impl Default for Files {
+    fn default() -> Files {
+        Files {
+            mode: Mode::Look,
+            folders: Vec::new(),
+            album: Album::Computer,
+            copies: String::new(),
+            what: What::Everything,
+            chosen: Vec::new(),
+            deletes: false,
+            by_itself: true,
+            careful: true,
+        }
+    }
 }
 
 impl Default for Server {
@@ -39,6 +133,13 @@ impl Default for Server {
             user: String::new(),
             shown: true,
             tell: false,
+            // (a server of a settings file from before this was asked is one that runs)
+            started: true,
+            version: String::new(),
+            upload: false,
+            hearts: true,
+            certificate: String::new(),
+            files: Files::default(),
         }
     }
 }
@@ -61,6 +162,12 @@ mod tests {
             address: "https://a.org".into(),
             source: "ab".repeat(16),
             user: "Amal".into(),
+            files: Files {
+                mode: Mode::Both,
+                folders: vec!["C:\\Photos".into()],
+                deletes: true,
+                ..Files::default()
+            },
             ..Server::default()
         };
         let settings = Settings {
