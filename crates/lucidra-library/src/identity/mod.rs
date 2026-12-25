@@ -25,7 +25,7 @@ pub mod missing;
 
 /// Tables with a column referencing `assets(id)` whose rows a fork copies to the new item. A table
 /// that references `assets(id)` and is in neither list fails the schema guard (`guard_tests`).
-pub const FORK_COPIED_TABLES: &[&str] = &["tags"];
+pub const FORK_COPIED_TABLES: &[&str] = &["tags", "film_words"];
 /// Tables that reference `assets(id)` and are per path, not per item: a fork leaves them be.
 /// `ml_done` and `faces` are derived from the bytes (rules and models write them when the fork's
 /// path is scanned), so a fork makes its own.
@@ -533,6 +533,12 @@ fn fork(cx: &Cx, from: &str, content: &str, f: &Facts) -> rusqlite::Result<Strin
         .execute(params![id, from])?;
     // what the user decided stays; what a model said is made again
     crate::tagging::store::copy_user_tags(cx.conn, from, &id)?;
+    cx.conn
+        .prepare_cached(
+            "INSERT INTO film_words(asset_id, film, seen) \
+             SELECT ?1, film, seen FROM film_words WHERE asset_id = ?2",
+        )?
+        .execute(params![id, from])?;
     cx.log(
         "asset",
         &id,

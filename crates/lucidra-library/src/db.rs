@@ -209,9 +209,12 @@ pub const MIGRATIONS: &[&str] = &[
         stamp TEXT,
         songs BLOB NOT NULL,
         PRIMARY KEY(root_id, id)) WITHOUT ROWID;",
-    // 14: films (docs/specs/films.md): the user's word on an item (NULL: none) and whether it was watched to its end,
+    // 14: the videos whose length was not known are read again (Matroska and AVI are read now). Films
+    // (docs/specs/films.md): the user's word on an item (NULL: none) and whether it was watched to its end,
     // the folders marked as films (absolute paths), and the paths, without extension, that have a film's `.nfo`.
-    "CREATE TABLE film_words(
+    "UPDATE asset_paths SET rekey = 1
+        WHERE asset_id IN (SELECT id FROM assets WHERE kind = 'video' AND duration_ms IS NULL);
+    CREATE TABLE film_words(
         asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
         film INT,
         seen INT NOT NULL DEFAULT 0) WITHOUT ROWID;

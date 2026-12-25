@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The catalog's migrations are one ordered sequence (v0.1.0 integration): 5 identity (#72),
-//! 6 tags (#82), 7 sidecars (#84), 8 people (#85), 9 Trash (#86), 10 the stored sort date (search perf), 11 the rejected tags' index, 13 playlists. A catalog as `main` has it
+//! 6 tags (#82), 7 sidecars (#84), 8 people (#85), 9 Trash (#86), 10 the stored sort date (search perf), 11 the rejected tags' index, 13 playlists,
+//! 14 films. A catalog as `main` has it
 //! (schema 4) opens to the newest with every table, keeps its rows, and opening it again changes
 //! nothing.
 use lucidra_library::db::{self, MIGRATIONS};
@@ -8,7 +9,7 @@ use rusqlite::{Connection, params};
 
 #[test]
 fn ac_mig_a_catalog_from_main_s_schema_opens_to_the_newest_in_order() {
-    assert_eq!(MIGRATIONS.len(), 13, "nine migrations since schema 4");
+    assert_eq!(MIGRATIONS.len(), 14, "ten migrations since schema 4");
     let dir = std::env::temp_dir().join(format!("lucidra-mig-seq-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -52,6 +53,9 @@ fn ac_mig_a_catalog_from_main_s_schema_opens_to_the_newest_in_order() {
             "face_rejects",
             "trash",
             "playlists",
+            "film_words",
+            "film_folders",
+            "film_notes",
         ] {
             let n: i64 = c
                 .query_row(

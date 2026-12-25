@@ -15,7 +15,7 @@ use crate::db::Facts;
 use crate::ident::{self, CHUNK};
 use crate::kind::{self, Kind};
 use crate::walk::Found;
-use lucidra_core::mp4;
+use lucidra_core::{film_file, mp4};
 
 /// How far an image's probe reads when its header is not in the first chunk (a camera JPEG's
 /// EXIF segment alone may be 64 KiB; the frame header comes after it). The quick id still hashes
@@ -130,7 +130,8 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
             }
         }
         Kind::Video => {
-            if let Some(v) = mp4::probe(&mut file, size) {
+            let v = film_file::probe(&mut file, size).or_else(|| mp4::probe(&mut file, size));
+            if let Some(v) = v {
                 facts.duration_ms = v.duration_ms;
                 facts.width = v.size.map(|s| s.0);
                 facts.height = v.size.map(|s| s.1);

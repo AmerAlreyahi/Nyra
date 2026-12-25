@@ -90,7 +90,12 @@ fn has_secret(address: &str) -> bool {
     // (a day's folder is no name and password: "/2024/05/01.mp4")
     let between =
         |p: &str, from: u32, to: u32| p.parse().is_ok_and(|n: u32| (from..=to).contains(&n));
-    let dated = matches!(parts[..], [y, m, ..] if between(y, 1900, 2100) && between(m, 1, 12));
+    let month = |y: &str, m: &str| between(y, 1900, 2100) && between(m, 1, 12);
+    let dated = match parts[..] {
+        [y, m, _] => month(y, m),
+        [y, m, d, _] => month(y, m) && between(d, 1, 31),
+        _ => false,
+    };
     let numbered = !dated && parts.iter().skip(2).any(|p| number(p));
     let kind =
         |p: &&&str| ["live", "movie", "series", "timeshift"].contains(&&*p.to_ascii_lowercase());

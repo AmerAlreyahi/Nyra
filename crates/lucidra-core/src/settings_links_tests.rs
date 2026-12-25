@@ -41,6 +41,7 @@ fn ac_lk_4_what_is_never_written() {
         "http://tv.example.com/a/b/c/d/1234",
         "http://tv.example.com/123456/987654/1234.ts",
         "http://tv.example.com/me/987654/1234.ts",
+        "http://tv.example.com/2024/05/me/secret/1234.ts",
         "https://a.org/x.m3u8?%74oken=abc",
         "https://a.org/x.m3u8?wmsAuthSign=abc",
         "https://a.org/x.m3u8?md5=abc&expires=1",

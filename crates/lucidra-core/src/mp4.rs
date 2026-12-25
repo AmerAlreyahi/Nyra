@@ -3,8 +3,7 @@
 //! the first `trak/tkhd` with a size), without mpv (ADR 0013 §4: probing through mpv costs an
 //! engine per file). Reads box headers only, skipping `mdat`; `moov` (where it is, start or end)
 //! is read whole up to [`MAX_MOOV`]. Anything malformed gives `None`, never a panic.
-// ponytail: Matroska / WebM / AVI / MPEG-TS give no duration or size yet (tile without a
-// duration badge); add an EBML reader for MKV / WebM (the common case after MP4) when wanted.
+// ponytail: MPEG-TS, WMV and FLV give no duration or size (a tile without its time); Matroska and AVI: `film_file`.
 use std::io::{Read, Seek, SeekFrom};
 
 /// The most `moov` bytes read (a 3-hour film's index is a few MB).

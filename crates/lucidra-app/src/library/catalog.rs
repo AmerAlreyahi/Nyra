@@ -165,7 +165,9 @@ impl Library {
             .chain(cat.films.iter().map(|f| f.item));
         let hearts = items.filter(|&i| cat.items[i as usize].favorite && from.has(cat, i));
         let mut hearts: Vec<u32> = hearts.collect();
-        hearts.sort_by_key(|&i| std::cmp::Reverse(cat.items[i as usize].date));
+        if !cat.films.is_empty() {
+            hearts.sort_by_key(|&i| std::cmp::Reverse(cat.items[i as usize].date));
+        }
         self.favorites = Ordered::sectioned(cat, hearts);
     }
 
