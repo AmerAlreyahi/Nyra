@@ -33,6 +33,8 @@ pub struct Visible {
 enum Base<'a> {
     Shown(crate::music_filter::Shown<'a>),
     Order(&'a [u32]),
+    /// A playlist's order, and how many songs there are: one that a newer catalog left behind is skipped.
+    List(&'a [u32], usize),
     Cached(Rc<[u32]>),
 }
 
@@ -46,7 +48,7 @@ impl Rows<'_> {
     pub fn len(&self) -> usize {
         match &self.base {
             Base::Shown(s) => s.len(),
-            Base::Order(o) => o.len(),
+            Base::Order(o) | Base::List(o, _) => o.len(),
             Base::Cached(c) => c.len(),
         }
     }
@@ -63,6 +65,7 @@ impl Rows<'_> {
         match &self.base {
             Base::Shown(s) => s.song(k),
             Base::Order(o) => o.get(k).map(|&i| i as usize),
+            Base::List(o, all) => o.get(k).map(|&i| i as usize).filter(|i| i < all),
             Base::Cached(c) => c.get(k).map(|&i| i as usize),
         }
     }
@@ -237,7 +240,7 @@ impl Library {
                 let hits = self.music.hits.as_ref();
                 if let Some(o) = hits.and_then(|a| a.order.as_deref()) {
                     return Rows {
-                        base: Base::Order(o),
+                        base: Base::List(o, self.catalog.as_ref().map_or(0, |c| c.songs.len())),
                         desc: false,
                     };
                 }

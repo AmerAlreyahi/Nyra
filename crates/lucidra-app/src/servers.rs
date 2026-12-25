@@ -322,6 +322,9 @@ impl State {
                         s.tell = on;
                     }
                 }
+                if !on {
+                    self.tell_no_more();
+                }
                 self.remember();
             }
             Msg::Heard => return self.heard(std::time::Instant::now()),

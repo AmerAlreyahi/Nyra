@@ -118,3 +118,24 @@ fn ac_sub_5_a_server_that_is_not_there_changes_nothing() {
         }
     );
 }
+
+#[test]
+fn ac_sub_5_switched_off_nothing_heard_before_is_told() {
+    let mut s = state(true);
+    start(&mut s, 0, 100.0);
+    let there = after(&s, 60);
+    let _ = s.servers_msg(Msg::Tell(S, false));
+    assert_eq!(s.servers.told.count(there), None);
+    // on again: it starts from nothing
+    let _ = s.servers_msg(Msg::Tell(S, true));
+    assert!(s.servers.told.heard.is_zero() && s.servers.told.song.is_none());
+}
+
+#[test]
+fn ac_sub_5_a_song_may_say_any_length() {
+    for seconds in [f64::MAX, 1e300, f64::INFINITY, f64::NAN, -5.0, 0.0] {
+        let mut s = state(true);
+        start(&mut s, 0, seconds);
+        assert_eq!(s.servers.told.enough, LONG, "{seconds}");
+    }
+}

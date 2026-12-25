@@ -137,3 +137,23 @@ fn ac_sub_6_a_playlist_shows_and_plays_in_its_own_order() {
     let lists = crate::music_filter::facet(&l.music.filter, &cat, Field::Playlist);
     assert_eq!(lists.rows, [("Drive".into(), 2)], "one row for one name");
 }
+
+/// Until the filter has answered for a smaller catalog, a playlist's rows it no longer has are none (they were
+/// drawn from the old numbers).
+#[test]
+fn ac_sub_6_a_playlist_of_a_larger_catalog_names_no_song_that_is_gone() {
+    let mut cat = fixture::catalog();
+    cat.playlists = vec![lucidra_library::catalog::Playlist {
+        name: "Drive".into(),
+        songs: vec![7, 0],
+    }];
+    let mut l = Library::default();
+    l.show(cat);
+    send(&mut l, Filter::Toggle(Field::Playlist, "Drive".into()));
+    answer(&mut l);
+    let sort = lucidra_core::music_view::SongsSort::default();
+    assert_eq!(l.rows(sort).song(0), Some(7));
+    l.show(fixture::many(fixture::SONGS.iter().copied().take(2)));
+    let rows = l.rows(sort);
+    assert!((0..rows.len()).all(|k| rows.song(k).is_none_or(|i| i < 2)));
+}

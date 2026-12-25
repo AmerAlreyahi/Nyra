@@ -52,9 +52,10 @@ impl State {
             return Task::none();
         }
         let mut tasks = Vec::new();
-        let told = &mut self.servers.told;
         // (the song before this one, or this one until its pause)
-        tasks.extend(told.count(now).map(|p| tell(p, true)));
+        let due = self.servers.told.count(now).filter(|p| self.told_of(p));
+        tasks.extend(due.map(|p| tell(p, true)));
+        let told = &mut self.servers.told;
         told.since = None;
         if seen.0 != told.seen.0 {
             *told = Told {
@@ -71,7 +72,10 @@ impl State {
             if let Some(path) = song {
                 told.since = Some(now);
                 if told.song.is_none() {
-                    told.enough = half.map_or(LONG, |d| Duration::from_secs_f64(d / 2.0).min(LONG));
+                    // (held: a file may say any length)
+                    told.enough = half.map_or(LONG, |d| {
+                        lucidra_platform::os_media::metadata::secs(d / 2.0).min(LONG)
+                    });
                     told.song = Some(path.clone());
                     tasks.push(tell(path, false));
                 }
@@ -79,6 +83,15 @@ impl State {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// The switch was turned off: what was heard until now is nobody's business, later neither.
+    pub(super) fn tell_no_more(&mut self) {
+        self.servers.told = Told {
+            seen: self.servers.told.seen,
+            waits: self.servers.told.waits,
+            ..Told::default()
+        };
     }
 
     /// The wake-up came.
