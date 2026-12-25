@@ -29,10 +29,44 @@ fn ac_lk_1_the_list() {
 fn ac_lk_4_what_is_never_written() {
     let mut v = Video::default();
     v.opened(link("https://me:secret@a.org/x.mp4"));
-    v.opened(link("https://"));
+    for secret in [
+        "https://",
+        "https://a.org/x.m3u8?token=abc",
+        "https://a.org/x.m3u8?a=1&X-Amz-Signature=abc",
+        "https://a.org/get.php?username=me&password=secret",
+        "https://a.org/x.mp4#access_token=abc",
+        "http://tv.example.com:8080/me/secret/1234.ts",
+        "http://tv.example.com/live/me/secret/1234.m3u8",
+    ] {
+        v.opened(link(secret));
+        assert!(v.links.is_empty(), "{secret}");
+    }
+    for fine in [
+        "https://www.youtube.com/watch?v=abc&list=def",
+        "https://a.org/radio/live.mp3",
+        "https://a.org/watch.m3u8?quality=high",
+        "https://a.org/2024/05/film.mp4",
+    ] {
+        v.opened(link(fine));
+        assert_eq!(v.links[0].address, fine);
+    }
+    v.links.clear();
     v.keep_links = false;
     v.opened(link("https://a.org/x.mp4"));
     assert!(v.links.is_empty());
+}
+
+/// AC-LK-4: the file is this user's alone to read.
+#[cfg(unix)]
+#[test]
+fn ac_lk_4_nobody_else_reads_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("nyra-links-{}", std::process::id()));
+    let at = dir.join("settings.toml");
+    crate::settings::save(&at, &Default::default()).unwrap();
+    let mode = std::fs::metadata(&at).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

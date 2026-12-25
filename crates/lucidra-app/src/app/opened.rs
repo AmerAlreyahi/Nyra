@@ -45,6 +45,12 @@ impl State {
         Some(self.library.cache_dir()?.join("links"))
     }
 
+    /// `address` is in the list, and the list is kept.
+    fn listed(&self, address: &str) -> bool {
+        let v = &self.settings.video;
+        v.keep_links && v.links.iter().any(|l| l.address == address)
+    }
+
     /// After every message of the Player: the link that plays is written down, then its picture asked for.
     pub(super) fn follow_link(&mut self) -> Task<Message> {
         let v = &self.video;
@@ -96,7 +102,8 @@ impl State {
     /// The link has played for a moment: a picture of it, if it still plays.
     fn take_link_picture(&mut self, path: &Path) -> Task<Message> {
         let same = self.video.path.as_deref() == Some(path) && self.video.loaded;
-        let (Some(dir), Some(address), true) = (self.links_dir(), path.to_str(), same) else {
+        let wanted = path.to_str().filter(|a| same && self.listed(a));
+        let (Some(dir), Some(address)) = (self.links_dir(), wanted) else {
             return Task::none();
         };
         let to = file(&dir, address).with_extension("png");
@@ -117,7 +124,8 @@ impl State {
         let ours = |to: &PathBuf| r.as_ref().map_or(true, |(path, _)| path == to);
         let (address, from) = self.links.taken.take_if(|(_, to)| ours(to))?;
         let to = file(&self.links_dir()?, &address);
-        let good = r.is_ok();
+        // (the list was cleared meanwhile: what the engine wrote goes, and nothing is kept)
+        let good = r.is_ok() && self.listed(&address);
         Some(Task::perform(
             crate::jobs::blocking("lucidra-link-picture", move || {
                 let whole = std::fs::read(&from).ok();
@@ -144,7 +152,8 @@ impl State {
             false => 0,
         };
         self.library.all_links = self.links.all;
-        if self.links.asked || self.library.links == 0 || self.route() != Route::Videos {
+        // (with no link in the list too: what is left of forgotten ones goes)
+        if self.links.asked || self.route() != Route::Videos {
             return Task::none();
         }
         let Some(dir) = self.links_dir() else {
@@ -181,7 +190,12 @@ impl State {
         match m {
             LinkMsg::PictureDue(path) => return self.take_link_picture(&path),
             LinkMsg::TakePicture(Some(to)) => {
-                if !self.video.picture_to(&to) {
+                let wanted = self
+                    .links
+                    .taken
+                    .as_ref()
+                    .is_some_and(|(a, _)| self.listed(a));
+                if !wanted || !self.video.picture_to(&to) {
                     self.links.taken = None;
                 }
                 return Task::none();
@@ -191,11 +205,18 @@ impl State {
                 return Task::none();
             }
             LinkMsg::Pictures(all) => {
+                // (made while its link was forgotten: it goes too)
+                let (all, late): (Vec<_>, Vec<_>) =
+                    all.into_iter().partition(|(a, _)| self.listed(a));
+                let late: Vec<String> = late.into_iter().map(|(a, _)| a).collect();
                 for (address, p) in all {
                     let handle = lucidra_kit::upload::handle(p.width, p.height, p.pixels);
                     self.links.pictures.insert(address, handle);
                 }
-                return Task::none();
+                return match late.is_empty() {
+                    true => Task::none(),
+                    false => self.forget_pictures(late),
+                };
             }
             LinkMsg::All(on) => {
                 self.links.all = on;

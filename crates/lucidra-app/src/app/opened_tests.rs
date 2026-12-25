@@ -99,3 +99,26 @@ fn ac_lk_6_the_users_own_picture_is_not_a_links() {
     assert!(s.link_picture(&Ok(("/pictures/a.png".into(), 0))).is_none());
     assert!(s.links.taken.is_some());
 }
+
+/// AC-LK-4: a picture that comes after its link was forgotten is not kept.
+#[test]
+fn ac_lk_4_a_late_picture_goes() {
+    let mut s = state();
+    let small = |n| Rgba {
+        width: 1,
+        height: 1,
+        pixels: vec![n; 4],
+    };
+    plays(&mut s, LIVE, None);
+    send(&mut s, LinkMsg::Pictures(vec![(LIVE.into(), small(1))]));
+    assert_eq!(s.links.pictures.len(), 1);
+    send(&mut s, LinkMsg::Clear);
+    send(&mut s, LinkMsg::Pictures(vec![(LIVE.into(), small(2))]));
+    assert!(s.links.pictures.is_empty());
+    s.links.taken = Some((LIVE.into(), "/cache/links/1.png".into()));
+    send(
+        &mut s,
+        LinkMsg::TakePicture(Some("/cache/links/1.png".into())),
+    );
+    assert!(s.links.taken.is_none());
+}

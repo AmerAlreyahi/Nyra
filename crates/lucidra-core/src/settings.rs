@@ -968,7 +968,12 @@ pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("toml.tmp{}-{n}", std::process::id()));
-    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+    // (what is played and opened is in it: this user's alone to read)
+    let mut new = std::fs::OpenOptions::new();
+    new.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+    let written = new.open(&tmp).and_then(|mut f| {
         f.write_all(text.as_bytes())?;
         f.sync_all()
     });

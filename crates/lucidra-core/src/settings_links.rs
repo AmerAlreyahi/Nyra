@@ -25,9 +25,7 @@ impl Video {
 
     /// A link plays: it is the first of the list. One with a name or a password in it is never written down.
     pub fn opened(&mut self, link: Opened) {
-        let rest = link.address.split_once("://").map_or("", |(_, r)| r);
-        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        if !self.keep_links || host.is_empty() || host.contains('@') {
+        if !self.keep_links || has_secret(&link.address) {
             return;
         }
         let kept = self
@@ -50,6 +48,53 @@ impl Video {
             *n <= most
         });
     }
+}
+
+/// The address is no address, or lets in whoever has it: a name and a password, a key, a signature.
+fn has_secret(address: &str) -> bool {
+    let rest = address.split_once("://").map_or("", |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if host.is_empty() || host.contains('@') {
+        return true;
+    }
+    let (path, asked) = rest.split_at(rest.find(['?', '#']).unwrap_or(rest.len()));
+    let secret = |part: &str| {
+        let name = part
+            .split('=')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        // (whole short names; the long ones wherever they stand: "access_token", "x-amz-signature")
+        [
+            "key", "sig", "pw", "pwd", "pass", "user", "auth", "hash", "sid", "jwt", "code",
+        ]
+        .contains(&&*name)
+            || [
+                "token",
+                "secret",
+                "passw",
+                "signature",
+                "credential",
+                "username",
+                "api_key",
+                "apikey",
+                "session",
+                "policy",
+                "hdnts",
+            ]
+            .iter()
+            .any(|s| name.contains(s))
+    };
+    if !crate::tube::is_youtube(address) && asked.split(['?', '#', '&', ';']).any(secret) {
+        return true;
+    }
+    // (television by subscription: ".../name/password/1234.ts")
+    let parts: Vec<&str> = path.split('/').skip(1).collect();
+    let number = |p: &str| {
+        let stem = p.split('.').next().unwrap_or_default();
+        !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit())
+    };
+    matches!(parts[..], [_, _, last] | [_, _, _, last] if number(last))
 }
 
 /// Entries that do not read are left out, and one bad entry never costs the file.
