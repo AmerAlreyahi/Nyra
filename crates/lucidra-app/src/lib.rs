@@ -27,6 +27,7 @@ pub mod music_filter;
 pub mod network;
 pub mod notes;
 pub mod onboarding;
+pub mod origin;
 pub mod os_media;
 pub mod player;
 pub mod prefs;

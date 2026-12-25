@@ -44,6 +44,7 @@ fn view() -> Element<'static, ()> {
                 label,
                 hint: None,
                 submenu: false,
+                note: None,
                 checked: false,
                 focused: false,
                 on_press: Some(()),

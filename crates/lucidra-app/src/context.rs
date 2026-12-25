@@ -21,6 +21,7 @@ use lucidra_player::video::TrackKind;
 use crate::app::State;
 use crate::i18n::Strings;
 use crate::library::From;
+use crate::origin::{Line, Origin, Shelf};
 use crate::route::Route;
 use crate::video::SPEEDS;
 
@@ -29,6 +30,8 @@ use crate::video::SPEEDS;
 pub enum Place {
     /// The Open button of the Videos and Music pages (docs/specs/player-features.md AC-PF-14).
     OpenButton,
+    /// A page's "where it comes from" button (docs/specs/source-filter.md).
+    Origin(Shelf),
     /// The expanded Player's picture (flow §3.1).
     VideoStage,
     /// The Viewer's photo (§3.3).
@@ -142,6 +145,8 @@ pub enum Action {
     ShowPerson,
     UseAsPhoto,
     NotThisPerson,
+    /// Show only what comes from there.
+    From(Origin),
 }
 
 /// An action's one label, key, icon and group.
@@ -231,6 +236,8 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
         Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
         Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
+        // (its words are the menu's: [`Menu::label`])
+        Action::From(o) => v("", None, crate::view::origin::glyph(o), Primary),
         Action::NamePerson => v(s.people_name_m, None, Icon::Pencil, Primary),
         Action::MergePerson => v(s.people_merge_with, None, Icon::Copy, Organise),
         Action::HidePerson => v(s.people_hide, None, Icon::EyeOff, Organise),
@@ -288,6 +295,19 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     let s = crate::i18n::s();
     let mut rows = match place {
         Place::OpenButton => vec![Row::on(OpenFile), Row::on(OpenLink), Row::on(OpenList)],
+        Place::Origin(shelf) => {
+            let now = state.library.origin(*shelf);
+            let servers: Vec<_> = state
+                .origins(*shelf)
+                .map(|(id, _)| Origin::Server(id))
+                .collect();
+            if servers.is_empty() {
+                return vec![];
+            }
+            ([Origin::All, Origin::Here].into_iter().chain(servers))
+                .map(|o| Row::check(From(o), o == now))
+                .collect()
+        }
         Place::VideoStage => {
             let v = &state.video;
             let mut rows = vec![
@@ -514,6 +534,13 @@ fn counted(place: &Place, state: &State) -> Option<String> {
     })
 }
 
+fn lines(place: &Place, state: &State) -> Vec<Line> {
+    match place {
+        Place::Origin(shelf) => state.origin_lines(*shelf),
+        _ => Vec::new(),
+    }
+}
+
 /// The row that toggles ♥: what it does now (AC-FAV-1).
 fn favorite_action(is_favorite: bool) -> Action {
     match is_favorite {
@@ -581,6 +608,14 @@ pub fn alive(place: &Place, state: &State) -> bool {
         Place::OpenButton => {
             page && matches!(state.route(), Route::Videos | Route::Music) && !state.searching()
         }
+        Place::Origin(Shelf::Media) => {
+            let here = matches!(
+                state.route(),
+                Route::Timeline | Route::Videos | Route::Favorites
+            );
+            page && here && !state.searching()
+        }
+        Place::Origin(Shelf::Music) => page && state.route() == Route::Music && !state.searching(),
         Place::ViewerImage | Place::ViewerError => {
             state.viewer.shown && !state.video.covers() && state.modal == Modal::None
         }
@@ -721,6 +756,8 @@ pub struct Menu {
     pub sub: Option<SubMenu>,
     /// "Move 12 to Trash": the Trash row's words when the menu acts on several tiles.
     counted: Option<String>,
+    /// The rows of an [`Place::Origin`] list: names, counts, how each server is.
+    pub lines: Vec<Line>,
     typed: String,
     typed_at: Option<Instant>,
 }
@@ -739,6 +776,7 @@ impl Menu {
             return false;
         }
         self.counted = counted(&place, state);
+        self.lines = lines(&place, state);
         self.place = place;
         if rows != self.rows {
             self.focus = self.focus.map(|f| f.min(rows.len() - 1));
@@ -760,6 +798,7 @@ impl Menu {
             focus,
             sub: None,
             counted: None,
+            lines: Vec::new(),
             typed: String::new(),
             typed_at: None,
         }
@@ -768,13 +807,36 @@ impl Menu {
     /// The menu with its words for what `state` has selected.
     pub fn counted(mut self, state: &State) -> Menu {
         self.counted = counted(&self.place, state);
+        self.lines = lines(&self.place, state);
         self
+    }
+
+    fn line(&self, o: Origin) -> Option<&Line> {
+        self.lines.iter().find(|l| l.origin == o)
+    }
+
+    /// A row's shortcut, or how much it has.
+    pub fn hint(&self, action: Action, s: &'static Strings) -> Option<&str> {
+        match action {
+            Action::From(o) => self.line(o).map(|l| &*l.count),
+            _ => vocab(action, s).key,
+        }
+    }
+
+    /// The line under a row's words: a dot and how it is.
+    pub fn note(&self, action: Action) -> Option<(iced::Color, &str)> {
+        let Action::From(o) = action else { return None };
+        self.line(o)?
+            .note
+            .as_ref()
+            .map(|(dot, words)| (*dot, &**words))
     }
 
     /// A row's words.
     pub fn label(&self, action: Action, s: &'static Strings) -> &str {
         match (&self.counted, action) {
             (Some(n), Action::MoveToTrash) => n,
+            (_, Action::From(o)) => self.line(o).map_or("", |l| &l.name),
             _ => vocab(action, s).label,
         }
     }

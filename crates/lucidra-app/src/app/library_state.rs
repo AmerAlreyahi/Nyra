@@ -54,8 +54,8 @@ impl State {
         let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
             let width = crate::view::library::grid_width(self.content_width(), true).floor();
             let filter = match w {
-                Which::Category => self.library.category.filter,
-                _ => self.library.filter,
+                Which::Category => (self.library.category.filter, crate::origin::Origin::All),
+                _ => self.library.cut(),
             };
             (w, self.library.generation, filter, mode, width as u32)
         });
@@ -180,7 +180,7 @@ impl State {
             y as u32,
             h as u32,
             w as u32,
-            self.library.filter as u64 * 2 + self.settings.library.layout as u64,
+            (self.library.cut(), self.settings.library.layout),
             self.library.hits.rev,
             self.shape_of(which).zoom,
             songs,
@@ -311,10 +311,10 @@ impl State {
             )) => Some(e.clone()),
             _ => None,
         };
-        let before = (self.library.filter, self.settings.library.layout);
+        let before = (self.library.cut(), self.settings.library.layout);
         let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
-        if before != (self.library.filter, self.settings.library.layout) {
+        if before != (self.library.cut(), self.settings.library.layout) {
             self.library.stagger.restart(self.now);
         }
         if fx.save {

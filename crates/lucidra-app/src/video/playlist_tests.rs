@@ -60,6 +60,7 @@ fn catalog() -> Catalog {
         songs: vec![],
         item_ids: Default::default(),
         sizes: Default::default(),
+        ..Catalog::default()
     }
 }
 

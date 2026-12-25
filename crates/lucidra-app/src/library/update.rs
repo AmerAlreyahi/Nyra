@@ -93,6 +93,26 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::Origin(Shelf::Media, o) => {
+                if self.set_origin(o) {
+                    let top = |id| {
+                        let zero = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 };
+                        iced::widget::operation::scroll_to(id, zero)
+                    };
+                    return (
+                        Task::batch([TIMELINE_ID, VIDEOS_ID, FAVORITES_ID].map(top)),
+                        fx,
+                    );
+                }
+                Task::none()
+            }
+            Msg::Origin(Shelf::Music, o) => {
+                let cat = self.catalog.clone();
+                (self
+                    .music
+                    .update(crate::music_filter::Msg::Origin(o), cat.as_ref()))
+                .map(Msg::Music)
+            }
             Msg::People(m) => {
                 self.people_msg(m);
                 Task::none()

@@ -12,6 +12,7 @@ use rusqlite::Connection;
 use super::here::{self, Local, Stat, each, is_gone, stat};
 use super::ledger::{Ledger, Line};
 use super::{Far, Halt, Item, Mirror, Near, Plan, Sum, Take, There, Twins, Up};
+use crate::catalog::Catalog;
 use crate::db;
 
 /// Checksums asked about at once.
@@ -324,6 +325,28 @@ pub fn copies(data: &Path, source: &Source) -> Vec<(PathBuf, u64)> {
     let lines = ledger.all().unwrap_or_default().into_iter();
     let ours = lines.filter(|(p, l)| l.ours && stat(p) == Some((l.size, l.changed)));
     ours.map(|(p, l)| (p, l.size)).collect()
+}
+
+/// Notes in `cat` which files here a server has too, and shows once.
+pub(crate) fn on_both(data: &Path, conn: &Connection, cat: &mut Catalog) {
+    let servers: Vec<(u32, Source)> = (cat.roots.iter().zip(0..))
+        .filter_map(|(r, i)| Some((i, remote::source_of(&r.path)?)))
+        .collect();
+    let mut pairs = Vec::new();
+    for (root, s) in servers {
+        // (what is not paired, or no longer left out, is on one side only)
+        let left = here::left_out(conn, &s).unwrap_or_default();
+        if left.is_empty() {
+            continue;
+        }
+        let lines = Ledger::known(data, &s).ok().flatten();
+        let lines = lines.and_then(|l| l.all().ok()).unwrap_or_default();
+        let paired = lines
+            .into_iter()
+            .filter(|(_, l)| l.item.is_some_and(|i| left.contains(&i)));
+        pairs.extend(paired.map(|(path, _)| (path, root)));
+    }
+    cat.mark_both(&pairs);
 }
 
 /// [`twins`], when they are not the ones the catalog leaves out now.

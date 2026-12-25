@@ -91,6 +91,14 @@ impl Library {
 
     pub(super) fn set_catalog(&mut self, cat: Arc<Catalog>) {
         self.generation += 1;
+        // (its server is let go, or hidden: everywhere again)
+        let known = |o: Origin| !matches!(o.keep(&cat), crate::origin::Keep::None);
+        if !known(self.origin) {
+            self.origin = Origin::All;
+        }
+        if !known(self.music.filter.origin) {
+            self.music.filter.origin = Origin::All;
+        }
         self.today = today().max(self.today);
         // the chosen folder, the open ones and the folder's scroll follow their folders by path:
         // a new catalog (every second while indexing) numbers folders anew (a folder found
@@ -124,14 +132,7 @@ impl Library {
                 .filter(|&&i| cat.items[i as usize].favorite)
                 .count()),
         ];
-        self.videos = Ordered::of(&cat, |k| k == Kind::Video);
-        self.favorites = Ordered::sectioned(
-            &cat,
-            cat.timeline
-                .iter()
-                .copied()
-                .filter(|&i| cat.items[i as usize].favorite),
-        );
+        self.make_lists(&cat);
         self.carry_hits(&cat);
         self.carry_category(&cat);
         self.catalog = Some(cat.clone());
@@ -144,6 +145,41 @@ impl Library {
         self.music_stale = true;
     }
 
+    /// The Videos and Favorites pages' lists.
+    fn make_lists(&mut self, cat: &Catalog) {
+        self.videos = Ordered::of(cat, self.origin, |it| it.kind == Kind::Video);
+        self.favorites = Ordered::of(cat, self.origin, |it| it.favorite);
+    }
+
+    /// Where what `shelf`'s pages show comes from.
+    pub fn origin(&self, shelf: Shelf) -> Origin {
+        match shelf {
+            Shelf::Media => self.origin,
+            Shelf::Music => self.music.filter.origin,
+        }
+    }
+
+    /// The photo and film pages show what comes from `origin`; whether that is a change.
+    pub(super) fn set_origin(&mut self, origin: Origin) -> bool {
+        if self.origin == origin {
+            return false;
+        }
+        self.origin = origin;
+        if let Some(cat) = self.catalog.clone() {
+            self.make_lists(&cat);
+        }
+        self.reorder();
+        for which in [Which::Timeline, Which::Videos, Which::Favorites] {
+            self.scroll.remove(&which);
+        }
+        true
+    }
+
+    /// What the photo and film pages are cut down to.
+    pub fn cut(&self) -> Cut {
+        (self.filter, self.origin)
+    }
+
     /// The Timeline's order and sections for the filter.
     pub(super) fn reorder(&mut self) {
         let Some(cat) = &self.catalog else {
@@ -151,10 +187,10 @@ impl Library {
             return;
         };
         let filter = self.filter;
-        let o = Ordered::of(cat, |k| match filter {
-            Filter::All => k != Kind::Audio,
-            Filter::Photos => k == Kind::Image,
-            Filter::Videos => k == Kind::Video,
+        let o = Ordered::of(cat, self.origin, |it| match filter {
+            Filter::All => it.kind != Kind::Audio,
+            Filter::Photos => it.kind == Kind::Image,
+            Filter::Videos => it.kind == Kind::Video,
         });
         (self.order, self.sections, self.days, self.years) = (o.order, o.sections, o.days, o.years);
     }
@@ -233,7 +269,7 @@ impl Library {
     /// The sections of grid `which` cut by `by` (the zoom levels: day, month, year), cached per
     /// catalog, filter and cut. A folder has none.
     pub fn ordered(&self, which: Which, by: Grouping) -> Rc<Ordered> {
-        let key = (which, self.generation, self.filter, by);
+        let key = (which, self.generation, self.cut(), by);
         let mut cache = self.groups.borrow_mut();
         if let Some(c) = cache.iter().find(|c| c.0 == key) {
             return c.1.clone();
@@ -267,7 +303,7 @@ impl Library {
     pub fn layout(&self, which: Which, width: f32, shape: impl Into<Shape>) -> Rc<Grid> {
         let shape = shape.into();
         let width = width.max(1.0).floor();
-        let key = (which, self.generation, self.filter, shape, width as u32);
+        let key = (which, self.generation, self.cut(), shape, width as u32);
         let mut cache = self.layouts.borrow_mut();
         if let Some(c) = cache.iter().find(|c| c.key == key) {
             return c.grid.clone();
@@ -332,7 +368,8 @@ impl Library {
     /// What a selection's contents depend on besides the catalog: the filter and the search's
     /// revision, as one number (`Selection::day_counts`, `State::follow_select`).
     pub fn select_stamp(&self) -> u64 {
-        (self.filter as u64) << 56 ^ self.hits.rev
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        BuildHasherDefault::<DefaultHasher>::default().hash_one((self.cut(), self.hits.rev))
     }
 
     /// How many commands were sent (the app's unit tests).

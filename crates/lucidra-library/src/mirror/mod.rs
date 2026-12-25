@@ -14,6 +14,7 @@ mod plan;
 mod run;
 
 pub use ledger::forget;
+pub(crate) use plan::on_both;
 pub use plan::{copies, twins, twins_changed};
 
 /// A file's SHA-1, what a server compares files by.

@@ -2,6 +2,8 @@
 //! The Timeline page and its dated grid.
 
 use super::*;
+use crate::origin::{Origin, Shelf};
+use crate::view::origin;
 use iced::widget::column;
 
 /// Timeline (AC-LIB-10).
@@ -57,6 +59,9 @@ pub fn dated_page<'a>(
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),
+            Body::Empty if state.library.origin(Shelf::Media) != Origin::All => {
+                origin::nothing(state, s, Shelf::Media)
+            }
             Body::Empty => empty(),
             Body::Grid => responsive(move |size| dated_grid(state, s, size, mode, which)).into(),
         }
@@ -64,6 +69,10 @@ pub fn dated_page<'a>(
     let body = match fade.value() == &kind {
         true => fade.view(state.now, content),
         false => content(&kind),
+    };
+    let body = match origin::bar(state, s) {
+        Some(bar) => column![bar, body].width(Fill).height(Fill).into(),
+        None => body,
     };
     page(title, switch, body)
 }
@@ -94,7 +103,16 @@ pub fn media_chips<'a>(
     active: Filter,
     on_pick: impl Fn(Filter) -> Msg + 'a,
 ) -> Element<'a, Message> {
-    let chips = crate::lively::chips(
+    in_row(kinds(state, s, active, on_pick))
+}
+
+fn kinds<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    active: Filter,
+    on_pick: impl Fn(Filter) -> Msg + 'a,
+) -> Element<'a, Message> {
+    crate::lively::chips(
         state,
         &[
             (Filter::All, s.l_all_media),
@@ -103,7 +121,11 @@ pub fn media_chips<'a>(
         ],
         active,
         move |f| lm(on_pick(f)),
-    );
+    )
+}
+
+/// A row of chips under a page's title, at the page's sides.
+fn in_row<'a>(chips: Element<'a, Message>) -> Element<'a, Message> {
     container(chips)
         .width(Fill)
         .align_x(dir::start())
@@ -117,8 +139,20 @@ pub(super) fn timeline_body<'a>(
     s: &'static Strings,
     mode: GridLayout,
 ) -> Element<'a, Message> {
-    let chips = media_chips(state, s, state.library.filter, Msg::Filter);
-    let grid = responsive(move |size| timeline_grid(state, s, size, mode));
+    let chips = kinds(state, s, state.library.filter, Msg::Filter);
+    let chips = in_row(match origin::chip(state, s, Shelf::Media) {
+        Some(from) => dir::row([chips, origin::rule(), from])
+            .spacing(12)
+            .align_y(iced::Center)
+            .into(),
+        None => chips,
+    });
+    // (the shown page is the one the filter emptied)
+    let from = state.library.origin(Shelf::Media) != Origin::All;
+    let grid = match from && state.library.order.is_empty() {
+        true => origin::nothing(state, s, Shelf::Media),
+        false => responsive(move |size| timeline_grid(state, s, size, mode)).into(),
+    };
     column![chips, Space::new().height(8), grid]
         .width(Fill)
         .height(Fill)

@@ -763,7 +763,8 @@ impl Core {
                     let t = Instant::now();
                     let Some(c) = &conn else { continue };
                     match catalog::load(c) {
-                        Ok(cat) => {
+                        Ok(mut cat) => {
+                            mirror::on_both(&data, c, &mut cat);
                             load_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
                             let tagged = catalog::tagged_photos(c);
                             events(Event::Catalog(Arc::new(cat)));

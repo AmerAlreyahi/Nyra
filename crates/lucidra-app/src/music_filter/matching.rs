@@ -25,6 +25,7 @@ pub(super) struct Compiled {
     /// The items of the picked playlists' songs.
     listed: Option<HashSet<u32>>,
     hearts: bool,
+    from: crate::origin::Keep,
 }
 
 impl Compiled {
@@ -49,6 +50,7 @@ impl Compiled {
             listed: (f.of(Field::Playlist).next().is_some())
                 .then(|| listed(f, cat).map(|i| cat.songs[i as usize].item).collect()),
             hearts: f.hearts,
+            from: f.origin.keep(cat),
         }
         .with_unparsable_years(f)
     }
@@ -72,6 +74,7 @@ impl Compiled {
                     .is_some_and(|t| picks.iter().any(|p| same(t, p)))
         };
         (!self.hearts || it.favorite)
+            && self.from.has(cat, s.item)
             && text(&s.artist, &self.artists)
             && text(&s.album, &self.albums)
             && text(&s.genre, &self.genres)

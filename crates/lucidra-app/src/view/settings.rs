@@ -139,7 +139,7 @@ pub mod service_dialogs;
 pub mod service_page;
 mod shortcuts_page;
 mod smart_page;
-mod sources_page;
+pub mod sources_page;
 mod widgets;
 
 use self::about_page::*;

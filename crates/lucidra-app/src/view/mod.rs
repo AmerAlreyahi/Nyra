@@ -24,6 +24,7 @@ pub mod library;
 mod link;
 mod music;
 pub mod onboarding;
+pub mod origin;
 pub mod people;
 pub(crate) mod photo;
 pub mod pill;

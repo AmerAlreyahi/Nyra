@@ -247,7 +247,7 @@ impl Library {
             .find(|c| {
                 c.key.0 == which
                     && c.key.1 == self.generation
-                    && c.key.2 == self.filter
+                    && c.key.2 == self.cut()
                     // (a year card lays out covers: its indexes are not day-order positions)
                     && c.key.3.grouping() != Grouping::Year
                     && (w <= 0.0 || c.key.4 == w.max(1.0).floor() as u32)

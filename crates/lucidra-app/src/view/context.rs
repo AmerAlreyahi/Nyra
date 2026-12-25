@@ -58,12 +58,12 @@ pub fn layer<'a>(
 }
 
 /// The menu's rows' (label, hint, submenu).
-fn labels<'a>(menu: &'a Menu, s: &'static Strings) -> Vec<(&'a str, Option<&'static str>, bool)> {
+fn labels<'a>(menu: &'a Menu, s: &'static Strings) -> Vec<(&'a str, Option<&'a str>, bool)> {
     menu.rows
         .iter()
         .map(|r| {
             let v = vocab(r.action, s);
-            (menu.label(r.action, s), v.key, v.submenu)
+            (menu.label(r.action, s), menu.hint(r.action, s), v.submenu)
         })
         .collect()
 }
@@ -74,6 +74,15 @@ pub fn placed(menu: &Menu, state: &State, s: &'static Strings) -> Rectangle {
     let breaks = menu.breaks().iter().filter(|b| **b).count();
     let min = if rtl { kit::MIN_W_AR } else { kit::MIN_W };
     let size = card_size(&labels(menu, s), breaks, min);
+    // (a line under a row's words: how a server is)
+    let notes = menu.rows.iter().filter_map(|r| menu.note(r.action));
+    let (n, wide) = notes.fold((0, 0.0f32), |(n, w), (_, words)| {
+        (n + 1, w.max(kit::note_width(words)))
+    });
+    let size = Size::new(
+        size.width.max(wide),
+        size.height + n as f32 * kit::note_height(),
+    );
     let room = state.window_size;
     let size = Size::new(size.width, size.height.min(room.height - 2.0 * kit::MARGIN));
     // (a button's menu ends where the button ends, at the page's end)
@@ -115,7 +124,12 @@ fn cards<'a>(
         items.push(kit::row(kit::Row {
             icon: v.icon,
             label: menu.label(r.action, s),
-            hint: if v.submenu { None } else { v.key },
+            hint: if v.submenu {
+                None
+            } else {
+                menu.hint(r.action, s)
+            },
+            note: menu.note(r.action),
             submenu: v.submenu,
             checked: r.checked,
             focused: menu.focus == Some(i) || open_sub,
@@ -124,7 +138,9 @@ fn cards<'a>(
         }));
         y += kit::row_height();
     }
-    let height = kit::height(menu.rows.len(), breaks.iter().filter(|b| **b).count());
+    let notes = menu.rows.iter().filter(|r| menu.note(r.action).is_some());
+    let height = kit::height(menu.rows.len(), breaks.iter().filter(|b| **b).count())
+        + notes.count() as f32 * kit::note_height();
     let mut cards = vec![(
         kit::card(face, at.width, (height, max_h), items),
         at.position(),

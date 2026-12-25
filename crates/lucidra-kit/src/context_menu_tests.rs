@@ -22,6 +22,7 @@ fn ac_fade_5_a_fading_out_menu_lets_the_page_have_the_pointer() {
             label: "Open",
             hint: None,
             submenu: false,
+            note: None,
             checked: false,
             focused: false,
             on_press: Some(M::Row),

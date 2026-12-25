@@ -27,6 +27,8 @@ pub enum Msg {
     Clear,
     /// The Favorites chip: only the songs with a heart, or all again.
     Hearts,
+    /// Where the songs come from.
+    Origin(crate::origin::Origin),
     /// The search box's text changed.
     Draft(String),
     /// Enter in the search box: the token being typed becomes a pick.
@@ -191,6 +193,10 @@ impl State {
             }
             Msg::Hearts => {
                 self.filter.hearts ^= true;
+                self.changed(cat)
+            }
+            Msg::Origin(o) => {
+                self.filter.origin = o;
                 self.changed(cat)
             }
             Msg::Clear => {

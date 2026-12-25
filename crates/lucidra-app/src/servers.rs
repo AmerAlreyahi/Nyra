@@ -110,6 +110,15 @@ pub enum Msg {
 /// The kinds there are, in the order of their names ([`crate::settings_search::SERVERS`]).
 pub const KINDS: [ServerKind; 2] = [ServerKind::Immich, ServerKind::Music];
 
+/// What to call a server where there is little room: a music server says what it is ("navidrome 0.66").
+pub fn short_name(s: &Saved) -> String {
+    let said = s.version.split(' ').next().unwrap_or_default();
+    match s.kind == ServerKind::Music && said.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        true => said[..1].to_uppercase() + &said[1..],
+        false => kind_name(s.kind).into(),
+    }
+}
+
 pub fn kind_name(kind: ServerKind) -> &'static str {
     let i = KINDS.iter().position(|k| *k == kind).unwrap_or(0);
     crate::settings_search::SERVERS[i]

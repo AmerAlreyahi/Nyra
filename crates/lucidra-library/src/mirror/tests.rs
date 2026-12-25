@@ -388,6 +388,20 @@ fn ac_sync_1_both_sides_get_what_they_miss_and_nothing_twice() {
     b.lib.lib.shelf().twins(S, twins);
     let cat = b.lib.catalog(|c| c.timeline.len() == 4);
     assert!((0..4).all(|i| !cat.is_remote(i)));
+    // (AC-SF-2: and each is known to be there too, also when another file goes)
+    let there = |cat: &crate::Catalog| {
+        let root = cat
+            .roots
+            .iter()
+            .position(|r| lucidra_core::remote::is_remote(&r.path))
+            .unwrap();
+        (0..cat.items.len() as u32)
+            .filter(|&i| cat.is_on(i, root as u32))
+            .count()
+    };
+    assert_eq!((cat.both.len(), there(&cat)), (4, 4));
+    let less = cat.without_many(&[1]).unwrap();
+    assert_eq!((less.items.len(), there(&less)), (3, 3));
     // the file goes: the server's shows again
     fs::remove_file(b.here.join("a.jpg")).unwrap();
     b.look();

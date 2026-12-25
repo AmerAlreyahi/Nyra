@@ -118,6 +118,9 @@ pub struct Catalog {
     pub item_ids: HashMap<u32, Id>,
     /// Bytes by kind and by root, summed as the catalog is built (the Storage card).
     pub sizes: Sizes,
+    /// Files here that are on a server too, which shows them once: the item, the server's root (an index into
+    /// [`Catalog::roots`]). In order.
+    pub both: Vec<(u32, u32)>,
 }
 
 /// What the library weighs: bytes by kind (photos, videos, music) and by root (an index into
@@ -159,6 +162,35 @@ impl Catalog {
         let root = dir.and_then(|d| self.dirs.get(d)).map(|d| d.root as usize);
         let root = root.and_then(|r| self.roots.get(r));
         root.is_some_and(|r| remote::is_remote(&r.path))
+    }
+
+    /// The root `item` is in (an index into [`Catalog::roots`]).
+    pub fn root_at(&self, item: u32) -> Option<u32> {
+        let dir = self.items.get(item as usize)?.dir;
+        Some(self.dirs.get(dir as usize)?.root)
+    }
+
+    /// `item` is on the server whose root is `root`, whether or not its file is here too.
+    pub fn is_on(&self, item: u32, root: u32) -> bool {
+        self.root_at(item) == Some(root) || self.both.binary_search(&(item, root)).is_ok()
+    }
+
+    /// Notes which files here are on a server too (`pairs`: the file, the server's root).
+    pub(crate) fn mark_both(&mut self, pairs: &[(PathBuf, u32)]) {
+        let mut at: HashMap<u64, u32> = HashMap::with_capacity(pairs.len());
+        for (path, root) in pairs {
+            let here = self.roots.iter().filter(|r| !remote::is_remote(&r.path));
+            let within = here.filter_map(|r| Some((r.id, path.strip_prefix(&r.path).ok()?)));
+            for (id, rel) in within {
+                at.insert(file_key(id, &pathbytes::to_bytes(rel)), *root);
+            }
+        }
+        if !at.is_empty() {
+            let items =
+                (self.items.iter().zip(0..)).filter_map(|(it, i)| Some((i, *at.get(&it.file)?)));
+            self.both.extend(items);
+            self.both.sort_unstable();
+        }
     }
 
     /// The full path of `item` (its root's path, its folders, its name).

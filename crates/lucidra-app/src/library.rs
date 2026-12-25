@@ -33,6 +33,7 @@ pub mod songs;
 pub use music_page::{Detail, Music};
 
 use crate::grid::{Grid, Metrics, Section};
+use crate::origin::{Origin, Shelf};
 use crate::zoom::shape::{Grouping, Shape};
 
 /// The textures kept in memory (the rest are on disk: a cached thumbnail decodes in ~1 ms).
@@ -69,7 +70,7 @@ pub const SONGS_QUEUED: usize = 500;
 pub const VIEWER_SPAN: usize = 500;
 
 /// Which media the Timeline shows (its chips).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Filter {
     #[default]
     All,
@@ -125,15 +126,16 @@ pub struct Ordered {
 }
 
 impl Ordered {
-    /// The catalog's Timeline items that `keep`, in order, sectioned by day.
-    pub fn of(cat: &Catalog, keep: impl Fn(Kind) -> bool) -> Ordered {
-        Ordered::sectioned(
-            cat,
-            cat.timeline
-                .iter()
-                .copied()
-                .filter(|&i| keep(cat.items[i as usize].kind)),
-        )
+    /// The catalog's Timeline items from `origin` that `keep`, in order, sectioned by day.
+    pub fn of(
+        cat: &Catalog,
+        origin: Origin,
+        keep: impl Fn(&lucidra_library::Item) -> bool,
+    ) -> Ordered {
+        let from = origin.keep(cat);
+        let items = cat.timeline.iter().copied();
+        let kept = items.filter(|&i| keep(&cat.items[i as usize]) && from.has(cat, i));
+        Ordered::sectioned(cat, kept)
     }
 
     /// `items` (newest first), sectioned by day.
@@ -174,6 +176,8 @@ pub enum Msg {
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
+    /// Where what these pages show comes from (docs/specs/source-filter.md).
+    Origin(Shelf, Origin),
     CategoryFilter(Filter),
     /// The People page's grid scrolled: offset and viewport height.
     PeopleScrolled(f32, f32),
@@ -323,8 +327,11 @@ pub struct Thumbs {
     pinned: HashSet<Id>,
 }
 
+/// What the photo and film pages are cut down to: the Timeline's chips, and where it comes from.
+pub type Cut = (Filter, Origin);
+
 /// What a cached cut of a grid's sections was made for: grid, catalog generation, filter, cut.
-type GroupKey = (Which, u64, Filter, Grouping);
+type GroupKey = (Which, u64, Cut, Grouping);
 
 /// The groups the Music page shows under the filter, and what they were made from.
 type VisibleCache = Option<((u64, usize), Rc<music_page::Visible>)>;
@@ -340,7 +347,7 @@ type FavoriteMemo = (u64, PathBuf, Option<(Id, bool)>);
 
 /// The cached layout of one grid.
 struct Cached {
-    key: (Which, u64, Filter, Shape, u32),
+    key: (Which, u64, Cut, Shape, u32),
     grid: Rc<Grid>,
 }
 
@@ -368,6 +375,8 @@ pub struct Library {
     pub trash_rows: Option<(u64, Arc<[lucidra_library::trash::Row]>)>,
     pub idles: u64,
     pub filter: Filter,
+    /// Where what the Timeline, Videos and Favorites show comes from (Music's is in its filter).
+    origin: Origin,
     /// The Timeline's order (items of the filter, newest first) and its day sections.
     pub order: Vec<u32>,
     pub sections: Vec<Section>,
@@ -481,6 +490,7 @@ impl Default for Library {
             trash_rows: None,
             idles: 0,
             filter: Filter::All,
+            origin: Origin::All,
             order: Vec::new(),
             sections: Vec::new(),
             days: Vec::new(),

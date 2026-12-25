@@ -2025,3 +2025,89 @@ fn review_a_failed_thumbnail_is_not_retried_after_the_lru_forgets_it() {
         "but the session remembers the failure"
     );
 }
+
+/// A server is connected: the last of the mock's folders is its.
+fn with_a_server(s: &mut State, kind: lucidra_core::settings_servers::ServerKind) {
+    use lucidra_core::remote;
+    use lucidra_core::settings_servers::{Server, ServerKind};
+    let music = kind == ServerKind::Music;
+    let mut cat = (**s.library.catalog.as_ref().unwrap()).clone();
+    let path = match music {
+        true => remote::music_root(&[1; 16]),
+        false => remote::root(&[1; 16]),
+    };
+    if music {
+        let mut root = cat.roots[0].clone();
+        (root.id, root.path) = (99, path);
+        cat.roots.push(root);
+        let mut dir = cat.dirs[0].clone();
+        dir.root = cat.roots.len() as u32 - 1;
+        let at = cat.dirs.len() as u32;
+        cat.dirs.push(dir);
+        cat.root_dirs.push(at);
+        cat.items.iter_mut().step_by(3).for_each(|it| it.dir = at);
+    } else {
+        cat.roots[2].path = path;
+    }
+    s.settings.servers = vec![Server {
+        kind,
+        address: "https://photos.example.com".into(),
+        source: "01".repeat(16),
+        version: "navidrome 0.66.0".into(),
+        started: true,
+        shown: true,
+        ..Server::default()
+    }];
+    s.servers.set([1; 16], lucidra_app::servers::Doing::Nothing);
+    s.library.show(cat);
+    s.library.today = today();
+}
+
+fn origin_list(s: &mut State, shelf: lucidra_app::origin::Shelf) {
+    s.window_size = SIZE;
+    let x = match shelf {
+        lucidra_app::origin::Shelf::Media => 566.0,
+        lucidra_app::origin::Shelf::Music => 312.0,
+    };
+    let x = if s.rtl() { SIZE.width - x - 114.0 } else { x };
+    let at = iced::Rectangle::new(Point::new(x, 142.0), Size::new(114.0, 32.0));
+    let _ = s.update(Message::OriginMenuAt(shelf, Some(at)));
+}
+
+/// AC-SF-1, AC-SF-2: boards 1 and 3: the button on the Timeline and on Music, its list open.
+#[test]
+fn ac_sf_1_the_filter_on_its_pages() {
+    use lucidra_app::origin::Shelf;
+    use lucidra_core::settings_servers::ServerKind;
+    check("origin-timeline", |s| {
+        with_library(s);
+        with_a_server(s, ServerKind::Immich);
+        origin_list(s, Shelf::Media);
+    });
+    check("origin-music", |s| {
+        songs_with_covers(s);
+        with_a_server(s, ServerKind::Music);
+        let _ = s.update(Message::Go(Route::Music));
+        origin_list(s, Shelf::Music);
+    });
+}
+
+/// AC-SF-3, AC-SF-5: board 2: only what is on Immich; a page it leaves with nothing.
+#[test]
+fn ac_sf_3_only_immich() {
+    use lucidra_app::origin::{Origin, Shelf};
+    use lucidra_core::settings_servers::ServerKind;
+    for (name, route) in [
+        ("origin-immich", Route::Timeline),
+        ("origin-nothing", Route::Favorites),
+    ] {
+        check(name, |s| {
+            with_library(s);
+            with_a_server(s, ServerKind::Immich);
+            let _ = s.update(Message::Go(route));
+            let from = Msg::Origin(Shelf::Media, Origin::Server([1; 16]));
+            let _ = s.update(Message::Library(from));
+            settle(s);
+        });
+    }
+}

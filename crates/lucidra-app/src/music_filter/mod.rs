@@ -83,12 +83,17 @@ pub struct Filter {
     pub picks: Vec<(Field, Box<str>)>,
     /// Only the songs with a heart (AC-SH-3).
     pub hearts: bool,
+    /// Only the songs that come from there (docs/specs/source-filter.md).
+    pub origin: crate::origin::Origin,
 }
 
 impl Filter {
     /// Nothing is filtered: every song shows.
     pub fn is_empty(&self) -> bool {
-        self.words.trim().is_empty() && self.picks.is_empty() && !self.hearts
+        self.words.trim().is_empty()
+            && self.picks.is_empty()
+            && !self.hearts
+            && self.origin == Default::default()
     }
 
     pub fn has(&self, field: Field, value: &str) -> bool {
@@ -127,6 +132,7 @@ impl Filter {
                 .cloned()
                 .collect(),
             hearts: self.hearts,
+            origin: self.origin,
         }
     }
 }

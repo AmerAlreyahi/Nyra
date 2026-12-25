@@ -541,6 +541,8 @@ pub struct Row<'a, M> {
     pub label: &'a str,
     /// The shortcut (Latin, left to right even in Arabic).
     pub hint: Option<&'a str>,
+    /// A line under the label: a dot in this colour and a few words (how a server is).
+    pub note: Option<(iced::Color, &'a str)>,
     /// It opens a submenu: a chevron at its end instead of a hint.
     pub submenu: bool,
     /// A toggle that is on: an accent check in the icon's place.
@@ -557,6 +559,22 @@ pub struct Row<'a, M> {
 pub fn row_height() -> f32 {
     len(widget_e::MENU_ITEM_H)
 }
+
+/// What a row's note adds to its height.
+pub fn note_height() -> f32 {
+    len(16.0)
+}
+
+/// A card's width that shows `note` whole, up to [`MAX_W`].
+pub fn note_width(note: &str) -> f32 {
+    let small = Role::MENU_HINT;
+    let words = super::text::width(note, super::text::size(small), font(small));
+    let chrome = 2.0 * (ROW_PAD + widget_e::MENU_PAD) + GLYPH + GLYPH_GAP + NOTE_DOT;
+    (words + chrome).ceil().min(len(MAX_W))
+}
+
+/// The room a note's dot takes before its words.
+const NOTE_DOT: f32 = 12.0;
 
 /// A menu row: icon 16 (sub ink; the check in accent for a toggle that is on), 10 px, the label
 /// (`MENU`), the hint (`MENU_HINT`, at least 8 px after the label) or a chevron (mirrored in RTL),
@@ -578,6 +596,24 @@ pub fn row<'a, M: Clone + 'a>(r: Row<'a, M>) -> Element<'a, M> {
         .font(font(role))
         .color(ink(c().text))
         .wrapping(iced::widget::text::Wrapping::None);
+    let label: Element<'a, M> = match r.note {
+        None => label.into(),
+        Some((dot, words)) => {
+            let words = text(words)
+                .size(super::text::size(small))
+                .font(font(small))
+                .color(ink(c().text_sub))
+                .wrapping(iced::widget::text::Wrapping::None);
+            let note = crate::dir_row![super::chip::dot(dot), words]
+                .spacing(6)
+                .align_y(Center);
+            iced::widget::column![label, note]
+                .spacing(1)
+                .align_x(super::dir::start())
+                .into()
+        }
+    };
+    let height = row_height() + r.note.map_or(0.0, |_| note_height());
     let end: Option<Element<'a, M>> = match (r.submenu, r.hint) {
         (true, _) => Some(
             icon(
@@ -617,7 +653,7 @@ pub fn row<'a, M: Clone + 'a>(r: Row<'a, M>) -> Element<'a, M> {
     let focused = r.focused;
     let b = button(container(content).center_y(Fill))
         .width(Fill)
-        .height(row_height())
+        .height(height)
         .padding([0.0, len(ROW_PAD)])
         .on_press_maybe(r.on_press) // mouse only: the menu's keys are the host's (`Key`)
         .style(move |_, status| {

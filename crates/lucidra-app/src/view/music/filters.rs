@@ -9,7 +9,7 @@ use iced::widget::{Space, button, column, container, pin};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::popover::{Behind, glass_card, glass_card_dropping, layers, track};
-use lucidra_kit::themes::{c, edge};
+use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, radius};
 use lucidra_kit::{dir, field, focus, scale, text};
 
@@ -17,10 +17,11 @@ use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
 use crate::library;
 use crate::music_filter::{Field, Msg, PANEL_ID, Suggest};
+use crate::origin::Shelf;
 use crate::view::found::tick_box;
 use crate::view::library::PAD_X;
+use crate::view::origin::{self, CHIP_H, style as chip_style};
 
-const CHIP_H: f32 = 32.0;
 const GAP: f32 = 8.0;
 const PANEL_W: f32 = 300.0;
 const ROW_H: f32 = 32.0;
@@ -50,7 +51,11 @@ pub fn name(s: &'static Strings, f: Field) -> &'static str {
 pub fn bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let m = &state.library.music;
     let lists = (state.library.catalog.as_ref()).is_some_and(|c| !c.playlists.is_empty());
-    let mut row = vec![hearts(m.filter.hearts, s)];
+    let mut row = Vec::new();
+    if let Some(from) = origin::chip(state, s, Shelf::Music) {
+        row.extend([from, origin::rule()]);
+    }
+    row.push(hearts(m.filter.hearts, s));
     row.extend(
         Field::ALL
             .into_iter()
@@ -133,26 +138,6 @@ fn chip<'a>(state: &'a State, s: &'static Strings, f: Field) -> Element<'a, Mess
     .style(move |_, status| chip_style(true, false, status));
     let x = focus::press(x, corner, Some(msg(Msg::Remove(f))));
     dir::row([b, x.into()]).spacing(2).into()
-}
-
-/// Filled with the accent's soft tone when it holds a pick; the fill moves one step on hover or
-/// while its checklist is open; nothing else changes.
-fn chip_style(active: bool, open: bool, status: button::Status) -> button::Style {
-    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed) || open;
-    let (fill, ink) = match (active, hot) {
-        (true, _) => (Some(c().accent_soft), c().accent),
-        (false, true) => (Some(c().hover), c().text),
-        (false, false) => (None, c().text_sub),
-    };
-    button::Style {
-        background: fill.map(Into::into),
-        text_color: ink,
-        border: Border::default()
-            .rounded(scale::half(radius::FULL))
-            .width(if active { 0.0 } else { 1.0 })
-            .color(edge()),
-        ..button::Style::default()
-    }
 }
 
 fn clear_all<'a>(s: &'static Strings) -> Element<'a, Message> {

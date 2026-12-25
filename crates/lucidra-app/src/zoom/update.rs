@@ -140,7 +140,7 @@ impl State {
         let new_y = anchor
             .and_then(|a| a.scroll_in(&new, &new_ord, h, bottom))
             .unwrap_or(0.0);
-        let (generation, filter) = (lib.generation, lib.filter);
+        let (generation, filter) = (lib.generation, lib.cut());
         // the level is remembered per page
         match which {
             Which::Timeline | Which::Search | Which::Favorites | Which::Category => {

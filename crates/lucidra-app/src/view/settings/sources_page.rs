@@ -112,6 +112,14 @@ pub(super) fn how(
     }
 }
 
+/// [`how`] in a few words, for a menu's row.
+pub fn brief(state: &State, saved: &Saved, id: &Source, s: &'static Strings) -> (Color, String) {
+    match state.servers.doing(id) {
+        Doing::Nothing => (fixed::SUCCESS, s.srv_up_to_date.into()),
+        _ => how(state, saved, id, s),
+    }
+}
+
 /// A service: a press opens its page.
 fn service<'a>(
     glyph: Icon,

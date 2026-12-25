@@ -268,6 +268,9 @@ pub enum Message {
     /// The Open button of the Videos and Music pages: where it is, then its menu.
     OpenMenu,
     OpenMenuAt(Option<iced::Rectangle>),
+    /// The "where it comes from" button of a page (docs/specs/source-filter.md): where it is, then its list.
+    OriginMenu(crate::origin::Shelf),
+    OriginMenuAt(crate::origin::Shelf, Option<iced::Rectangle>),
     /// A link and playlist files (`app/links.rs`).
     Link(links::LinkMsg),
     /// The user's own servers (docs/specs/immich.md).
@@ -393,7 +396,7 @@ type Wanted = (
     u32,
     u32,
     u32,
-    u64,
+    (library::Cut, lucidra_core::settings::GridLayout),
     u64,
     lucidra_core::zoom::Zoom,
     Option<(u32, u32, usize)>,
@@ -520,7 +523,7 @@ pub struct State {
     /// The grid's tiles gliding to their new places after the card changed width (`LIST`), and
     /// what the grid was last laid out as (which grid, catalog, filter, layout, width).
     pub reflow: Option<crate::reflow::Reflow>,
-    pub(crate) grid_seen: Option<(Which, u64, library::Filter, crate::zoom::shape::Shape, u32)>,
+    pub(crate) grid_seen: Option<(Which, u64, library::Cut, crate::zoom::shape::Shape, u32)>,
     /// The same for the Videos page.
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The same for the Favorites page.

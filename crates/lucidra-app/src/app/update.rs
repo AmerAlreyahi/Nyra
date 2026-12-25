@@ -941,6 +941,18 @@ impl State {
                     .map(Message::OpenMenuAt);
             }
             Message::OpenMenuAt(at) => return self.open_menu_at(at),
+            Message::OriginMenu(shelf) => {
+                return crate::onboarding::anchor::find_one(crate::origin::Shelf::CHIP)
+                    .map(move |at| Message::OriginMenuAt(shelf, at));
+            }
+            Message::OriginMenuAt(shelf, at) => {
+                let Some(b) = at else {
+                    return Task::none();
+                };
+                let x = if self.rtl() { b.x + b.width } else { b.x };
+                let at = Point::new(x, b.y + b.height + 6.0);
+                return self.ctx_msg(context::Msg::Open(Place::Origin(shelf), at, false));
+            }
             Message::Picked(paths) => return self.open_paths(paths, true, false),
             Message::DropOver(held) => {
                 match (held, self.drop_over.on()) {

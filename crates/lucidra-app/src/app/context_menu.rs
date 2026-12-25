@@ -250,6 +250,9 @@ impl State {
             (Place::VideoStage | Place::OpenButton, Action::OpenLink) => {
                 self.link_msg(links::LinkMsg::Ask)
             }
+            (Place::Origin(shelf), Action::From(o)) => {
+                self.library_msg(library::Msg::Origin(shelf, o))
+            }
             // the Viewer
             (Place::ViewerImage, Action::ActualSize) => {
                 self.viewer_msg(viewer::Msg::Zoom(viewer::zoom::Mode::Scale(1.0)))
