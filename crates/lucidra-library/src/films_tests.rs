@@ -331,3 +331,38 @@ fn ac_fm_6_a_large_library() {
     let most = if cfg!(debug_assertions) { 6000 } else { 400 };
     assert!(t.elapsed().as_millis() < most, "{:?}", t.elapsed());
 }
+
+/// How long the films take of a catalog's load: 100,000 videos, a third of them episodes, a tenth films with a poster.
+#[test]
+#[ignore = "a measure, by hand"]
+fn ac_fm_6_the_load_of_a_large_library() {
+    let names: Vec<(String, u64)> = (0..100_000)
+        .map(|i| match i % 10 {
+            0 => (format!("Films/F{i} (2024)/F{i} (2024).mkv"), 100),
+            1 => (format!("Films/F{} (2024)/poster.jpg", i - 1), 0),
+            2..5 => (
+                format!(
+                    "Shows/Show {}/Season 1/Show S01E{:02}.mkv",
+                    i / 100,
+                    i % 100
+                ),
+                42,
+            ),
+            _ => (format!("Camera/{}/IMG_{i}.mp4", i / 1000), 1),
+        })
+        .collect();
+    let files: Vec<(&str, u64)> = names.iter().map(|(n, m)| (n.as_str(), *m)).collect();
+    let (dir, _w, _) = library("large", &files);
+    let conn = db::open_reader(&dir).unwrap();
+    let mut best = [f64::MAX; 2];
+    for _ in 0..5 {
+        let t = Instant::now();
+        let mut cat = catalog::load(&conn).unwrap();
+        best[0] = best[0].min(t.elapsed().as_secs_f64() * 1000.0);
+        // (once more on a catalog that has them already: the films' part alone)
+        let t = Instant::now();
+        find(&conn, &mut cat).unwrap();
+        best[1] = best[1].min(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("load {:.0} ms, of it films {:.0} ms", best[0], best[1]);
+}
