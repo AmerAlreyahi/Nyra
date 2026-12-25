@@ -54,7 +54,7 @@ impl State {
     /// After every message of the Player: the link that plays is written down, then its picture asked for.
     pub(super) fn follow_link(&mut self) -> Task<Message> {
         let v = &self.video;
-        let (Some(path), true, true) = (&v.path, v.loaded, v.online()) else {
+        let (Some(path), true, true) = (&v.path, v.has_begun(), v.online()) else {
             return Task::none();
         };
         if !self.settings.video.keep_links {

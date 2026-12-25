@@ -81,6 +81,9 @@ const WHEEL_NOTCH_PX: f32 = 40.0;
 /// seek).
 const MAX_NOTCHES: f32 = 100.0;
 /// The error card's details for a file without a picture (mpv has no message for it).
+/// What the error card says of a film whose data stopped before its first picture (a damaged file, a web server that
+/// cannot be asked for a part of a file).
+pub const NOTHING_CAME: &str = "it ended before its first picture";
 pub const NO_PICTURE: &str = "the file has no video track (audio only)";
 /// The CPU renderer's frame rate cap (it copies every frame it shows into an image).
 // ponytail: ~12 fps of copied frames on the CPU renderer (no shader there); a CPU blit widget
@@ -352,6 +355,8 @@ pub struct Video {
     listing: Option<page::Looking>,
     /// The film is open in the engine (from `Loaded` to a failure or the close).
     pub loaded: bool,
+    /// When it loaded: until its place moves it has shown nothing.
+    still_since: Option<Instant>,
     pub paused: bool,
     pub ended: bool,
     pub position: f64,
@@ -469,6 +474,7 @@ impl Default for Video {
             ahead: None,
             listing: None,
             loaded: false,
+            still_since: None,
             paused: false,
             ended: false,
             position: 0.0,

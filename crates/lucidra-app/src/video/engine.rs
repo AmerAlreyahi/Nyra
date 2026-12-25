@@ -18,6 +18,7 @@ impl Video {
                 }
                 self.loaded = true;
                 self.ended = false;
+                self.still_since = Some(Instant::now());
                 self.waiting = None;
                 self.stalled = None;
                 self.duration = duration.or(self.duration);
@@ -63,6 +64,9 @@ impl Video {
                     && (self.position_at)
                         .is_some_and(|at| at.elapsed() >= lucidra_kit::motion::STUCK_AFTER);
                 self.stalled = stuck.then(|| self.stalled.unwrap_or_else(Instant::now));
+                if t > 0.0 {
+                    self.still_since = None;
+                }
                 if !self.scrubbing {
                     self.place(t);
                 }
@@ -95,6 +99,9 @@ impl Video {
                 // With file loop on, playback wraps and the end state / card never shows (AC-AB-3).
                 if self.abloop.loop_file {
                     return;
+                }
+                if self.nothing_came() {
+                    return self.fail(NOTHING_CAME);
                 }
                 self.ended = true;
                 fx.seen.clone_from(&self.path);
@@ -140,15 +147,37 @@ impl Video {
             && !self.tracks.is_empty()
             && !self.tracks.iter().any(|t| t.kind == TrackKind::Video);
         if audio_only {
-            self.failure = Some(Failure::Unplayable(NO_PICTURE.into()));
-            self.loaded = false;
-            self.resume = None;
-            self.menu = None;
-            self.show_chrome();
-            abloop::reset(&mut self.abloop, self.engine.as_ref());
-            if let Some(e) = &self.engine {
-                e.stop();
-            }
+            self.fail(NO_PICTURE);
+        }
+    }
+
+    /// It plays: something of it came.
+    pub fn has_begun(&self) -> bool {
+        self.loaded && self.still_since.is_none()
+    }
+
+    /// The film is over though its place never moved, and far sooner than it lasts (places are not told while nobody
+    /// sees them: then it takes its time).
+    fn nothing_came(&self) -> bool {
+        let lasts = self.duration.filter(|d| *d >= 2.0);
+        let took = self
+            .still_since
+            .map(|at| at.elapsed().as_secs_f64() * self.speed.max(1.0));
+        lasts
+            .zip(took)
+            .is_some_and(|(lasts, took)| took < lasts / 2.0)
+    }
+
+    /// The error card, and no black stage behind it.
+    fn fail(&mut self, why: &str) {
+        self.failure = Some(Failure::Unplayable(why.into()));
+        self.loaded = false;
+        self.resume = None;
+        self.menu = None;
+        self.show_chrome();
+        abloop::reset(&mut self.abloop, self.engine.as_ref());
+        if let Some(e) = &self.engine {
+            e.stop();
         }
     }
 

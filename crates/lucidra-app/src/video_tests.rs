@@ -134,8 +134,32 @@ pub fn playing(name: &str, secs: f64, settings: &mut Settings) -> (Video, Arc<Fa
     );
     let paused = v.resume.is_some();
     send(&mut v, Msg::Engine(VideoEvent::Paused(paused)), settings);
+    // (its first picture came)
+    v.still_since = None;
     fake.take();
     (v, fake)
+}
+
+/// Stress test 2026-12-25: a film that is over before its first picture (a damaged file; a link whose server cannot give
+/// a part of a file) says that it cannot play: no black stage, no old picture, and it was not watched. One whose places
+/// were not told, because nobody saw them, is over like another.
+#[test]
+fn a_film_that_shows_nothing_says_so() {
+    let mut s = Settings::default();
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    v.still_since = Some(Instant::now());
+    let fx = send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+    assert_eq!(v.failure, Some(Failure::Unplayable(NOTHING_CAME.into())));
+    assert!(!v.loaded && !v.ended && fx.seen.is_none());
+    let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+    v.still_since = Instant::now().checked_sub(Duration::from_secs(99));
+    let fx = send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+    assert!(v.ended && v.failure.is_none() && fx.seen.is_some());
+    // (a picture that lasts a moment)
+    let (mut v, _f) = playing("a.gif", 0.04, &mut s);
+    v.still_since = Some(Instant::now());
+    send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+    assert!(v.ended && v.failure.is_none());
 }
 
 pub fn send(v: &mut Video, msg: Msg, settings: &mut Settings) -> Effects {
