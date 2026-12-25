@@ -47,6 +47,11 @@ fn root_name(state: &State, root: &std::path::Path) -> String {
 
 /// The tree column: per root a heading (name, path, Offline / Online), its folders (open ones
 /// show their children), **+ Add folder** at the bottom.
+/// The page is too narrow for the tree and a folder side by side at their full size.
+fn narrow(state: &State) -> bool {
+    state.content_width() < 640.0
+}
+
 pub(super) fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
     let cat = lib.catalog.as_ref().expect("checked by the caller");
@@ -117,7 +122,9 @@ pub(super) fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
         Some(lm(Msg::PickFolder)),
     ))
     .padding(12);
-    column![list, add].width(TREE_W).height(Fill).into()
+    // (in a narrow window the folder's own side keeps some room)
+    let width = if narrow(state) { 210.0 } else { TREE_W };
+    column![list, add].width(width).height(Fill).into()
 }
 
 /// The rows of `d`'s subfolders at `depth`, each open one followed by its own (an `Expand` by
@@ -297,16 +304,22 @@ pub(super) fn folder_side<'a>(
         bytes(dir_.bytes, s),
         s.l_date_taken
     );
-    let head = dir::row([
-        dir::row(crumbs)
-            .spacing(6)
+    let crumbs = dir::row(crumbs).spacing(6).align_y(Center).width(Fill);
+    let quiet = c().text_sub;
+    // (too narrow for both on one line: the one stood on the other)
+    let head: Element<'a, Message> = match narrow(state) {
+        true => column![
+            container(crumbs).clip(true),
+            text::line(Role::META, &info, quiet)
+        ]
+        .spacing(4)
+        .align_x(dir::start())
+        .into(),
+        false => dir::row([crumbs.into(), text::sub(Role::META, info).into()])
             .align_y(Center)
-            .width(Fill)
+            .spacing(12)
             .into(),
-        text::sub(Role::META, info).into(),
-    ])
-    .align_y(Center)
-    .spacing(12);
+    };
     let chips: Vec<Element<'a, Message>> = dir_
         .children
         .iter()

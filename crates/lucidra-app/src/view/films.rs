@@ -390,7 +390,10 @@ fn series<'a>(
         bar.push(switch(state));
     }
     let bar = dir::row(bar).spacing(14).align_y(Center).wrapped(10.0);
-    let words = column![text::sub(Role::ROW_DESC, counts), bar].spacing(14);
+    let words = column![text::sub(Role::ROW_DESC, counts), bar]
+        .spacing(14)
+        .width(Fill)
+        .align_x(dir::start());
     let shown = all
         .iter()
         .filter(|f| f.episode.is_some_and(|e| e.0 == view.season));
@@ -399,7 +402,9 @@ fn series<'a>(
         |col, f| col.push(episode(state, s, cat, f)),
     );
     let shown = &cat.items[first.poster.unwrap_or(first.item) as usize];
-    let body = dir::row([picture(state, shown, BIG), list.into()]).spacing(32);
+    // (a narrow window: the episodes have the room)
+    let big = (state.content_width() >= 640.0).then(|| picture(state, shown, BIG));
+    let body = dir::row(big.into_iter().chain([list.into()])).spacing(32);
     let body = container(body).padding(Padding::ZERO.top(8.0).bottom(state.clearance().max(24.0)));
     let back = super::music::detail::back(s, msg(FilmMsg::Close));
     super::library::page(

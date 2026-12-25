@@ -144,7 +144,7 @@ pub(super) fn timeline_body<'a>(
         Some(from) => dir::row([chips, origin::rule(), from])
             .spacing(12)
             .align_y(iced::Center)
-            .into(),
+            .wrapped(8.0),
         None => chips,
     });
     // (the shown page is the one the filter emptied)

@@ -56,6 +56,8 @@ pub fn back<'a>(s: &'static Strings, to: Message) -> Element<'a, Message> {
     });
     let b = focus::press(b, 8.0, Some(to));
     container(b)
+        .width(Fill)
+        .align_x(dir::start())
         .height(BACK_H)
         .align_y(Center)
         .padding(Padding::ZERO.left(PAD_X - 10.0).right(PAD_X))

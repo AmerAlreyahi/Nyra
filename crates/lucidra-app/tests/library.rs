@@ -284,6 +284,11 @@ fn file(name: &str) -> PathBuf {
 /// Draws the `prepare`d state in every theme and direction and compares it with
 /// `tests/fixtures/library-<name>-<theme>-<dir>@1x.png`.
 fn check(name: &str, prepare: impl Fn(&mut State)) {
+    check_at(name, SIZE, prepare);
+}
+
+/// [`check`] in a window of this size.
+fn check_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
@@ -294,7 +299,7 @@ fn check(name: &str, prepare: impl Fn(&mut State)) {
             let mut s = state(theme, dir);
             prepare(&mut s);
             let (w, h, px) =
-                testing::render_rgba(|| lucidra_app::view::view(&s), SIZE, 1.0, theme, dir);
+                testing::render_rgba(|| lucidra_app::view::view(&s), size, 1.0, theme, dir);
             let path = file(&format!("library-{name}-{}-{}@1x", theme.id(), dir.id()));
             if update {
                 testing::write_png(&path, w, h, &px).unwrap();
@@ -2314,5 +2319,46 @@ fn ac_fm_2_the_menus() {
         let cat = s.library.catalog.clone().unwrap();
         let place = Place::folder(&cat, cat.root_dirs[0]).unwrap();
         open_menu(s, place, Point::new(430.0, 200.0));
+    });
+}
+
+/// Stress test 2026-12-25: in a narrow window the folder's name and its details stand under each other (they stood on
+/// each other).
+#[test]
+fn a_narrow_window_keeps_the_folders_words_apart() {
+    let narrow = Size::new(720.0, 600.0);
+    check_at("folders-narrow", narrow, |s| {
+        s.window_size = narrow;
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Folders));
+        settle(s);
+    });
+}
+
+/// AC-SF-1, AC-LK-1, AC-FM-5: the new pages in a narrow window: every word whole or cut with "…", nothing on another.
+#[test]
+fn ac_fm_5_the_new_pages_in_a_narrow_window() {
+    use lucidra_app::library::films_page::FilmMsg;
+    let narrow = Size::new(720.0, 600.0);
+    let open = |s: &mut State| {
+        s.window_size = narrow;
+        with_films(s);
+    };
+    check_at("films-narrow", narrow, |s| {
+        open(s);
+        settle(s);
+    });
+    check_at("films-series-narrow", narrow, |s| {
+        open(s);
+        let _ = s.update(Message::Library(Msg::Films(FilmMsg::Open(
+            "Night Shift".into(),
+        ))));
+        settle(s);
+    });
+    check_at("origin-narrow", narrow, |s| {
+        s.window_size = narrow;
+        with_library(s);
+        with_a_server(s, lucidra_core::settings_servers::ServerKind::Immich);
+        settle(s);
     });
 }
