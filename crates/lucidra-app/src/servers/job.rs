@@ -236,6 +236,125 @@ pub(super) fn twins(source: Source, home: &Home) {
 mod tests {
     use super::*;
 
+    /// A whole sync, both ways, with the server of `scripts/servers/immich` (by hand, `--ignored`; NYRA_IMMICH,
+    /// NYRA_IMMICH_USER, NYRA_IMMICH_PASSWORD): this system's own files, trash, disk and names. Made-up pictures in a
+    /// folder of its own, taken away again on both sides.
+    #[test]
+    #[ignore = "needs the test server"]
+    fn ac_sync_a_whole_sync_with_a_real_server() {
+        use lucidra_library::{Cmd, Library, Options};
+        let var = |n| std::env::var(n).expect(n);
+        let dir = std::env::temp_dir().join(format!("nyra-whole-{}", std::process::id()));
+        let (pics, copies) = (dir.join("Bilder ä صور"), dir.join("Copies"));
+        std::fs::create_dir_all(&pics).unwrap();
+        let picture = |n: u8| {
+            let mut bytes = include_bytes!("../../../lucidra-sources/tests/own/dot.png").to_vec();
+            bytes.extend(
+                std::time::UNIX_EPOCH
+                    .elapsed()
+                    .unwrap()
+                    .as_nanos()
+                    .to_le_bytes(),
+            );
+            bytes.push(n);
+            bytes
+        };
+        for n in 0..3 {
+            std::fs::write(pics.join(format!("a {n}.png")), picture(n)).unwrap();
+        }
+        let base = var("NYRA_IMMICH");
+        let (user, word) = (var("NYRA_IMMICH_USER"), var("NYRA_IMMICH_PASSWORD"));
+        use lucidra_sources::immich::Immich;
+        let door = Immich::sign_in(&base, &user, &word, None).unwrap();
+        let made = door.make_key("Nyra whole").unwrap();
+        let api = Immich::new(&base, &made.secret);
+        let source = api.check().unwrap().source;
+        let mut albums = api.albums().unwrap();
+        albums.retain(|a| (5..100).contains(&a.asset_count));
+        let album = albums.first().expect("an album with a few pictures");
+        let (to, events) = std::sync::mpsc::channel();
+        let to = std::sync::Mutex::new(to);
+        let lib = Library::start(dir.join("data"), Options::default(), move |e| {
+            let _ = to.lock().unwrap().send(e);
+        });
+        let home = Home {
+            data: dir.join("data"),
+            cache: dir.join("cache"),
+            shelf: lib.shelf(),
+        };
+        let scan = |c: Cmd| {
+            lib.send(c);
+            let mut busy = false;
+            let long = std::time::Duration::from_secs(30);
+            while let Ok(e) = events.recv_timeout(long) {
+                busy |= matches!(e, lucidra_library::Event::Progress(_));
+                if busy && matches!(e, lucidra_library::Event::Idle) {
+                    return;
+                }
+            }
+            panic!("the scan did not end");
+        };
+        scan(Cmd::AddRoot(pics.clone()));
+        let word = |p: &PathBuf| p.to_str().unwrap().to_string();
+        let ask = Ask {
+            source,
+            files: Files {
+                mode: Mode::Both,
+                folders: vec![word(&pics)],
+                copies: word(&copies),
+                what: What::Chosen,
+                chosen: vec![album.id.clone()],
+                album: Into_::None,
+                deletes: true,
+                careful: false,
+                ..Files::default()
+            },
+            shown: true,
+            hearts: true,
+            agreed: None,
+            anyway: false,
+            stop: Arc::default(),
+        };
+        let client = Client::Photos(Immich::new(&base, &made.secret));
+        let (listed, moved) = whole(&client, &ask, &home);
+        assert!(listed.is_ok(), "{listed:?}");
+        let did = moved.unwrap().did;
+        assert_eq!((did.step.up, did.step.bad), (3, 0), "{:?}", did.bad);
+        assert_eq!(did.step.down, album.asset_count, "{did:?}");
+        scan(Cmd::AddRoot(copies.clone()));
+        // once more: nothing to do
+        let again = whole(&client, &ask, &home).1.unwrap().did;
+        assert_eq!((again.step.up, again.step.down), (0, 0), "{again:?}");
+        // one goes here, one there: each goes on the other side, through the trash
+        let sums = [1, 2].map(|n| {
+            lucidra_sources::send::sum(&pics.join(format!("a {n}.png")), &|| false).unwrap()
+        });
+        std::fs::remove_file(pics.join("a 1.png")).unwrap();
+        let there = |n: usize| match api.has(&sums).unwrap()[n] {
+            lucidra_sources::send::There::Yes { item, trashed } => (item, trashed),
+            t => panic!("{t:?}"),
+        };
+        assert!(!there(0).1);
+        api.trash(&[there(1).0]).unwrap();
+        scan(Cmd::Rescan(None));
+        let did = whole(&client, &ask, &home).1.unwrap().did;
+        assert_eq!(did.trashed_there, 1, "{did:?}");
+        assert_eq!(did.trashed_here, [pics.join("a 2.png")]);
+        assert!(there(0).1 && !pics.join("a 2.png").exists());
+        assert!(pics.join("a 0.png").exists());
+        // (out of the system's trash again: it was a test's)
+        let back = crate::files::restore_many(vec![pics.join("a 2.png")]);
+        assert!(back.iter().all(|(_, r)| r.is_ok()), "{back:?}");
+        let last = lucidra_sources::send::sum(&pics.join("a 0.png"), &|| false).unwrap();
+        if let lucidra_sources::send::There::Yes { item, .. } = api.has(&[last]).unwrap()[0] {
+            api.trash(&[item]).unwrap();
+        }
+        door.drop_key(&made);
+        door.sign_out();
+        drop(lib);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn ac_sync_5_a_yes_is_for_the_deletes_that_were_shown() {
         let of = |here: std::ops::Range<u32>, there: std::ops::Range<u32>| Plan {

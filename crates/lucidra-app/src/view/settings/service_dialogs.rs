@@ -24,17 +24,19 @@ pub fn over<'a>(
     under: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let sv = &state.servers;
-    let (body, close) = if let Some(l) = &sv.leaving {
+    let here = state.modal == crate::app::Modal::Settings(SettingsPage::Sources);
+    let (body, close) = if let Some(l) = sv.leaving.as_ref().filter(|_| here) {
         (leave(state, l, s), Msg::KeepConnected)
-    } else if let Some(p) = &sv.preview {
+    } else if let Some(p) = sv.preview.as_ref().filter(|_| here) {
         (preview(state, p, s), Msg::NotYet)
-    } else if let Some(did) = (sv.page.filter(|_| sv.bad))
+    } else if let Some(did) = (sv.page.filter(|_| sv.bad && here))
         .and_then(|kind| state.server_of(kind))
         .and_then(|(id, _)| sv.did(&id))
     {
         (left_out(&did.bad, s), Msg::Bad(false))
     } else {
-        // (the same tree with and without a question: the page under it stays where it was scrolled)
+        // (the same tree on every page, with and without a question: the page under it stays where it was scrolled, and
+        // the window behind Settings is captured once)
         return iced::widget::stack![under].into();
     };
     let card = container(body).padding(24).width(Fill);

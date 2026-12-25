@@ -596,3 +596,25 @@ fn ac_sync_11_empty_folders_go_and_no_other() {
     assert!(!dir.join("Nav/Sea").exists() && dir.join("Nav").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// AC-SYNC-8: a sync that waited goes on by itself, and does not try at every look at the window.
+#[test]
+fn ac_sync_8_what_waited_goes_on() {
+    let (mut s, server) = (state(), server());
+    let id = signed_in(&mut s, &server);
+    s.settings.servers[0].started = true;
+    s.servers.set(id, Doing::Held);
+    assert!(s.servers.tried.is_none());
+    let _ = s.update(Message::Focus(true));
+    let first = s.servers.tried.expect("not tried");
+    let _ = s.update(Message::Focus(true));
+    assert_eq!(s.servers.tried, Some(first), "again at once");
+    // (Saver mode ended: that is worth a try whenever it is)
+    let _ = s.resume_held(true);
+    assert!(s.servers.tried > Some(first));
+    // nothing waits: nothing is tried
+    s.servers.set(id, Doing::Nothing);
+    s.servers.tried = None;
+    let _ = s.update(Message::Focus(true));
+    assert!(s.servers.tried.is_none());
+}

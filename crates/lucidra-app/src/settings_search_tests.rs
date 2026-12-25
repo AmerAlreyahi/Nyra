@@ -26,7 +26,8 @@ fn titles_match_first_then_the_rest_case_ignored() {
     // keywords: a theme's name finds the colour themes
     assert_eq!(titles("sapphire", 0), ["Colour theme"]);
     // a server by its name, and by what it is
-    assert_eq!(titles("jelly", 0), ["Jellyfin", "Sources"]);
+    assert_eq!(titles("jelly", 0), ["Jellyfin"]);
+    assert!(titles("your own servers", 0).contains(&"Sources"));
     assert!(titles("server", 0).len() >= 3);
 }
 

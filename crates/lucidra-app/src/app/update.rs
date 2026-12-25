@@ -41,7 +41,13 @@ impl State {
         let held_before = self.holds_chrome();
         self.freeze_recent();
         let media_before = self.viewer.shown || self.video.covers();
-        let task = self.step(message);
+        let saver_before = crate::saver::active();
+        let looks = matches!(message, Message::Focus(true));
+        let mut task = self.step(message);
+        // (a sync that waited for Saver mode to end, or for another connection, goes on: AC-SYNC-8)
+        if looks || (saver_before && !crate::saver::active()) {
+            task = Task::batch([task, self.resume_held(!looks)]);
+        }
         self.follow_recent();
         self.follow_search_opened(media_before);
         // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle

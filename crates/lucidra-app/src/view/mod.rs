@@ -406,14 +406,14 @@ fn confirm_over<'a>(
             Message::Prefs(crate::prefs::Msg::ResetCancel),
         );
     }
-    if state.modal == Modal::Settings(crate::app::SettingsPage::Sources) {
-        return settings::service_dialogs::over(state, s, under);
-    }
     // People's opt-in and Delete all face data: the same card (AC-PEOPLE-1b, 10)
     if matches!(state.modal, Modal::Settings(_))
         && let Some(card) = settings::people_confirm(state, s)
     {
         return stack![under, card].into();
+    }
+    if matches!(state.modal, Modal::Settings(_)) {
+        return settings::service_dialogs::over(state, s, under);
     }
     match state.fades.confirm_look(state.modal, centre) {
         Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(

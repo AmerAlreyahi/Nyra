@@ -193,6 +193,8 @@ pub struct Servers {
     planning: Option<Arc<AtomicBool>>,
     /// The library's own files at its last rest.
     own: u64,
+    /// When what waits was last tried again.
+    tried: Option<std::time::Instant>,
 }
 
 impl Servers {

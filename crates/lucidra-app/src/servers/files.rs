@@ -476,6 +476,22 @@ impl State {
         Task::batch(tasks)
     }
 
+    /// Syncs that wait for a connection that is not metered, or for Saver mode to end, are tried again: when it ended
+    /// (`now`), or when the user comes back to the window, now and then (nothing says that the connection changed, and
+    /// nothing polls for it).
+    pub(crate) fn resume_held(&mut self, now: bool) -> Task<Message> {
+        const AGAIN: std::time::Duration = std::time::Duration::from_secs(120);
+        let held = self.servers.live.iter().filter(|l| l.doing == Doing::Held);
+        let held: Vec<Source> = held.map(|l| l.id).collect();
+        let soon = self.servers.tried.is_some_and(|t| t.elapsed() < AGAIN);
+        if held.is_empty() || (soon && !now) || crate::saver::active() {
+            return Task::none();
+        }
+        self.servers.tried = Some(std::time::Instant::now());
+        let again = held.into_iter().map(|s| self.run_sync(s, None, false));
+        Task::batch(again.collect::<Vec<_>>())
+    }
+
     /// Finds what is on both sides of each server that runs, for the views and the pages' numbers.
     fn count_twins(&self) -> Task<Message> {
         let all: Vec<Source> = (self.settings.servers.iter())

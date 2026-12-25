@@ -66,7 +66,10 @@ fn dotted<'a>(dot: Color, words: iced::widget::Text<'a>) -> Element<'a, Message>
     // (words that take two lines keep the dot at the first)
     let dot = container(chip::dot(dot)).padding(Padding::ZERO.top(5.0));
     let words = container(words).width(iced::Shrink).align_x(dir::start());
-    dir::row([dot.into(), words.into()]).spacing(6).into()
+    container(dir::row([dot.into(), words.into()]).spacing(6))
+        .width(Fill)
+        .align_x(dir::start())
+        .into()
 }
 
 /// The server's items there, whether or not their file is here too.
