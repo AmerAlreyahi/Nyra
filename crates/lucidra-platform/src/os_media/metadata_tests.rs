@@ -159,3 +159,13 @@ fn review_mk_11_temp_cover_uses_private_folder_format_ext_and_sweeps_stale() {
     assert!(live.exists(), "live process cover folder must stay");
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+/// A file may claim any length; what the system's panel is told of it is always a length (found 2026-12-25).
+#[test]
+fn bug_no_claimed_length_is_too_long() {
+    for s in [f64::MAX, 1e300, 1e19, f64::INFINITY, f64::NAN, -1.0] {
+        // (the panels count in ticks of 100 ns, signed)
+        assert!(i64::try_from(secs(s).as_nanos() / 100).is_ok(), "{s}");
+    }
+    assert_eq!(secs(1.5), Duration::from_millis(1500));
+}

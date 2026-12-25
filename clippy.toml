@@ -8,6 +8,8 @@
 # One trash path and one undo path for the whole app (docs/specs/selection.md, "Fix once, guard
 # forever"): only `lucidra-app/src/files.rs` calls the platform's trash, with an `#[allow]`.
 disallowed-methods = [
+    { path = "std::time::Duration::from_secs_f64", reason = "it panics on a length a file may well claim: use `lucidra_platform::os_media::metadata::secs`" },
+    { path = "std::time::Duration::from_secs_f32", reason = "as from_secs_f64" },
     { path = "iced_core::image::Handle::from_rgba", reason = "make pixels a handle with `lucidra_kit::upload::handle`: uploads belong to the Viewer's scheduler (AC-OL-2)" },
     { path = "iced_runtime::image::allocate", reason = "upload through `viewer::upload::send`: the scheduler holds uploads while motion runs (AC-OL-2)" },
     { path = "lucidra_platform::trash::trash", reason = "move files to the trash through crate::files::trash_many" },

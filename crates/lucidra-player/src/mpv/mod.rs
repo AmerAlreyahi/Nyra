@@ -617,6 +617,7 @@ impl PlaybackEngine for Mpv {
 }
 
 /// How long until the position's next whole second (a timecode changes then), at least 50 ms.
+#[allow(clippy::disallowed_methods)] // (never more than a second, whatever `t` is)
 fn to_next_second(t: f64) -> Duration {
     let left = (t.floor() + 1.0 - t).max(0.05) + 0.005;
     Duration::from_secs_f64(left)
