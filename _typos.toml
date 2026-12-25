@@ -31,6 +31,8 @@ extend-ignore-re = [
     "U\\+[0-9A-Fa-f]{4,6}",
     # ffmpeg filter options (noise=alls=18)
     "alls=",
+    # a YouTube video's id (crates/lucidra-sources/tests/real.rs)
+    "fOT0BUpITw8",
     # git commit hashes in backticks (`c5ba0da`, `b82d790..c5ba0da`)
     "`[0-9a-f]{7,40}(\\.\\.[0-9a-f]{7,40})?`",
 ]
@@ -63,5 +65,11 @@ fre = "fre"
 FOF = "FOF"
 # "caf\xe9" in non-UTF-8 file name tests (a byte string: the bytes of "café" in Latin-1)
 caf = "caf"
+# Navidrome's settings: ND_SCANNER_SCHEDULE (scripts/servers/navidrome/compose.yml)
+ND = "ND"
+# TAK, a sound format (file names end in .tak)
+tak = "tak"
+# the length of the file in a YouTube address: clen=1000
+clen = "clen"
 # a field of Windows' FORMATETC (crates/lucidra-platform/src/dropped.rs)
 ptd = "ptd"

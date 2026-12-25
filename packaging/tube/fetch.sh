@@ -30,7 +30,13 @@ fetch() { # <address> <file> <sha256>
 }
 fetch "https://github.com/yt-dlp/yt-dlp/releases/download/$ytdlp/$zip" "$work/yt-dlp.zip" "$sum"
 fetch "https://github.com/quickjs-ng/quickjs/releases/download/$quickjs/$js" "$work/$qjs" "$js_sum"
-unzip -q "$work/yt-dlp.zip" -d "$work/all"
+if command -v unzip >/dev/null; then
+  unzip -q "$work/yt-dlp.zip" -d "$work/all"
+else
+  # (Git's shell on Windows has no unzip; Windows' own tar reads a zip)
+  mkdir "$work/all"
+  "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$work/yt-dlp.zip")" -C "$(cygpath -w "$work/all")"
+fi
 # Browser disguises, cookies of browsers, tags for saved files, DRM-free HLS decryption: none of it is asked for.
 in="$work/all/_internal"
 rm -rf "$in"/{curl_cffi,cryptography,Cryptodome,mutagen,secretstorage,jeepney}* "$in"/*sqlite3* \

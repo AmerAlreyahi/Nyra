@@ -5,7 +5,7 @@ use ring::signature::{RSA_PKCS1_2048_8192_SHA512, RsaPublicKeyComponents};
 
 /// The modulus of "yt-dlp signing key", AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581 (`public.key` in its
 /// repository, the same since 2023).
-const KEY: &[u8; 512] = include_bytes!("yt-dlp.key");
+const KEY: &[u8; 512] = include_bytes!("yt-dlp.pub");
 const EXPONENT: [u8; 3] = [1, 0, 1];
 
 /// When (seconds since 1970) the project signed `list`, by `signature`.

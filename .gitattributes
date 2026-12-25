@@ -12,4 +12,4 @@ design/screens/**/*.png linguist-generated
 **/tests/fixtures/**/*.png linguist-generated
 Cargo.lock linguist-generated
 *.sig binary
-*.key binary
+*.pub binary
