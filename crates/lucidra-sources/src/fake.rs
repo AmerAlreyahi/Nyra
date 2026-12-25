@@ -58,7 +58,7 @@ fn serve(
             break;
         };
         match name.to_ascii_lowercase().as_str() {
-            "x-api-key" => key = value.trim().to_string(),
+            "x-api-key" | "authorization" => key = value.trim().to_string(),
             "range" => range = value.trim().strip_prefix("bytes=").map(String::from),
             "content-length" => long = value.trim().parse().ok()?,
             _ => {}

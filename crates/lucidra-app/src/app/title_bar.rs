@@ -88,6 +88,7 @@ impl State {
     /// Settings at `spot` of `page`, the row marked.
     pub(super) fn open_spot(&mut self, page: SettingsPage, spot: Spot) -> Task<Message> {
         self.modal = Modal::Settings(page);
+        self.servers.close();
         self.mark = (spot != Spot::Page).then(|| (spot, Instant::now()));
         self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(

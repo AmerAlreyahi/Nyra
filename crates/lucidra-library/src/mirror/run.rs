@@ -5,12 +5,11 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use lucidra_core::remote::{self, ItemId};
 
-use super::here::{each, is_gone, stat};
+use super::here::{HANDS, each, is_gone, stat};
 use super::ledger::{Ledger, Line};
 use super::plan::refused;
 use super::{Bad, Did, Far, Halt, Into, Item, Mirror, Plan, Sent, Step, Sum, There, Up, Why};
@@ -25,7 +24,7 @@ struct Work<'a> {
     ledger: Mutex<Ledger>,
     did: Mutex<Did>,
     /// Bytes the hands are about to write.
-    held: AtomicU64,
+    held: Mutex<u64>,
     tell: &'a (dyn Fn(Step) + Sync),
 }
 
@@ -47,10 +46,7 @@ impl Work<'_> {
         });
     }
 
-    fn write<F>(
-        &self,
-        f: impl FnOnce(&Ledger) -> rusqlite::Result<()>,
-    ) -> Result<(), Halt<F>> {
+    fn write<F>(&self, f: impl FnOnce(&Ledger) -> rusqlite::Result<()>) -> Result<(), Halt<F>> {
         let ledger = self.ledger.lock().unwrap_or_else(|e| e.into_inner());
         f(&ledger).map_err(|_| Halt::Catalog)
     }
@@ -85,7 +81,7 @@ impl<F: Far> Mirror<'_, F> {
         let work = Work {
             ledger: Mutex::new(ledger),
             did: Mutex::new(did),
-            held: AtomicU64::new(0),
+            held: Mutex::new(0),
             tell,
         };
         let done = self
@@ -274,29 +270,16 @@ impl<F: Far> Mirror<'_, F> {
         })
     }
 
-    fn fetch_one(
-        &self,
-        item: &Item,
-        copies: &Path,
-        work: &Work,
-    ) -> Result<(), Stop<F::Fault>> {
-        // (what the other hands are about to write is not free any more)
-        let room = || {
-            let free = (self.near.room)(copies).unwrap_or(u64::MAX);
-            let held = work.held.load(Ordering::Relaxed);
-            free.saturating_sub(SPARE).saturating_sub(held)
+    fn fetch_one(&self, item: &Item, copies: &Path, work: &Work) -> Result<(), Stop<F::Fault>> {
+        let free = || {
+            (self.near.room)(copies)
+                .unwrap_or(u64::MAX)
+                .saturating_sub(SPARE)
         };
-        let full = |need: u64| room() < need.max(1);
-        if full(item.size) {
-            return Err(Halt::Full(copies.to_path_buf()).into());
-        }
-        // (a server may send more than it said)
-        let most = match item.size {
-            0 => room(),
-            n => n,
-        };
-        work.held.fetch_add(item.size, Ordering::Relaxed);
-        let _held = Held(&work.held, item.size);
+        let all = |h: Halt<F::Fault>| Stop::All(h);
+        // (a server may send more than it said: no hand writes more than it has spoken for)
+        let held = Held::of(&work.held, free(), item.size);
+        let held = held.ok_or_else(|| all(Halt::Full(copies.to_path_buf())))?;
         let folder: PathBuf = (item.folder.iter())
             .map(|p| plain(&p.to_string_lossy()))
             .collect();
@@ -304,11 +287,11 @@ impl<F: Far> Mirror<'_, F> {
         fs::create_dir_all(&folder).map_err(|_| Stop::File(Why::Unwritable))?;
         let part = |n: &str| folder.join(format!(".nyra-{}{n}.part", remote::hex(&item.id)));
         let (photo, film) = (Part(part("")), Part(part("-film")));
-        let failed = |f| match full(0) {
+        let failed = |f| match free() == 0 {
             true => Stop::All(Halt::Full(copies.to_path_buf())),
             false => self.fault(f, Why::Damaged),
         };
-        (self.far.get(item, most, &photo.0, self.stop)).map_err(failed)?;
+        (self.far.get(item, held.1, &photo.0, self.stop)).map_err(failed)?;
         let sum = match item.sum {
             // (checked before it gets a name)
             Some(sum) => match self.far.sum(&photo.0, self.stop) {
@@ -328,12 +311,14 @@ impl<F: Far> Mirror<'_, F> {
             }
         };
         let moves = match item.live {
-            true => (self.far.film(item, room(), &film.0, self.stop)).map_err(failed)?,
+            true => {
+                let held = Held::of(&work.held, free(), 0);
+                let held = held.ok_or_else(|| all(Halt::Full(copies.to_path_buf())))?;
+                (self.far.film(item, held.1, &film.0, self.stop)).map_err(failed)?
+            }
             false => None,
         };
-        let same = |at: &Path| {
-            sum.is_some() && self.far.sum(at, self.stop).ok() == sum
-        };
+        let same = |at: &Path| sum.is_some() && self.far.sum(at, self.stop).ok() == sum;
         let write = |_: io::Error| Stop::File(Why::Unwritable);
         let at = place(&photo.0, &folder, &plain(&item.name), item.taken, &same).map_err(write)?;
         let line = |path: &Path, sum| {
@@ -364,11 +349,26 @@ impl<F: Far> Mirror<'_, F> {
 const FILMS: [&str; 3] = ["mov", "mp4", "m4v"];
 
 /// Room on the drive one hand has spoken for.
-struct Held<'a>(&'a AtomicU64, u64);
+struct Held<'a>(&'a Mutex<u64>, u64);
+
+impl<'a> Held<'a> {
+    /// Speaks for `need` bytes of the `free` ones (0: not known, a hand's share of them), in one step with what the
+    /// others have spoken for; `None`: there is too little.
+    fn of(held: &'a Mutex<u64>, free: u64, need: u64) -> Option<Held<'a>> {
+        let mut all = held.lock().unwrap_or_else(|e| e.into_inner());
+        let left = free.saturating_sub(*all);
+        let need = if need == 0 { left / HANDS as u64 } else { need };
+        if need == 0 || need > left {
+            return None;
+        }
+        *all += need;
+        Some(Held(held, need))
+    }
+}
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(self.1, Ordering::Relaxed);
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) -= self.1;
     }
 }
 
@@ -456,7 +456,9 @@ fn plain(name: &str) -> String {
     let first = stem.split('.').next().unwrap_or_default().to_uppercase();
     let device = matches!(&*first, "CON" | "PRN" | "AUX" | "NUL")
         || ["COM", "LPT"].iter().any(|d| {
-            first.strip_prefix(d).is_some_and(|n| n.len() == 1 && n != "0")
+            first
+                .strip_prefix(d)
+                .is_some_and(|n| n.len() == 1 && n != "0")
         });
     let mut stem = match (stem, device) {
         ("", _) => "item".to_string(),

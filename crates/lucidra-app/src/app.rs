@@ -589,6 +589,7 @@ mod update;
 mod updating;
 
 pub(crate) use self::boot::VERSION;
+pub(crate) use self::events::settings_to_top;
 use self::events::*;
 pub use self::events::{drag_event, song_event};
 pub use self::guide::NEXT_ID;

@@ -42,6 +42,10 @@ pub struct Playlist {
 }
 
 impl Playlist {
+    pub fn songs(&self) -> u64 {
+        self.song_count
+    }
+
     /// The same words again: nothing in it changed. `None`: the server does not say when it did.
     pub fn stamp(&self) -> Option<String> {
         let at = self.changed.as_ref()?;

@@ -46,9 +46,13 @@ impl State {
     /// itself took it, so the catalog and the roots' states are current).
     pub(super) fn feed_library(&mut self, e: Event) -> Task<Message> {
         let now = self.now;
+        let mut look = Task::none();
         match e {
             Event::Progress(p) => self.activity.on_progress(&p, now),
-            Event::Idle => self.activity.on_idle(now),
+            Event::Idle => {
+                self.activity.on_idle(now);
+                look = self.servers_look();
+            }
             Event::WriteFailed(_) => self.activity.on_write_failed(now),
             Event::Unreadable {
                 root,
@@ -63,15 +67,26 @@ impl State {
                 self.activity
                     .sync_roots(&states, self.library.catalog.as_deref(), now);
                 // (the first catalog, or the folders changed: the drives' capacity, once)
-                if matches!(e, Event::Catalog(_)) && self.wants_probe() {
-                    return self.ask_probe(false);
+                if matches!(e, Event::Catalog(_)) {
+                    let probe = match self.wants_probe() {
+                        true => self.ask_probe(false),
+                        false => Task::none(),
+                    };
+                    // (while a scan runs, its end is what counts)
+                    let rests = self.library.progress.is_none();
+                    let look = if rests {
+                        self.servers_look()
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([probe, look]);
                 }
             }
             _ => return Task::none(),
         }
         let share = self.activity.indexing.as_ref().map_or(0.0, |i| i.share);
         self.index_share.set([share], now);
-        Task::none()
+        look
     }
 
     fn roots(&self) -> Vec<std::path::PathBuf> {

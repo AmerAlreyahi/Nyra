@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The user's own servers (docs/specs/immich.md, docs/specs/music-servers.md, ADR 0031): connecting one, its syncs, letting it go. The
-//! address is in the settings, the key in the system's keyring; all the talking is done on worker threads.
+//! The user's own servers (docs/specs/immich.md, docs/specs/music-servers.md, docs/specs/service-pages.md, ADR 0031,
+//! ADR 0033): connecting one, its syncs, letting it go. The address is in the settings, the key in the system's
+//! keyring; all the talking is done on worker threads.
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,9 +18,18 @@ use crate::app::{Message, State};
 use crate::jobs::{Bus, blocking};
 
 mod clients;
+mod far;
+mod files;
+mod form;
+mod job;
 mod told;
+use clients::account;
 pub use clients::{DOWN, cover, film, heart, song, start, tags};
-use clients::{account, check, connect, kind, sync};
+pub use files::{Draft, Pick, Preview, Shelfful};
+pub use form::{Form, Given, Trouble};
+pub use job::Moved;
+
+use lucidra_library::mirror::{Did, Halt, Plan, Step as FileStep};
 
 type Stopped = library::Stopped<Fault>;
 
@@ -28,20 +38,43 @@ static STEPS: Bus<Msg> = Bus::new();
 
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// "Connect…", or "Change key" of a connected one.
+    /// A service's own page, or the list of them.
+    Page(Option<ServerKind>),
+    /// Sign in again to a connected one, or for the first time.
     Ask(ServerKind, Option<Source>),
     Cancel,
     Address(String),
     User(String),
     Key(String),
-    Shown(bool),
+    /// With an API key, not a name and password.
+    ByKey(bool),
+    /// The certificate it showed is the user's own server's.
+    Trust,
     Test,
     Tested(u64, Result<Server, Trouble>),
     Connect,
     Connected(u64, Result<(Server, Link), Trouble>),
     /// The servers of the last run, with their keys (`None`: the keyring did not give it).
     Opened(Vec<(Source, Option<Link>)>),
+    /// "Change…": what it should do.
+    Choose(Source),
+    Pick(Pick),
+    PickCopies,
+    PickedCopies(Option<std::path::PathBuf>),
+    Room(Option<u64>),
+    Albums(Source, Result<Vec<Shelfful>, Fault>),
+    /// Start, or see first what will change.
+    Start,
+    Planning(Source),
+    Planned(u64, Result<Arc<Plan>, Halt<Fault>>),
+    List(bool),
+    NotYet,
+    /// Start what was shown.
+    Go,
+    /// Deletes that waited are shown.
+    Review(Source),
     Show(Source, bool),
+    Hearts(Source, bool),
     /// "Tell the server what I play".
     Tell(Source, bool),
     /// Half of the song may have been heard now.
@@ -49,11 +82,24 @@ pub enum Msg {
     /// The server was told, or did not listen: nothing follows.
     Told,
     Sync(Source),
-    Stop(Source),
-    /// How far it is.
+    /// Also on a metered connection, or in Saver mode.
+    SyncAnyway(Source),
+    Pause(Source),
+    /// How far its list is, and its files.
     Step(Source, Step),
-    Synced(Source, Result<Synced, Stopped>),
+    File(Source, FileStep),
+    /// Files it moved to the trash here, and the ones it left out.
+    Left(Source, Did),
+    Synced(Source, Result<Synced, Stopped>, Result<Moved, Halt<Fault>>),
+    /// So many items of each are here too.
+    Twins(Vec<(Source, u64)>),
+    /// "See the 2": the files that were left out.
+    Bad(bool),
     AskDisconnect(Source),
+    /// What it has brought here: files and bytes.
+    Copies(Source, u64, u64),
+    /// Its copies go to the trash with it.
+    TrashCopies(bool),
     KeepConnected,
     Disconnect,
     /// It is gone from this computer; `false`: not all of it (its key, or pictures of it).
@@ -72,77 +118,124 @@ pub fn kind_name(kind: ServerKind) -> &'static str {
 #[derive(Debug, Clone)]
 pub struct Link(Arc<Client>);
 
-/// Why connecting did not work.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Trouble {
-    BadAddress,
-    NoKey,
-    /// A music server without its user name.
-    NoUser,
-    Server(Fault),
-    /// The system's keyring did not take the key.
-    Keyring,
-}
-
-/// The connect form.
-#[derive(Debug, Clone)]
-pub struct Form {
-    pub kind: ServerKind,
-    pub address: String,
-    /// A music server's.
-    pub user: String,
-    /// The key, or the password.
-    pub key: String,
-    pub shown: bool,
-    /// Asking the server now.
-    pub busy: bool,
-    pub answer: Option<Result<Server, Trouble>>,
-}
-
-/// What the form says, ready to be asked with.
-pub struct Given {
-    pub kind: ServerKind,
-    pub at: String,
-    pub user: String,
-    pub key: String,
-}
-
 /// What a connected server is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Doing {
     #[default]
     Nothing,
-    /// So many items so far.
+    /// Reading its list: so many items so far.
     Syncing(u64),
-    /// The last sync did not end well.
+    /// Finding what goes where.
+    Planning,
+    Files(FileStep),
+    /// The user paused it.
+    Paused,
+    /// It waits for a connection that is not metered, or for Saver mode to end.
+    Held,
+    /// So many deletes wait for a yes.
+    Waiting(usize),
+    /// The last sync did not end well: the server, or this computer.
     Failed(Fault),
+    Halted(Halt<Fault>),
     /// The keyring has no key for it (or did not give it).
     NoKey,
 }
 
+impl Doing {
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Doing::Syncing(_) | Doing::Planning | Doing::Files(_))
+    }
+}
+
+/// A server that is connected now.
+struct Live {
+    id: Source,
+    doing: Doing,
+    stop: Arc<AtomicBool>,
+    /// The user's Pause ends the sync that runs.
+    paused: bool,
+    /// What the last sync that moved files did.
+    did: Option<Did>,
+    /// Items whose file is here too.
+    twins: u64,
+}
+
+/// "Disconnect?" waits for its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Leaving {
+    pub source: Source,
+    /// Files it brought here, and their bytes.
+    pub copies: (u64, u64),
+    pub trash: bool,
+}
+
 #[derive(Default)]
 pub struct Servers {
+    /// The service whose page is open.
+    pub page: Option<ServerKind>,
     pub form: Option<Form>,
-    /// "Disconnect?" waits for its answer.
-    pub leaving: Option<Source>,
-    live: Vec<(Source, Doing, Arc<AtomicBool>)>,
+    pub draft: Option<Draft>,
+    pub preview: Option<Preview>,
+    pub leaving: Option<Leaving>,
+    /// The files that were left out are listed.
+    pub bad: bool,
+    /// How many items a server said it has as it was connected.
+    pub found: Option<(Source, u64)>,
+    /// Items read so far for a plan.
+    pub found_so_far: u64,
+    live: Vec<Live>,
     told: told::Told,
-    /// The form's last press; an older answer is dropped.
+    /// The form's (or the plan's) last press; an older answer is dropped.
     press: u64,
+    planning: Option<Arc<AtomicBool>>,
+    /// The library's own files at its last rest.
+    own: u64,
 }
 
 impl Servers {
     pub fn doing(&self, s: &Source) -> Doing {
-        let of = self.live.iter().find(|(id, ..)| id == s);
-        of.map_or(Doing::NoKey, |(_, d, _)| d.clone())
+        let of = self.live.iter().find(|l| l.id == *s);
+        of.map_or(Doing::NoKey, |l| l.doing.clone())
     }
 
     /// What `s` is doing now (public for the pictures of the page).
     pub fn set(&mut self, s: Source, d: Doing) {
-        match self.live.iter_mut().find(|(id, ..)| *id == s) {
-            Some(l) => l.1 = d,
-            None => self.live.push((s, d, Arc::default())),
+        match self.live(&s) {
+            Some(l) => l.doing = d,
+            None => self.live.push(Live {
+                id: s,
+                doing: d,
+                stop: Arc::default(),
+                paused: false,
+                did: None,
+                twins: 0,
+            }),
         }
+    }
+
+    fn live(&mut self, s: &Source) -> Option<&mut Live> {
+        self.live.iter_mut().find(|l| l.id == *s)
+    }
+
+    fn is_paused(&self, s: &Source) -> bool {
+        self.live.iter().any(|l| l.id == *s && l.paused)
+    }
+
+    /// What the last sync that moved files did.
+    pub fn did(&self, s: &Source) -> Option<&Did> {
+        self.live.iter().find(|l| l.id == *s)?.did.as_ref()
+    }
+
+    /// (for the pictures of the page)
+    pub fn set_did(&mut self, s: &Source, did: Did) {
+        if let Some(l) = self.live(s) {
+            l.did = Some(did);
+        }
+    }
+
+    /// Its items whose file is here too, and so shows in their place.
+    pub fn twins(&self, s: &Source) -> u64 {
+        (self.live.iter().find(|l| l.id == *s)).map_or(0, |l| l.twins)
     }
 
     pub fn syncing(&self) -> Option<u64> {
@@ -150,7 +243,35 @@ impl Servers {
             Doing::Syncing(n) => Some(*n),
             _ => None,
         };
-        self.live.iter().find_map(|(_, d, _)| n(d))
+        self.live.iter().find_map(|l| n(&l.doing))
+    }
+
+    /// No service's page is open, nor what was on it.
+    pub(crate) fn close(&mut self) {
+        if let Some(stop) = self.planning.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.press += 1;
+        (self.page, self.form, self.draft) = (None, None, None);
+        (self.preview, self.leaving, self.bad) = (None, None, false);
+        self.found_so_far = 0;
+    }
+
+    /// What Esc undoes on the service's page, the last thing opened first; `None`: nothing of it is open.
+    pub fn escape(&self) -> Option<Msg> {
+        if self.leaving.is_some() {
+            return Some(Msg::KeepConnected);
+        }
+        if self.preview.is_some() {
+            return Some(Msg::NotYet);
+        }
+        if self.bad {
+            return Some(Msg::Bad(false));
+        }
+        if self.form.is_some() || self.draft.is_some() {
+            return Some(Msg::Cancel);
+        }
+        self.page.map(|_| Msg::Page(None))
     }
 }
 
@@ -177,6 +298,7 @@ pub fn changes_file(msg: &crate::viewer::Msg) -> bool {
 impl State {
     /// The servers of the last run are there again, and brought up to date.
     pub(crate) fn open_servers(&mut self) -> Task<Message> {
+        self.hearts_kept_here();
         let saved: Vec<(Source, Given)> = (self.settings.servers.iter())
             .filter_map(|s| {
                 let given = Given {
@@ -184,6 +306,8 @@ impl State {
                     at: s.address.clone(),
                     user: s.user.clone(),
                     key: String::new(),
+                    signs_in: false,
+                    trusted: lucidra_sources::cert::parse(&s.certificate),
                 };
                 Some((s.id()?, given))
             })
@@ -206,90 +330,54 @@ impl State {
 
     pub(crate) fn servers_msg(&mut self, msg: Msg) -> Task<Message> {
         match msg {
+            Msg::Page(page) => {
+                self.servers.close();
+                self.servers.page = page;
+                let opened = match page.map(|kind| (kind, self.server_of(kind))) {
+                    None => Task::none(),
+                    Some((kind, None)) => self.ask_form(kind, None),
+                    // (connected, and never started: it waits for what it should do)
+                    Some((_, Some((id, false)))) => self.choose(id),
+                    Some(_) => Task::none(),
+                };
+                return Task::batch([opened, crate::app::settings_to_top()]);
+            }
             Msg::Ask(kind, which) => {
-                self.servers.press += 1;
-                let known = which.and_then(|s| self.server(&s)).cloned();
-                let known = known.as_ref();
-                self.servers.form = Some(Form {
-                    kind,
-                    user: known
-                        .filter(|_| kind == ServerKind::Music)
-                        .map_or(String::new(), |s| s.user.clone()),
-                    address: known.map_or(String::new(), |s| s.address.clone()),
-                    key: String::new(),
-                    shown: known.is_none_or(|s| s.shown),
-                    busy: false,
-                    answer: None,
-                });
-                use crate::view::settings::sources_page::{ADDRESS, KEY};
-                return iced::widget::operation::focus(if known.is_some() { KEY } else { ADDRESS });
+                self.servers.page = Some(kind);
+                return self.ask_form(kind, which);
             }
             Msg::Cancel => {
+                self.halt_plan();
                 self.servers.press += 1;
                 self.servers.form = None;
+                self.servers.draft = None;
+                // (nothing else is on the page of one that does nothing yet)
+                let runs = self.servers.page.and_then(|kind| self.server_of(kind));
+                if !runs.is_some_and(|(_, started)| started) {
+                    self.servers.page = None;
+                }
+                return crate::app::settings_to_top();
             }
-            Msg::Address(text) => self.edit(|f| f.address = text),
+            Msg::Address(text) => self.edit(|f| (f.address, f.trusted) = (text, None)),
             Msg::User(text) => self.edit(|f| f.user = text),
             Msg::Key(text) => self.edit(|f| f.key = text),
-            Msg::Shown(on) => {
-                if let Some(f) = &mut self.servers.form {
-                    f.shown = on;
+            Msg::ByKey(on) => self.edit(|f| (f.by_key, f.key) = (on, String::new())),
+            Msg::Trust => {
+                let print = self.servers.form.as_ref().and_then(Form::untrusted);
+                if let Some((print, _)) = print {
+                    self.edit(|f| f.trusted = Some(print));
+                    return self.ask_server(form::check, Msg::Tested);
                 }
             }
-            Msg::Test => return self.ask_server(check, Msg::Tested),
-            Msg::Connect => return self.ask_server(connect, Msg::Connected),
+            Msg::Test => return self.ask_server(form::check, Msg::Tested),
+            Msg::Connect => return self.ask_server(form::connect, Msg::Connected),
             Msg::Tested(press, answer) => {
                 if let (true, Some(f)) = (press == self.servers.press, &mut self.servers.form) {
                     f.busy = false;
                     f.answer = Some(answer);
                 }
             }
-            Msg::Connected(press, answer) => {
-                let form = self
-                    .servers
-                    .form
-                    .as_mut()
-                    .filter(|_| press == self.servers.press);
-                let Some(f) = form else {
-                    // (cancelled meanwhile: what the press had saved goes again, unless it was there before)
-                    if let Ok((server, link)) = answer
-                        && self.server(&server.source).is_none()
-                    {
-                        let at = account(kind(&link.0), &server.source);
-                        let forget = blocking("nyra-servers", move || keys::forget(&at).is_ok());
-                        return Task::perform(forget, |_| Message::Servers(Msg::KeepConnected));
-                    }
-                    return Task::none();
-                };
-                match answer {
-                    Ok((server, link)) => {
-                        let of = |s: &&Saved| s.id() == Some(server.source);
-                        let before = self
-                            .settings
-                            .servers
-                            .iter()
-                            .find(of)
-                            .is_some_and(|s| s.tell);
-                        let saved = Saved {
-                            kind: kind(&link.0),
-                            address: link.0.base().to_string(),
-                            source: remote::hex(&server.source),
-                            user: server.user,
-                            shown: f.shown,
-                            tell: before,
-                        };
-                        self.servers.form = None;
-                        self.settings.servers.retain(|s| s.source != saved.source);
-                        self.settings.servers.push(saved);
-                        self.remember();
-                        return self.connected(server.source, link);
-                    }
-                    Err(t) => {
-                        f.busy = false;
-                        f.answer = Some(Err(t));
-                    }
-                }
-            }
+            Msg::Connected(press, answer) => return self.signed_in(press, answer),
             Msg::Opened(all) => {
                 let mut tasks = Vec::new();
                 for (source, link) in all {
@@ -300,71 +388,130 @@ impl State {
                 }
                 return Task::batch(tasks);
             }
-            Msg::Show(source, on) => {
-                for s in &mut self.settings.servers {
-                    if s.id() == Some(source) {
-                        s.shown = on;
-                    }
-                }
-                self.remember();
-                if on {
-                    return self.sync_server(source);
-                }
-                self.stop_sync(&source);
-                if let Some(shelf) = self.library.shelf() {
-                    let hide = blocking("nyra-servers", move || shelf.show(source, false));
-                    return Task::perform(hide, |_| Message::Servers(Msg::KeepConnected));
+            Msg::Choose(source) => {
+                return Task::batch([self.choose(source), crate::app::settings_to_top()]);
+            }
+            Msg::Pick(p) => return self.pick(p),
+            Msg::PickCopies => {
+                return crate::library::pick_folder_with(|p| {
+                    Message::Servers(Msg::PickedCopies(p))
+                });
+            }
+            Msg::PickedCopies(at) => return self.picked_copies(at),
+            Msg::Room(room) => {
+                if let Some(d) = &mut self.servers.draft {
+                    d.room = room;
                 }
             }
-            Msg::Tell(source, on) => {
-                for s in &mut self.settings.servers {
-                    if s.id() == Some(source) {
-                        s.tell = on;
-                    }
+            Msg::Albums(source, all) => {
+                if let Some(d) = (self.servers.draft.as_mut()).filter(|d| d.source == source) {
+                    d.albums = Some(all);
                 }
+            }
+            Msg::Start => return self.start_or_show(),
+            Msg::Planning(source) => {
+                if self.servers.doing(&source).is_busy() {
+                    self.servers.set(source, Doing::Planning);
+                }
+            }
+            Msg::Planned(press, plan) => self.planned(press, plan),
+            Msg::List(on) => {
+                if let Some(p) = &mut self.servers.preview {
+                    p.list = on;
+                }
+            }
+            Msg::NotYet => self.servers.preview = None,
+            Msg::Go => {
+                let n = (self.servers.preview.as_ref()).map_or(0, |p| p.plan.deletes());
+                return Task::batch([self.start_sync(n), crate::app::settings_to_top()]);
+            }
+            Msg::Review(source) => return self.review(source),
+            Msg::Show(source, on) => {
+                self.change(&source, |s| s.shown = on);
+                if let Some(shelf) = self.library.shelf() {
+                    let show = blocking("nyra-servers", move || shelf.show(source, on));
+                    return Task::perform(show, |_| Message::Servers(Msg::Told));
+                }
+            }
+            Msg::Hearts(source, on) => {
+                self.change(&source, |s| s.hearts = on);
+                self.hearts_kept_here();
+            }
+            Msg::Tell(source, on) => {
+                self.change(&source, |s| s.tell = on);
                 if !on {
                     self.tell_no_more();
                 }
-                self.remember();
             }
             Msg::Heard => return self.heard(std::time::Instant::now()),
             Msg::Told => {}
             Msg::Sync(source) => {
                 open::wake(&source);
                 self.library.look_again(&source);
-                return self.sync_server(source);
+                return self.run_sync(source, 0, false);
             }
-            Msg::Stop(source) => self.stop_sync(&source),
-            Msg::Step(source, step) => {
-                if matches!(self.servers.doing(&source), Doing::Syncing(_)) {
+            Msg::SyncAnyway(source) => return self.run_sync(source, 0, true),
+            Msg::Pause(source) => {
+                if let Some(l) = self.servers.live(&source) {
+                    l.paused = true;
+                }
+                self.stop_sync(&source);
+            }
+            Msg::Step(source, step) => match self.servers.doing(&source) {
+                Doing::Syncing(_) => {
                     self.servers.set(source, Doing::Syncing(step.done));
                     if step.of > 0 {
                         self.feed_sync(Some(step));
                     }
                 }
-            }
-            Msg::Synced(source, how) => {
-                self.feed_sync(None);
-                if how.is_ok() {
-                    self.player.ask_covers_again();
+                _ if self.servers.planning.is_some() => self.servers.found_so_far = step.done,
+                _ => {}
+            },
+            Msg::File(source, step) => self.file_step(source, step),
+            Msg::Left(source, did) => return self.left(source, did),
+            Msg::Synced(source, listed, moved) => return self.synced(source, listed, moved),
+            Msg::Twins(all) => {
+                for (source, n) in all {
+                    if let Some(l) = self.servers.live(&source) {
+                        l.twins = n;
+                    }
                 }
-                if self.servers.live.iter().any(|(s, ..)| *s == source) {
-                    let now = match how {
-                        Err(Stopped::Server(f)) => Doing::Failed(f),
-                        _ => Doing::Nothing,
+            }
+            Msg::Bad(on) => self.servers.bad = on,
+            Msg::AskDisconnect(source) => {
+                self.servers.leaving = Some(Leaving {
+                    source,
+                    copies: (0, 0),
+                    trash: false,
+                });
+                if let Some(data) = self.library.data.clone() {
+                    let count = move || {
+                        let all = lucidra_library::mirror::copies(&data, &source);
+                        (all.len() as u64, all.iter().map(|c| c.1).sum())
                     };
-                    self.servers.set(source, now);
+                    return Task::perform(blocking("nyra-servers", count), move |n| {
+                        let (n, bytes) = n.unwrap_or_default();
+                        Message::Servers(Msg::Copies(source, n, bytes))
+                    });
                 }
             }
-            Msg::AskDisconnect(source) => self.servers.leaving = Some(source),
+            Msg::Copies(source, n, bytes) => {
+                if let Some(l) = (self.servers.leaving.as_mut()).filter(|l| l.source == source) {
+                    l.copies = (n, bytes);
+                }
+            }
+            Msg::TrashCopies(on) => {
+                if let Some(l) = &mut self.servers.leaving {
+                    l.trash = on;
+                }
+            }
             Msg::KeepConnected => self.servers.leaving = None,
             Msg::Disconnect => {
-                if let Some(source) = self.servers.leaving.take() {
-                    return self.disconnect_server(source);
+                if let Some(leaving) = self.servers.leaving.take() {
+                    return self.disconnect_server(leaving);
                 }
             }
-            Msg::Gone(source, whole) => {
-                let _ = source;
+            Msg::Gone(_, whole) => {
                 if !whole {
                     self.notify(crate::activity::New::info(
                         crate::activity::What::ServerLeft,
@@ -383,108 +530,58 @@ impl State {
             .find(|s| s.id() == Some(*source))
     }
 
+    /// The connected server of a kind, and whether it was started.
+    // ponytail: one server of a kind on its page (the rest works with several); a list when somebody has two.
+    pub fn server_of(&self, kind: ServerKind) -> Option<(Source, bool)> {
+        let of = (self.settings.servers.iter()).filter(|s| s.kind == kind);
+        of.filter_map(|s| Some((s.id()?, s.started))).next()
+    }
+
     /// What people call the server whose folder is `root` (its address without the scheme).
     pub fn server_name(&self, root: &Path) -> Option<&str> {
         let source = remote::source_of(root)?;
         self.server(&source).map(|s| address::short(&s.address))
     }
 
-    fn edit(&mut self, change: impl FnOnce(&mut Form)) {
-        if let Some(f) = &mut self.servers.form {
-            change(f);
-            // (what was found belongs to the words it was asked with)
-            f.answer = None;
-            f.busy = false;
-            self.servers.press += 1;
-        }
+    fn change(&mut self, source: &Source, f: impl Fn(&mut Saved)) {
+        let of = |s: &&mut Saved| s.id() == Some(*source);
+        self.settings.servers.iter_mut().filter(of).for_each(f);
+        self.remember();
     }
 
-    /// Asks the server in the form, once per press.
-    fn ask_server<T: Send + 'static>(
-        &mut self,
-        ask: impl FnOnce(Given) -> Result<T, Trouble> + Send + 'static,
-        then: fn(u64, Result<T, Trouble>) -> Msg,
-    ) -> Task<Message> {
-        self.servers.press += 1;
-        let press = self.servers.press;
-        let Some(f) = self.servers.form.as_mut().filter(|f| !f.busy) else {
-            return Task::none();
-        };
-        let music = f.kind == ServerKind::Music;
-        let at = match address::base(&f.address) {
-            None => Err(Trouble::BadAddress),
-            Some(_) if music && f.user.trim().is_empty() => Err(Trouble::NoUser),
-            Some(_) if f.key.trim().is_empty() => Err(Trouble::NoKey),
-            Some(at) => Ok(Given {
-                kind: f.kind,
-                at,
-                user: f.user.trim().to_string(),
-                // (a password may well begin or end with a space)
-                key: if music { &*f.key } else { f.key.trim() }.to_string(),
-            }),
-        };
-        match at {
-            Err(t) => {
-                f.answer = Some(Err(t));
-                Task::none()
-            }
-            Ok(given) => {
-                f.busy = true;
-                f.answer = None;
-                Task::perform(blocking("nyra-servers", move || ask(given)), move |r| {
-                    let lost = || Err(Trouble::Server(Fault::Unreachable(String::new())));
-                    Message::Servers(then(press, r.unwrap_or_else(lost)))
-                })
-            }
-        }
+    /// Hearts of these servers' items are not told to them (AC-SYNC-12).
+    fn hearts_kept_here(&self) {
+        let own = (self.settings.servers.iter()).filter(|s| !s.hearts);
+        clients::keep_hearts(own.filter_map(Saved::id).collect());
     }
 
     fn connected(&mut self, source: Source, link: Link) -> Task<Message> {
         open::connect(source, link.0);
         self.servers.set(source, Doing::Nothing);
-        self.sync_server(source)
-    }
-
-    fn sync_server(&mut self, source: Source) -> Task<Message> {
-        let shown = self.server(&source).is_some_and(|s| s.shown);
-        let idle = !matches!(self.servers.doing(&source), Doing::Syncing(_));
-        let (Some(shelf), Some(server), true, true) =
-            (self.library.shelf(), open::server(&source), shown, idle)
-        else {
-            return Task::none();
-        };
-        let (Some(data), Some(cache)) = (self.library.data.clone(), self.library.cache_dir())
-        else {
-            return Task::none();
-        };
-        self.servers.set(source, Doing::Syncing(0));
-        let stop = Arc::new(AtomicBool::new(false));
-        if let Some(l) = self.servers.live.iter_mut().find(|(s, ..)| *s == source) {
-            l.2 = stop.clone();
+        match self.server(&source).is_some_and(|s| s.files.by_itself) {
+            true => self.run_sync(source, 0, false),
+            false => Task::none(),
         }
-        let run = move || {
-            shelf.show(source, true);
-            sync(&server, source, &data, &cache, &shelf, &stop)
-        };
-        Task::perform(blocking("nyra-sync", run), move |r| {
-            Message::Servers(Msg::Synced(source, r.unwrap_or(Err(Stopped::Catalog))))
-        })
     }
 
-    /// Every sync that runs ends after the page in hand (the Activity card's Stop).
+    /// Every sync that runs ends after what it has in hand (the Activity card's Stop).
     pub(crate) fn stop_syncs(&mut self) {
-        for (_, _, stop) in &self.servers.live {
-            stop.store(true, Ordering::Relaxed);
+        for l in &mut self.servers.live {
+            if l.doing.is_busy() {
+                l.paused = true;
+            }
+            l.stop.store(true, Ordering::Relaxed);
         }
     }
 
     fn stop_sync(&mut self, source: &Source) {
-        if let Some((_, _, stop)) = self.servers.live.iter().find(|(s, ..)| s == source) {
-            stop.store(true, Ordering::Relaxed);
+        if let Some(l) = self.servers.live(source) {
+            l.stop.store(true, Ordering::Relaxed);
         }
     }
 
-    fn disconnect_server(&mut self, source: Source) -> Task<Message> {
+    fn disconnect_server(&mut self, leaving: Leaving) -> Task<Message> {
+        let source = leaving.source;
         self.stop_sync(&source);
         let Some(kind) = self.server(&source).map(|s| s.kind) else {
             return Task::none();
@@ -497,12 +594,28 @@ impl State {
         };
         let songs = self.player.forget(&of_it, &mut self.settings.player);
         self.settings.servers.retain(|s| s.id() != Some(source));
-        self.servers.live.retain(|(s, ..)| *s != source);
+        self.servers.live.retain(|l| l.id != source);
+        (self.servers.page, self.servers.draft) = (None, None);
         self.remember();
         let (shelf, cache) = (self.library.shelf(), self.library.cache_dir());
+        let data = self.library.data.clone();
         let leave = move || {
             // (first: from here on nothing of it is written)
             open::disconnect(&source);
+            if let Some(data) = data {
+                if leaving.trash {
+                    let all = lucidra_library::mirror::copies(&data, &source);
+                    let all = all.into_iter().map(|c| c.0).collect();
+                    let went = crate::files::trash_many(all).into_iter();
+                    let trashed_here = went.filter_map(|(p, r)| r.ok().map(|()| p)).collect();
+                    let did = Did {
+                        trashed_here,
+                        ..Did::default()
+                    };
+                    STEPS.send(Msg::Left(source, did));
+                }
+                lucidra_library::mirror::forget(&data, &source);
+            }
             // (each is tried whatever became of the others)
             let key = keys::forget(&account(kind, &source)).is_ok();
             let rest = match shelf.zip(cache) {

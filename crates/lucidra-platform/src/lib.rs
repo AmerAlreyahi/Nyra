@@ -38,8 +38,8 @@ pub mod rename;
 pub mod replace;
 pub mod reveal;
 pub mod snap;
-pub mod trash;
 pub mod this_pc;
+pub mod trash;
 pub mod tray;
 pub mod wallpaper;
 

@@ -72,14 +72,31 @@ pub(super) fn items(conn: &Connection, s: &Source) -> rusqlite::Result<Vec<Item>
             name: name.to_string_lossy().into_owned(),
             folder: Path::new(a).join(b),
             size: r.get::<_, i64>(1)?.max(0) as u64,
-            sum: r
-                .get::<_, Option<String>>(2)?
-                .and_then(|t| of_base64(&t)),
+            sum: r.get::<_, Option<String>>(2)?.and_then(|t| of_base64(&t)),
             taken: r.get(3)?,
             favorite: r.get(4)?,
             title: r.get(5)?,
             live: r.get::<_, Option<bool>>(6)?.unwrap_or(false),
         });
+    }
+    Ok(out)
+}
+
+/// The items the views leave out now.
+pub(super) fn left_out(conn: &Connection, s: &Source) -> rusqlite::Result<super::Twins> {
+    let Some(root) = crate::remote::root_id(conn, s)? else {
+        return Ok(super::Twins::new());
+    };
+    let mut st = conn.prepare(
+        "SELECT p.asset_id FROM asset_paths p JOIN assets a ON a.id = p.asset_id \
+         WHERE p.root_id = ?1 AND a.hidden = 1",
+    )?;
+    let mut rows = st.query([root])?;
+    let mut out = super::Twins::new();
+    while let Some(r) = rows.next()? {
+        // (an id is the source, then the item)
+        let id = crate::ident::parse(r.get_ref(0)?.as_str()?);
+        out.extend(id.and_then(|id| super::ItemId::try_from(&id[16..]).ok()));
     }
     Ok(out)
 }

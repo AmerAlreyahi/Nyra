@@ -96,6 +96,7 @@ fn sync(l: &Lib, server: &Fake) -> Result<Synced, Stopped<&'static str>> {
         cache: &l.dir.join("cache"),
         shelf: &l.lib.shelf(),
         hearts: true,
+        shown: true,
     }
     .run(&mut |_| true)
 }
@@ -293,7 +294,7 @@ fn ac_sub_2_fifty_thousand_songs() {
         }
     };
     let shelf = l.lib.shelf();
-    let root = shelf.ask(Write::OpenMusic(S)).unwrap().root;
+    let root = shelf.ask(Write::OpenMusic(S, true)).unwrap().root;
     let t = Instant::now();
     for page in 0..100 {
         let songs = (page * 500..(page + 1) * 500).map(many).collect();

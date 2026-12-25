@@ -90,7 +90,8 @@ impl<F: Far> Mirror<'_, F> {
         };
         // (a drive's empty mount point is a folder like another: something of what was paired in it has to be there)
         let is_there = |path: &Path| {
-            let folder = (folders.iter().copied().chain(&choice.down)).find(|f| path.starts_with(f));
+            let folder =
+                (folders.iter().copied().chain(&choice.down)).find(|f| path.starts_with(f));
             folder.is_some_and(|f| lines.keys().any(|p| p.starts_with(f) && stat(p).is_some()))
         };
         let mut forget = Vec::new();
@@ -265,9 +266,11 @@ impl<F: Far> Mirror<'_, F> {
     fn wanted(&self, items: &[Item]) -> Result<Option<HashSet<ItemId>>, Halt<F::Fault>> {
         Ok(match &self.choice.take {
             Take::Everything => None,
-            Take::Favorites => {
-                Some((items.iter().filter(|i| i.favorite)).map(|i| i.id).collect())
-            }
+            Take::Favorites => Some(
+                (items.iter().filter(|i| i.favorite))
+                    .map(|i| i.id)
+                    .collect(),
+            ),
             Take::Chosen(ids) => {
                 let mut out = HashSet::new();
                 for id in ids {
@@ -292,6 +295,24 @@ fn is_music(conn: &Connection, s: &Source) -> rusqlite::Result<bool> {
         [crate::pathbytes::to_bytes(&remote::music_root(s))],
         |r| r.get(0),
     )
+}
+
+/// The files Nyra downloaded from the server that are as they came, and their sizes (AC-SYNC-11).
+pub fn copies(data: &Path, source: &Source) -> Vec<(PathBuf, u64)> {
+    let Ok(Some(ledger)) = Ledger::known(data, source) else {
+        return Vec::new();
+    };
+    let lines = ledger.all().unwrap_or_default().into_iter();
+    let ours = lines.filter(|(p, l)| l.ours && stat(p) == Some((l.size, l.changed)));
+    ours.map(|(p, l)| (p, l.size)).collect()
+}
+
+/// [`twins`], when they are not the ones the catalog leaves out now.
+pub fn twins_changed(data: &Path, source: &Source) -> Option<Twins> {
+    let all = twins(data, source).ok()?;
+    let conn = db::open_reader(data).ok()?;
+    let left_out = here::left_out(&conn, source).ok()?;
+    (left_out != all).then_some(all)
 }
 
 /// The items whose file is in the library too (AC-SYNC-3): the ledger's, and one as long to the byte, of the same

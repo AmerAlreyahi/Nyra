@@ -30,7 +30,7 @@ pub(super) fn platform_window() -> window::settings::PlatformSpecific {
 }
 
 /// The Settings page's scroll area back at its top (another page).
-pub(super) fn to_top() -> Task<Message> {
+pub(crate) fn settings_to_top() -> Task<Message> {
     iced::widget::operation::snap_to(
         SETTINGS_PAGE_ID,
         iced::widget::operation::RelativeOffset::START,

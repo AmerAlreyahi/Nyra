@@ -157,7 +157,10 @@ impl Immich {
             .header(self.auth.0, &self.auth.1)
             .header("Accept", "application/json")
             .header("x-immich-checksum", hex(&f.sum))
-            .header("Content-Type", format!("multipart/form-data; boundary={line}"))
+            .header(
+                "Content-Type",
+                format!("multipart/form-data; boundary={line}"),
+            )
             .header("Content-Length", whole)
             .body(ureq::SendBody::from_reader(&mut body))
             .map_err(|e| Fault::Unreachable(e.to_string()))?;
@@ -210,7 +213,11 @@ impl Immich {
         let one = of(&film)?;
         let size = one.exif_info.and_then(|e| e.file_size_in_byte);
         // (unknown: read as a large one is)
-        Ok(Some((film, one.original_file_name, size.unwrap_or(u64::MAX))))
+        Ok(Some((
+            film,
+            one.original_file_name,
+            size.unwrap_or(u64::MAX),
+        )))
     }
 
     /// Moves items to the server's trash.
@@ -260,11 +267,8 @@ impl Immich {
         if let Some(a) = self.albums()?.into_iter().find(|a| a.album_name == name) {
             return Ok(a.id);
         }
-        let made: Album = self.send(
-            "POST",
-            "/albums",
-            &serde_json::json!({ "albumName": name }),
-        )?;
+        let made: Album =
+            self.send("POST", "/albums", &serde_json::json!({ "albumName": name }))?;
         Ok(made.id)
     }
 

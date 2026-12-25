@@ -406,32 +406,8 @@ fn confirm_over<'a>(
             Message::Prefs(crate::prefs::Msg::ResetCancel),
         );
     }
-    if let (Some(_), Modal::Settings(_)) = (state.servers.leaving, state.modal) {
-        let on = |m| Message::Servers(m);
-        return lucidra_kit::confirm_card::over(
-            under,
-            s.srv_disconnect_q,
-            lucidra_kit::confirm_card::Action {
-                glyph: lucidra_kit::icon::Icon::Server,
-                danger: true,
-                name: s.srv_disconnect.into(),
-                line: match (state.servers.leaving.as_ref())
-                    .and_then(|id| state.server(id))
-                    .map(|s| s.kind)
-                {
-                    Some(lucidra_core::settings_servers::ServerKind::Music) => {
-                        s.srv_disconnect_music
-                    }
-                    _ => s.srv_disconnect_d,
-                }
-                .into(),
-                on_press: on(crate::servers::Msg::Disconnect),
-            },
-            None,
-            s.m_cancel,
-            state.window_size.height,
-            on(crate::servers::Msg::KeepConnected),
-        );
+    if state.modal == Modal::Settings(crate::app::SettingsPage::Sources) {
+        return settings::service_dialogs::over(state, s, under);
     }
     // People's opt-in and Delete all face data: the same card (AC-PEOPLE-1b, 10)
     if matches!(state.modal, Modal::Settings(_))

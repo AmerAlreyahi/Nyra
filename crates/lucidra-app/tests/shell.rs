@@ -1553,14 +1553,15 @@ fn ac_pf_13_settings_player_in_a_small_window() {
     }
 }
 
-/// AC-IMM-2, AC-IMM-3, AC-IMM-4, AC-IMM-10: Settings › Sources: the form (empty; an address the key would cross
-/// the net to in the clear; what the test found; what is wrong), a connected server (up to date, syncing, not
-/// answering), and the question before it goes.
+/// AC-SVC-1 to -7, AC-IMM-4, AC-IMM-10, AC-SYNC-11: Settings › Sources and a service's page, as the approved boards have
+/// them: the list, connecting (empty, found, what is wrong, a certificate of its own), choosing, what will change, how
+/// it goes, and the question before it leaves.
 #[test]
-fn ac_imm_2_the_sources_page() {
-    use lucidra_app::servers::{Doing, Msg, Trouble};
-    use lucidra_core::settings_servers::{Server as Saved, ServerKind};
-    use lucidra_sources::immich::{Fault, Server};
+fn ac_svc_the_service_pages() {
+    use lucidra_app::servers::{Doing, Leaving, Msg, Pick, Shelfful, Trouble};
+    use lucidra_core::settings_servers::{Files, Mode, Server as Saved, ServerKind, What};
+    use lucidra_library::mirror::{Bad, Did, Item, Plan, Step, Up, Why};
+    use lucidra_sources::immich::{Fault, Rights, Server};
     let cases = [
         (ThemeId::Sapphire, Direction::Ltr),
         (ThemeId::Daylight, Direction::Rtl),
@@ -1575,72 +1576,221 @@ fn ac_imm_2_the_sources_page() {
     };
     let form = |s: &mut State, at: &str, answer: Option<Result<Server, Trouble>>| {
         page(s);
-        send(s, Msg::Ask(ServerKind::Immich, None));
+        send(s, Msg::Page(Some(ServerKind::Immich)));
         send(s, Msg::Address(at.into()));
-        send(s, Msg::Key("0123456789abcdef".into()));
+        send(s, Msg::User("sara@example.com".into()));
+        send(s, Msg::Key("0123456789".into()));
         s.servers.form.as_mut().unwrap().answer = answer;
     };
     let found = Server {
         version: "4.0.1".into(),
         source: [1; 16],
-        user: "Amal".into(),
+        user: "Sara".into(),
         photos: 18_302,
         videos: 412,
         songs: 24,
+        bytes: 96 << 30,
+        room: None,
+        rights: Rights {
+            download: true,
+            upload: true,
+            trash: true,
+        },
     };
-    check_cases("sources-form", &cases, &[1.0], |s| {
-        form(s, "https://photos.example.com", Some(Ok(found.clone())));
+    check_cases("service-connect", &cases, &[1.0], |s| {
+        form(s, "photos.example.com", None);
     });
-    check_cases("sources-form-wrong", &cases, &[1.0], |s| {
+    check_cases("service-tested", &cases, &[1.0], |s| {
+        form(s, "photos.example.com", Some(Ok(found.clone())));
+    });
+    check_cases("service-wrong", &cases, &[1.0], |s| {
         let wrong = Trouble::Server(Fault::WrongKey);
         form(s, "http://photos.example.com", Some(Err(wrong)));
     });
-    let music = |s: &mut State, answer| {
-        page(s);
-        send(s, Msg::Ask(ServerKind::Music, None));
-        send(s, Msg::Address("https://music.example.com".into()));
-        send(s, Msg::User("amal".into()));
-        send(s, Msg::Key("0123456789".into()));
-        s.servers.form.as_mut().unwrap().answer = Some(answer);
-    };
-    check_cases("sources-music", &cases, &[1.0], |s| {
-        let found = Server {
-            version: "navidrome 0.66.0".into(),
-            ..found.clone()
+    check_cases("service-key", &cases[..1], &[1.0], |s| {
+        form(s, "photos.example.com", None);
+        send(s, Msg::ByKey(true));
+        s.servers.form.as_mut().unwrap().answer = Some(Err(Trouble::Missing));
+    });
+    check_cases("service-certificate", &cases, &[1.0], |s| {
+        let own = Fault::Certificate {
+            print: std::array::from_fn(|i| (i * 41 + 9) as u8),
+            changed: false,
         };
-        music(s, Ok(found));
+        form(s, "https://photos.home", Some(Err(Trouble::Server(own))));
     });
-    check_cases("sources-music-wrong", &cases, &[1.0], |s| {
-        music(s, Err(Trouble::Server(Fault::WrongKey)));
+    check_cases("service-music", &cases, &[1.0], |s| {
+        page(s);
+        send(s, Msg::Page(Some(ServerKind::Music)));
+        send(s, Msg::Address("https://music.example.com".into()));
+        send(s, Msg::User("sara".into()));
+        send(s, Msg::Key("0123456789".into()));
+        s.servers.form.as_mut().unwrap().answer = Some(Ok(Server {
+            version: "navidrome 0.66.0".into(),
+            songs: 4812,
+            ..found.clone()
+        }));
     });
-    check_cases("sources-music-connected", &cases, &[1.0], |s| {
+    let files = Files {
+        mode: Mode::Both,
+        folders: vec![
+            "/home/sara/Pictures".into(),
+            "/home/sara/Camera roll".into(),
+        ],
+        copies: "/home/sara/Pictures/Immich".into(),
+        ..Files::default()
+    };
+    let connected = |s: &mut State, kind: ServerKind, started: bool, files: &Files| {
         page(s);
         s.settings.servers = vec![Saved {
-            kind: ServerKind::Music,
-            address: "https://music.example.com".into(),
-            source: "02".repeat(16),
-            user: "amal".into(),
-            ..Saved::default()
-        }];
-        s.servers.set([2; 16], Doing::Nothing);
-    });
-    let connected = |s: &mut State, doing: Doing| {
-        page(s);
-        s.settings.servers = vec![Saved {
+            kind,
             address: "https://photos.example.com".into(),
             source: "01".repeat(16),
+            user: "Sara".into(),
+            version: "4.0.1".into(),
+            upload: kind == ServerKind::Immich,
+            started,
+            files: files.clone(),
             ..Saved::default()
         }];
-        s.servers.set([1; 16], doing);
+        s.servers.set([1; 16], Doing::Nothing);
+        s.servers.found = Some(([1; 16], 18_714));
+        send(s, Msg::Page(Some(kind)));
     };
-    check_cases("sources-syncing", &cases, &[1.0], |s| {
-        connected(s, Doing::Syncing(12_000));
+    let room = |s: &mut State| send(s, Msg::Room(Some(612 << 30)));
+    let look = Files {
+        mode: Mode::Look,
+        ..files.clone()
+    };
+    check_cases("service-choose", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Immich, false, &look);
+    });
+    check_cases("service-choose-music", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Music, false, &look);
+        send(s, Msg::Pick(Pick::Mode(Mode::Copies)));
+        send(s, Msg::Pick(Pick::What(What::Chosen)));
+        room(s);
+        let list = ["Rain", "Morning", "بحر"].map(|n| Shelfful {
+            id: n.into(),
+            name: n.into(),
+            items: 12,
+        });
+        send(s, Msg::Albums([1; 16], Ok(list.into())));
+        send(s, Msg::Pick(Pick::Chosen("Rain".into(), true)));
+    });
+    let both = |s: &mut State| {
+        connected(s, ServerKind::Immich, false, &files);
+        room(s);
+    };
+    check_cases("service-both", &cases, &[1.0], both);
+    let below = Some((SETTINGS_PAGE, 560.0));
+    check_scrolled("service-both-below", SIZE, &cases, &[1.0], below, both);
+    let item = |n: usize| Item {
+        id: [n as u8; 16],
+        name: format!("IMG_{n:04}.HEIC"),
+        folder: "2026/12".into(),
+        size: 5_500_000,
+        sum: None,
+        taken: None,
+        favorite: false,
+        title: None,
+        live: false,
+    };
+    let plan = || {
+        let up = |n: usize| Up {
+            path: format!("/p/DSC_{n:04}.jpg").into(),
+            size: 16_000_000,
+            taken: None,
+            favorite: false,
+        };
+        Plan {
+            up: (0..1204).map(up).collect(),
+            down: (0..18_390).map(item).collect(),
+            same: 324,
+            ..Plan::default()
+        }
+    };
+    let preview = |s: &mut State, plan: Plan| {
+        connected(s, ServerKind::Immich, false, &files);
+        room(s);
+        s.servers.preview = Some(lucidra_app::servers::Preview {
+            source: [1; 16],
+            plan: plan.into(),
+            files: files.clone(),
+            list: false,
+        });
+    };
+    check_cases("service-preview", &cases, &[1.0], |s| preview(s, plan()));
+    check_cases("service-preview-list", &cases, &[1.0], |s| {
+        let gone = (0..31).map(|n| format!("/p/old {n}.jpg").into()).collect();
+        let drop_here = gone;
+        preview(
+            s,
+            Plan {
+                drop_here,
+                ..plan()
+            },
+        );
+        send(s, Msg::List(true));
+    });
+    let step = Step {
+        up: 1204,
+        up_of: 1204,
+        down: 6114,
+        down_of: 18_390,
+        bad: 2,
+    };
+    check_cases("service-syncing", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Immich, true, &files);
+        s.servers.set([1; 16], Doing::Files(step));
+    });
+    let bad = |name: &str, why| Bad {
+        name: name.into(),
+        why,
+    };
+    let did = Did {
+        step: Step {
+            down: 18_390,
+            ..step
+        },
+        bad: vec![
+            bad("IMG_0231.HEIC", Why::Damaged),
+            bad("رحلة.jpg", Why::Unreadable),
+        ],
+        ..Did::default()
+    };
+    check_cases("service-done", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Immich, true, &files);
+        s.servers.set_did(&[1; 16], did.clone());
+    });
+    check_cases("service-left-out", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Immich, true, &files);
+        s.servers.set_did(&[1; 16], did.clone());
+        send(s, Msg::Bad(true));
+    });
+    check_cases("service-deletes-wait", &cases[..1], &[1.0], |s| {
+        connected(s, ServerKind::Immich, true, &files);
+        s.servers.set([1; 16], Doing::Waiting(312));
+    });
+    check_cases("service-leave", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Immich, true, &files);
+        s.servers.leaving = Some(Leaving {
+            source: [1; 16],
+            copies: (18_390, 95 << 30),
+            trash: false,
+        });
+    });
+    check_cases("service-runs-music", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Music, true, &look);
+    });
+    check_cases("sources-connected", &cases, &[1.0], |s| {
+        connected(s, ServerKind::Immich, true, &look);
+        send(s, Msg::Page(None));
     });
     check_cases("sources-down", &cases, &[1.0], |s| {
-        connected(s, Doing::Failed(Fault::Unreachable(String::new())));
-    });
-    check_cases("sources-leave", &cases, &[1.0], |s| {
-        connected(s, Doing::Nothing);
-        send(s, Msg::AskDisconnect([1; 16]));
+        connected(s, ServerKind::Immich, true, &look);
+        let down = Fault::Unreachable(String::new());
+        s.servers.set([1; 16], Doing::Failed(down));
+        send(s, Msg::Page(None));
     });
 }

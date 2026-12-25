@@ -2,11 +2,11 @@
 //! What the rest of the app asks of a server, whichever kind it is: its items for the library's sync, its
 //! pictures, where a film or a song plays from, a heart. All of it blocks: worker threads'.
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
+use std::sync::{OnceLock, RwLock};
 
 use lucidra_core::remote::{ItemId, Page, Remote, Song, Source};
-use lucidra_library::remote::{Fetched, PICTURES, Pictures, Server as Photos, Shelf, Sync, songs};
+use lucidra_library::remote::{Fetched, PICTURES, Pictures, Server as Photos, Sync, songs};
 use lucidra_player::Pieces;
 use lucidra_player::tags::{Art, Tags};
 use lucidra_sources::immich::{Immich, Size};
@@ -114,8 +114,20 @@ pub fn played(path: &Path, whole: bool) -> bool {
     told().is_some()
 }
 
-/// Tells the server of a heart, on or off; whether it agreed.
+/// The servers whose items' hearts stay on this computer.
+static OWN_HEARTS: RwLock<Vec<Source>> = RwLock::new(Vec::new());
+
+pub(super) fn keep_hearts(of: Vec<Source>) {
+    *OWN_HEARTS.write().unwrap_or_else(|e| e.into_inner()) = of;
+}
+
+/// Tells the server of a heart, on or off; whether it agreed (one that is not to be told does).
 pub fn heart(source: &Source, items: &[ItemId], on: bool) -> bool {
+    let own = OWN_HEARTS.read().unwrap_or_else(|e| e.into_inner());
+    if own.contains(source) {
+        return true;
+    }
+    drop(own);
     let Some(server) = open::server(source) else {
         return false;
     };
@@ -144,8 +156,10 @@ pub(super) fn kind(c: &Client) -> ServerKind {
 
 pub(super) fn client(g: &Given) -> Client {
     match g.kind {
-        ServerKind::Immich => Client::Photos(Immich::new(&g.at, &g.key)),
-        ServerKind::Music => Client::Music(Subsonic::new(&g.at, &g.user, &g.key)),
+        ServerKind::Immich => Client::Photos(Immich::new(&g.at, &g.key).trusting(g.trusted)),
+        ServerKind::Music => {
+            Client::Music(Subsonic::new(&g.at, &g.user, &g.key).trusting(g.trusted))
+        }
     }
 }
 
@@ -157,27 +171,6 @@ pub(super) fn account(kind: ServerKind, source: &Source) -> String {
         ServerKind::Music => "Music",
     };
     format!("{kind} {}", remote::hex(source))
-}
-
-fn who(c: &Client) -> Result<Server, Trouble> {
-    match c {
-        Client::Photos(c) => c.check(),
-        Client::Music(c) => c.check(),
-    }
-    .map_err(Trouble::Server)
-}
-
-/// Asks who the server is.
-pub(super) fn check(g: Given) -> Result<Server, Trouble> {
-    who(&client(&g))
-}
-
-/// Asks who the server is, then keeps its key.
-pub(super) fn connect(g: Given) -> Result<(Server, Link), Trouble> {
-    let link = client(&g);
-    let server = who(&link)?;
-    keys::save(&account(g.kind, &server.source), &g.key).map_err(|_| Trouble::Keyring)?;
-    Ok((server, Link(Arc::new(link))))
 }
 
 /// Immich as the library's sync knows a server (the library itself has no way to the network).
@@ -247,16 +240,16 @@ impl songs::Server for Records<'_> {
 
 pub(super) fn sync(
     server: &Client,
-    source: Source,
-    data: &Path,
-    cache: &Path,
-    shelf: &Shelf,
-    stop: &AtomicBool,
+    ask: &super::job::Ask,
+    home: &super::job::Home,
 ) -> Result<Synced, Stopped> {
+    let source = ask.source;
     let step = &mut |step| {
         STEPS.send(Msg::Step(source, step));
-        !stop.load(Ordering::Relaxed)
+        !ask.stop.load(Ordering::Relaxed)
     };
+    let (data, cache, shelf) = (&home.data, &home.cache, &home.shelf);
+    let (hearts, shown) = (ask.hearts, ask.shown);
     match server {
         Client::Photos(c) => Sync {
             server: &Album(c, source),
@@ -264,6 +257,8 @@ pub(super) fn sync(
             data,
             cache,
             shelf,
+            hearts,
+            shown,
         }
         .run(step),
         Client::Music(c) => songs::Sync {
@@ -272,6 +267,8 @@ pub(super) fn sync(
             data,
             cache,
             shelf,
+            hearts,
+            shown,
         }
         .run(step),
     }

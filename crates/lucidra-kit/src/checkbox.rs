@@ -15,7 +15,7 @@ const BOX: f32 = 16.0;
 
 /// The check box with `label`; a press sends `on_press` (the host flips the value).
 pub fn checkbox<'a, Message: Clone + 'a>(
-    label: &'a str,
+    label: impl iced::widget::text::IntoFragment<'a>,
     checked: bool,
     on_press: Message,
 ) -> Element<'a, Message> {

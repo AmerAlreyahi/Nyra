@@ -56,9 +56,10 @@ pub(crate) enum Write {
     /// The server's items are welcome: its root is made, and its number answered (as `Answer::root`). The
     /// writes below name that number: a root's is never given again, so what a sync still brings after the
     /// server was disconnected (or connected anew) finds no root and is refused.
-    Open(Source),
+    /// Not made before, its items show, or (`false`) wait until they are shown.
+    Open(Source, bool),
     /// The same for a music server.
-    OpenMusic(Source),
+    OpenMusic(Source, bool),
     /// (`false`: the hearts here stay as they are)
     Put(i64, Source, Vec<Asset>, bool),
     Songs(i64, Source, Vec<Song>, bool),
@@ -125,13 +126,13 @@ impl Shelf {
 pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> rusqlite::Result<()> {
     let nothing = |()| Done::default();
     let done = match w {
-        Write::Open(_) | Write::OpenMusic(_) => {
-            let (path, kind, s) = match &w {
-                Write::OpenMusic(s) => (remote::music_root(s), "subsonic", s),
-                Write::Open(s) => (remote::root(s), "immich", s),
+        Write::Open(..) | Write::OpenMusic(..) => {
+            let (path, kind, s, shown) = match &w {
+                Write::OpenMusic(s, on) => (remote::music_root(s), "subsonic", s, *on),
+                Write::Open(s, on) => (remote::root(s), "immich", s, *on),
                 _ => unreachable!("matched above"),
             };
-            writer.open_server(&path, kind, s).map(|root| Done {
+            writer.open_server(&path, kind, s, shown).map(|root| Done {
                 root,
                 ..Done::default()
             })
@@ -184,11 +185,18 @@ pub(crate) fn root_id(conn: &Connection, s: &Source) -> rusqlite::Result<Option<
 }
 
 impl Writer {
-    fn open_server(&mut self, path: &Path, kind: &str, s: &Source) -> rusqlite::Result<i64> {
+    fn open_server(
+        &mut self,
+        path: &Path,
+        kind: &str,
+        s: &Source,
+        shown: bool,
+    ) -> rusqlite::Result<i64> {
         // (`smart = 0`: no tagging, faces or sidecars for what is not on this computer)
         self.conn().execute(
-            "INSERT OR IGNORE INTO roots(path, kind, added_at, updated_at, smart) VALUES(?1, ?3, ?2, ?2, 0)",
-            params![pathbytes::to_bytes(path), db::now_ms(), kind],
+            "INSERT OR IGNORE INTO roots(path, kind, added_at, updated_at, smart, enabled) \
+             VALUES(?1, ?3, ?2, ?2, 0, ?4)",
+            params![pathbytes::to_bytes(path), db::now_ms(), kind, shown],
         )?;
         root_id(self.conn(), s)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
@@ -451,13 +459,15 @@ pub struct Sync<'a, S: Server> {
     pub shelf: &'a Shelf,
     /// The hearts are the server's; else the ones here stay.
     pub hearts: bool,
+    /// A server new to the catalog shows its items at once.
+    pub shown: bool,
 }
 
 impl<S: Server> Sync<'_, S> {
     /// Brings the catalog up to date with the server (AC-IMM-5, AC-IMM-6). Blocking, on a thread of its own.
     /// `step` hears how far it is and answers whether to go on.
     pub fn run(&self, step: &mut dyn FnMut(Step) -> bool) -> Result<Synced, Stopped<S::Fault>> {
-        let root = self.write(Write::Open(self.source))?.root;
+        let root = self.write(Write::Open(self.source, self.shown))?.root;
         let since = last_sync(&self.read()?, &self.source)
             .map_err(|_| Stopped::Catalog)?
             .and_then(|t| t.parse().ok());

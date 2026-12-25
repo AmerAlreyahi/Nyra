@@ -50,13 +50,15 @@ pub struct Sync<'a, S: Server> {
     pub shelf: &'a Shelf,
     /// The hearts are the server's; else the ones here stay.
     pub hearts: bool,
+    /// A server new to the catalog shows its songs at once.
+    pub shown: bool,
 }
 
 impl<S: Server> Sync<'_, S> {
     /// Brings the catalog up to date with the server (AC-SUB-2). Blocking, on a thread of its own. `step`
     /// hears how far it is and answers whether to go on.
     pub fn run(&self, step: &mut dyn FnMut(Step) -> bool) -> Result<Synced, Stopped<S::Fault>> {
-        let root = self.write(Write::OpenMusic(self.source))?.root;
+        let root = self.write(Write::OpenMusic(self.source, self.shown))?.root;
         let conn = db::open_reader(self.data).map_err(|_| Stopped::Catalog)?;
         let last = last_sync(&conn, &self.source).map_err(|_| Stopped::Catalog)?;
         let state = self.server.state().map_err(Stopped::Server)?;

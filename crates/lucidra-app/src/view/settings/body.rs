@@ -31,16 +31,19 @@ pub(super) fn page_content<'a>(
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let name = (settings_search::page_name(page))(s);
-    let head = container(
-        column![
+    let own = (state.servers.page).filter(|_| page == SettingsPage::Sources);
+    let title: Element<'a, Message> = match own {
+        // (a service's own page, over the list of them)
+        Some(kind) => service_page::head(state, kind, s),
+        None => column![
             text::text(PAGE_TITLE, name),
             lines(sub(LEAD, lead_of(page, s)))
         ]
         .spacing(4)
-        .align_x(dir::start()),
-    )
-    .width(Fill)
-    .padding(Padding {
+        .align_x(dir::start())
+        .into(),
+    };
+    let head = container(title).width(Fill).padding(Padding {
         top: 24.0,
         right: PAGE_X,
         bottom: 0.0,
@@ -52,7 +55,10 @@ pub(super) fn page_content<'a>(
     let sections: Element<'a, Message> = match page {
         SettingsPage::Appearance => parted(appearance(state, mark, s)),
         SettingsPage::Library => parted(library(state, mark, s)),
-        SettingsPage::Sources => parted(sources(state, mark, s)),
+        SettingsPage::Sources => match state.servers.page {
+            Some(kind) => service_page::service(state, kind, s),
+            None => parted(sources(state, mark, s)),
+        },
         SettingsPage::Player => parted(player(state, mark, s)),
         SettingsPage::Viewer => parted(viewer(state, mark, s)),
         SettingsPage::General => parted(general(state, mark, s)),

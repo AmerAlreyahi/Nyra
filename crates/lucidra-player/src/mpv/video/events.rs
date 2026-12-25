@@ -196,7 +196,10 @@ fn page(core: &Core, api: &ffi::VideoApi, at: &Page) {
     quick::set(core, api, c"file-local-options/user-agent", &agent);
     let open = |from: &Source, first: bool| match from {
         Source::Address(url) => cstring(url),
-        Source::Pieces(file, url) => core.feeds.offer(file, first).unwrap_or_else(|| cstring(url)),
+        Source::Pieces(file, url) => core
+            .feeds
+            .offer(file, first)
+            .unwrap_or_else(|| cstring(url)),
     };
     let picture = open(&at.picture, true);
     if let Some(sound) = &at.sound {

@@ -256,13 +256,13 @@ impl State {
             // (a list that was open over it all took this one)
             Message::EscapeCaptured if lucidra_kit::dropdown::took_escape() => {}
             // (the question first, then the form it is over)
-            Message::Escape | Message::EscapeCaptured if self.servers.leaving.is_some() => {
-                self.servers.leaving = None;
-            }
             Message::Escape | Message::EscapeCaptured
-                if self.servers.form.is_some() && matches!(self.modal, Modal::Settings(_)) =>
+                if !self.find.open()
+                    && self.modal == Modal::Settings(SettingsPage::Sources)
+                    && self.servers.escape().is_some() =>
             {
-                return self.servers_msg(crate::servers::Msg::Cancel);
+                let back = self.servers.escape();
+                return back.map_or(Task::none(), |m| self.servers_msg(m));
             }
             Message::Escape | Message::EscapeCaptured
                 if self.onboarding_open() || self.tour.is_some() =>
@@ -441,7 +441,7 @@ impl State {
             Message::SettingsPage(p) => {
                 self.modal = Modal::Settings(p);
                 self.mark = None;
-                return to_top();
+                return self.servers_msg(crate::servers::Msg::Page(None));
             }
             Message::SettingsSearch(query) => {
                 if matches!(self.modal, Modal::Settings(_)) {

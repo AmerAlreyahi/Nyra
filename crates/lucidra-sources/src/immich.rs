@@ -28,7 +28,10 @@ pub enum Fault {
     /// Any other refusal (the HTTP status).
     Refused(u16),
     /// It shows a certificate nobody vouches for; `changed`: another than the one the user trusted.
-    Certificate { print: Print, changed: bool },
+    Certificate {
+        print: Print,
+        changed: bool,
+    },
     /// It takes a name and password on its web page alone.
     WebLogin,
 }
@@ -359,7 +362,9 @@ impl Immich {
 
 pub(crate) type Answer = ureq::http::Response<ureq::Body>;
 
-pub(crate) fn read<T: DeserializeOwned>(answer: ureq::http::Response<ureq::Body>) -> Result<T, Fault> {
+pub(crate) fn read<T: DeserializeOwned>(
+    answer: ureq::http::Response<ureq::Body>,
+) -> Result<T, Fault> {
     let mut text = Vec::new();
     let mut body = answer.into_body().into_reader().take(LONGEST);
     (body.read_to_end(&mut text)).map_err(|e| Fault::Unreachable(e.to_string()))?;

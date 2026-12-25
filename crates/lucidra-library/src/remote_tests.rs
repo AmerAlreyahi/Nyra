@@ -161,6 +161,7 @@ impl Lib {
             cache: &self.dir.join("cache"),
             shelf: &self.lib.shelf(),
             hearts: true,
+            shown: true,
         }
         .run(step)
     }
@@ -373,14 +374,14 @@ fn ac_imm_3_disconnecting_leaves_nothing_behind() {
         std::fs::write(f, "x").unwrap();
     }
     let shelf = lib.lib.shelf();
-    let root = shelf.ask(Write::Open(S)).unwrap().root;
+    let root = shelf.ask(Write::Open(S, true)).unwrap().root;
     assert!(shelf.close(S, &cache));
     assert!(!here(0, 320).exists() && !here(1, 640).exists() && !here(2, 1280).exists());
     assert!(other.exists(), "another's thumbnail went too");
     // what a sync still brings does not bring the server back, nor after it was connected anew
     assert_eq!(shelf.ask(Write::Put(root, S, vec![], true)), None);
     assert_eq!(shelf.ask(Write::Synced(root, S, "5".into())), None);
-    let anew = shelf.ask(Write::Open(S)).unwrap().root;
+    let anew = shelf.ask(Write::Open(S, true)).unwrap().root;
     assert_ne!(anew, root);
     assert_eq!(shelf.ask(Write::Put(root, S, vec![], true)), None);
     assert!(shelf.close(S, &cache));
@@ -428,7 +429,7 @@ fn ac_imm_5_a_sync_can_be_stopped_and_a_broken_one_is_not_taken_for_whole() {
 fn ac_imm_12_a_hundred_thousand_server_items() {
     let lib = Lib::new("many");
     let shelf = lib.lib.shelf();
-    let root = shelf.ask(Write::Open(S)).unwrap().root;
+    let root = shelf.ask(Write::Open(S, true)).unwrap().root;
     let t = Instant::now();
     for page in 0..100u32 {
         let of = |i: u32| {

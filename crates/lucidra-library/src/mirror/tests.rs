@@ -199,7 +199,9 @@ impl Far for Fake {
     }
 
     fn trash(&self, items: &[ItemId]) -> Result<(), &'static str> {
-        items.iter().for_each(|i| self.edit(*i, |k| k.trashed = true));
+        items
+            .iter()
+            .for_each(|i| self.edit(*i, |k| k.trashed = true));
         Ok(())
     }
 
@@ -266,6 +268,7 @@ impl Bench {
             cache: &self.lib.dir.join("cache"),
             shelf: &self.lib.lib.shelf(),
             hearts: true,
+            shown: true,
         }
         .run(&mut |_| true)
         .unwrap();
@@ -366,7 +369,10 @@ fn ac_sync_1_both_sides_get_what_they_miss_and_nothing_twice() {
     assert_eq!(copies["2026/12/c.jpg"], b"only there!");
     assert_eq!(copies["2026/12/a.jpg"], b"only her!");
     assert_eq!(copies.len(), 2, "{:?}", copies.keys());
-    assert_eq!(b.server.names(), ["a.jpg", "a.jpg", "c.jpg", "other name.jpg"]);
+    assert_eq!(
+        b.server.names(),
+        ["a.jpg", "a.jpg", "c.jpg", "other name.jpg"]
+    );
     let at = fs::metadata(b.copies.join("2026/12/c.jpg")).unwrap();
     let at = at.modified().unwrap().duration_since(std::time::UNIX_EPOCH);
     assert_eq!(at.unwrap().as_secs() as i64, DAY, "the photo's day");
@@ -382,8 +388,12 @@ fn ac_sync_1_both_sides_get_what_they_miss_and_nothing_twice() {
     // the file goes: the server's shows again
     fs::remove_file(b.here.join("a.jpg")).unwrap();
     b.look();
-    b.lib.lib.shelf().twins(S, super::twins(&b.lib.dir, &S).unwrap());
-    b.lib.catalog(|c| c.timeline.len() == 4 && (0..4).any(|i| c.is_remote(i)));
+    b.lib
+        .lib
+        .shelf()
+        .twins(S, super::twins(&b.lib.dir, &S).unwrap());
+    b.lib
+        .catalog(|c| c.timeline.len() == 4 && (0..4).any(|i| c.is_remote(i)));
 }
 
 /// AC-SYNC-4: by default a delete does not travel, and what was deleted does not come back.
@@ -438,7 +448,9 @@ fn ac_sync_5_a_delete_travels_when_asked_and_only_what_was_synced() {
         *items.iter().find(|(_, k)| k.name == name).unwrap().0
     };
     fs::remove_file(b.here.join("a.jpg")).unwrap();
-    b.server.trash(&[id("b.jpg"), id("c.jpg"), id("d.jpg")]).unwrap();
+    b.server
+        .trash(&[id("b.jpg"), id("c.jpg"), id("d.jpg")])
+        .unwrap();
     b.write("c.jpg", b"edited since");
     let plan = b.plan(&choice);
     assert_eq!(sizes(&plan), [1, 0, 2, 1], "{plan:?}");
@@ -498,7 +510,8 @@ fn ac_sync_5_a_list_cut_short_deletes_nothing() {
 fn ac_sync_6_a_run_goes_on_from_where_it_ended() {
     let b = Bench::new("goes-on");
     for n in 0..10u8 {
-        b.server.add(n, &format!("{n}.jpg"), format!("picture {n}").as_bytes());
+        b.server
+            .add(n, &format!("{n}.jpg"), format!("picture {n}").as_bytes());
     }
     b.write("unwanted.jpg", b"?");
     *b.server.lasts.lock().unwrap() = Some(4);
@@ -540,7 +553,8 @@ fn ac_sync_2_nothing_is_replaced_and_names_are_made_safe() {
     b.server.add(2, "a.jpg", b"second");
     b.server.add(3, "../../x.jpg", b"third");
     b.server.add(4, "CON.jpg", b"fourth");
-    b.server.add(5, &format!("{}.jpg", "ص".repeat(200)), b"fifth");
+    b.server
+        .add(5, &format!("{}.jpg", "ص".repeat(200)), b"fifth");
     let there = b.copies.join("2026/12");
     fs::create_dir_all(&there).unwrap();
     fs::write(there.join("a.jpg"), b"the user's own").unwrap();

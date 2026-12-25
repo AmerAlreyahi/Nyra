@@ -14,7 +14,7 @@ mod plan;
 mod run;
 
 pub use ledger::forget;
-pub use plan::twins;
+pub use plan::{copies, twins, twins_changed};
 
 /// A file's SHA-1, what a server compares files by.
 pub type Sum = [u8; 20];
@@ -66,11 +66,7 @@ pub trait Far: Sync {
     fn sum(&self, path: &Path, stop: &dyn Fn() -> bool) -> io::Result<Sum>;
     /// Which of these it has, in their order.
     fn has(&self, sums: &[Sum]) -> Result<Vec<There>, Self::Fault>;
-    fn put(
-        &self,
-        file: &Sent,
-        stop: &(dyn Fn() -> bool + Sync),
-    ) -> Result<ItemId, Self::Fault>;
+    fn put(&self, file: &Sent, stop: &(dyn Fn() -> bool + Sync)) -> Result<ItemId, Self::Fault>;
     /// Writes the item's own file to `to`, no more than `most` bytes of it.
     fn get(
         &self,
