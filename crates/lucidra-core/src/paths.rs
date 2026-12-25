@@ -55,6 +55,21 @@ pub fn root_path(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok().map(plain)
 }
 
+/// [`root_path`] of a folder that may still be made: what is there of it is resolved, the rest is as given.
+pub fn real_path(path: &Path) -> PathBuf {
+    let there = path.ancestors().find_map(|p| Some((p, root_path(p)?)));
+    let real = there.and_then(|(p, real)| {
+        let rest = path.strip_prefix(p).ok()?;
+        // (joining nothing would add a separator)
+        Some(if rest.as_os_str().is_empty() {
+            real
+        } else {
+            real.join(rest)
+        })
+    });
+    real.unwrap_or_else(|| path.to_path_buf())
+}
+
 /// Windows' canonical paths start with `\\?\` (verbatim); shown and stored without it when it is
 /// a plain drive path (`\\?\C:\…`). Elsewhere unchanged.
 pub fn plain(p: PathBuf) -> PathBuf {

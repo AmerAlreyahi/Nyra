@@ -638,7 +638,7 @@ impl State {
                     let went = crate::files::trash_many(all).into_iter();
                     // (told with the answer: nothing hears a sync's steps once no server is left)
                     trashed.extend(went.filter_map(|(p, r)| r.ok().map(|()| p)));
-                    tidy(&copies, &trashed);
+                    tidy(&lucidra_core::paths::real_path(&copies), &trashed);
                 }
                 lucidra_library::mirror::forget(&data, &source);
             }

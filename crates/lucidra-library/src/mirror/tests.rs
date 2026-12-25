@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use lucidra_core::remote::{Asset, Page};
 
+use lucidra_core::paths::real_path;
+
 use super::*;
 use crate::Cmd;
 use crate::remote::tests::Lib;
@@ -397,6 +399,34 @@ fn ac_sync_1_both_sides_get_what_they_miss_and_nothing_twice() {
         .catalog(|c| c.timeline.len() == 4 && (0..4).any(|i| c.is_remote(i)));
 }
 
+/// AC-SYNC-1: a folder chosen by a link (or by Windows' short name) is the folder it leads to: the library knows its
+/// files by their real place, and none of them went up. The copies' folder is still to be made.
+#[cfg(unix)]
+#[test]
+fn ac_sync_1_a_folder_chosen_by_a_link() {
+    let mut b = Bench::new("link");
+    let link = b.lib.dir.join("link");
+    std::os::unix::fs::symlink(&b.lib.dir, &link).unwrap();
+    (b.here, b.copies) = (link.join("Pictures"), link.join("Immich"));
+    b.write("a.jpg", b"only here");
+    b.server.add(1, "c.jpg", b"only there!");
+    let did = b.go(&b.both());
+    assert_eq!((did.step.up, did.step.down, did.bad), (1, 1, vec![]));
+    let again = b.plan(&b.both());
+    assert!(again.is_empty(), "{again:?}");
+    // and a delete there is a delete of the copy
+    b.server
+        .items
+        .lock()
+        .unwrap()
+        .retain(|_, k| k.name != "c.jpg");
+    let choice = Choice {
+        deletes: true,
+        ..b.both()
+    };
+    assert_eq!(sizes(&b.plan(&choice)), [0, 0, 1, 0]);
+}
+
 /// AC-SYNC-4: by default a delete does not travel, and what was deleted does not come back.
 #[test]
 fn ac_sync_4_a_delete_stays_on_its_side() {
@@ -459,7 +489,10 @@ fn ac_sync_5_a_delete_travels_when_asked_and_only_what_was_synced() {
     b.write("b.jpg", b"b.jpX");
     let (did, end) = b.mirror(&choice, |m| m.run(plan, &|_| {}));
     assert_eq!(end, Ok(()));
-    assert_eq!(did.trashed_here, [b.copies.join("2026/12/d.jpg")]);
+    assert_eq!(
+        did.trashed_here,
+        [real_path(&b.copies.join("2026/12/d.jpg"))]
+    );
     assert_eq!(did.trashed_there, 1);
     assert_eq!(files(&b.here).len(), 2);
     assert_eq!(b.server.names(), ["c.jpg"], "the edited one went up");
@@ -547,7 +580,7 @@ fn ac_sync_6_a_run_goes_on_from_where_it_ended() {
     *b.room.lock().unwrap() = Some(100 << 20);
     let plan = b.plan(&b.both());
     let (_, end) = b.mirror(&b.both(), |m| m.run(plan, &|_| {}));
-    assert_eq!(end, Err(Halt::Full(b.copies.clone())));
+    assert_eq!(end, Err(Halt::Full(real_path(&b.copies))));
     assert_eq!(files(&b.copies).len(), 9);
 }
 

@@ -74,6 +74,10 @@ impl<F: Far> Mirror<'_, F> {
         plan: Plan,
         tell: &(dyn Fn(Step) + Sync),
     ) -> (Did, Result<(), Halt<F::Fault>>) {
+        self.really(|m| m.ran(plan, tell))
+    }
+
+    fn ran(&self, plan: Plan, tell: &(dyn Fn(Step) + Sync)) -> (Did, Result<(), Halt<F::Fault>>) {
         let ledger = match Ledger::open(self.data, &self.source) {
             Ok(l) => l,
             Err(_) => return (Did::default(), Err(Halt::Catalog)),

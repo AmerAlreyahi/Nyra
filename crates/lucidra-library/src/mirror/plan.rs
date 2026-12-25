@@ -5,12 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use lucidra_core::paths::real_path;
 use lucidra_core::remote::{self, ItemId, Source};
 use rusqlite::Connection;
 
 use super::here::{self, Local, Stat, each, is_gone, stat};
 use super::ledger::{Ledger, Line};
-use super::{Far, Halt, Item, Mirror, Plan, Sum, Take, There, Twins, Up};
+use super::{Far, Halt, Item, Mirror, Near, Plan, Sum, Take, There, Twins, Up};
 use crate::db;
 
 /// Checksums asked about at once.
@@ -30,6 +31,24 @@ impl<F: Far> Mirror<'_, F> {
 
     /// What a run would do now.
     pub fn plan(&self) -> Result<Plan, Halt<F::Fault>> {
+        self.really(|m| m.planned())
+    }
+
+    /// `f` with the chosen folders as the library has them: one reached by a link, or by Windows' short name, would
+    /// hold none of its files.
+    pub(super) fn really<T>(&self, f: impl FnOnce(&Mirror<'_, F>) -> T) -> T {
+        let mut choice = self.choice.clone();
+        for at in choice.up.iter_mut().chain(&mut choice.down) {
+            *at = real_path(at);
+        }
+        f(&Mirror {
+            choice: &choice,
+            near: Near { ..self.near },
+            ..*self
+        })
+    }
+
+    fn planned(&self) -> Result<Plan, Halt<F::Fault>> {
         let conn = db::open_reader(self.data).map_err(catalog)?;
         let ledger = Ledger::open(self.data, &self.source).map_err(catalog)?;
         let songs = is_music(&conn, &self.source).map_err(catalog)?;
