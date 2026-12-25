@@ -41,6 +41,11 @@ fn ac_lk_1_a_link_that_plays_is_written_down() {
     let links = &s.settings.video.links;
     assert_eq!((links.len(), links[0].secs, links[1].secs), (2, 724, 0));
     assert_eq!(links[1].title, "live.mp3");
+    // (again after something else: the first of the list again)
+    plays(&mut s, "/films/a.mkv", Some(60.0));
+    plays(&mut s, LIVE, None);
+    let links = &s.settings.video.links;
+    assert_eq!((links.len(), &*links[0].address), (2, LIVE));
 }
 
 /// AC-LK-3, AC-LK-4, AC-LK-5: the heart, the menu, the switch.

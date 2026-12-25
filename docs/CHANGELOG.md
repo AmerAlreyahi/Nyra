@@ -7,6 +7,14 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 ## [Unreleased]
 
 ### Added
+- **Choose where it comes from** (`docs/specs/source-filter.md`): with a server connected, Timeline, Videos, Favorites and
+  Music have a button that shows everything, only this computer, or only that server, with how many each has.
+- **Films and series have a page of their own** (`docs/specs/films.md`): by their posters, with what you left half way,
+  seasons, episodes and what you have watched. Nyra knows them by their names (`S01E04`, `Title (2024)`), by the notes
+  beside them, or because you say so: right-click a folder or a video. Nothing is looked up on the internet.
+- **The links you opened** (`docs/specs/links.md`) stand at the top of Videos, with a heart to keep one. The list stays on
+  this computer, never holds an address with a password or a key in it, and can be turned off in Settings › Player.
+- **The length of MKV, WebM and AVI videos** shows on their tiles.
 - **Your own Immich server** (Settings › Sources, `docs/specs/immich.md`): its photos and videos stand among
   yours with a small server sign, with their hearts, dates and places in the Folders page. Films stream,
   photos open with the server's preview first. Your key stays in the system's keyring. Immich 2.0 or newer.
@@ -162,6 +170,10 @@ OLED; 10 languages including Arabic (right to left). Builds are not code-signed 
   controls everyone knows (back, previous / next, zoom ±, the info panel's ×).
 
 ### Fixed
+- A film that is over before its first picture (a damaged file, a web server that cannot give a part of one) says that it
+  cannot play; it left a black window.
+- A folder reached by a link or by Windows' short name syncs all its files.
+- The Folders page in a narrow window: its words stood on each other.
 - A playlist file dropped on the window was ignored.
 - Settings rows lost their names in the smallest window.
 - Esc closes an open list first, and only then Settings.
