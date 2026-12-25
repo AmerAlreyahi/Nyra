@@ -50,51 +50,51 @@ impl Video {
     }
 }
 
-/// The address is no address, or lets in whoever has it: a name and a password, a key, a signature.
+/// The address is no address, or may let in whoever has it: a name and a password, a key, a signature. Not sure is a
+/// yes: what is asked for in it has to be known as harmless, by its name and its size.
 fn has_secret(address: &str) -> bool {
+    const HARMLESS: [&str; 14] = [
+        "t", "start", "end", "quality", "q", "res", "bitrate", "format", "lang", "hl", "v", "list",
+        "channel", "autoplay",
+    ];
     let rest = address.split_once("://").map_or("", |(_, r)| r);
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     if host.is_empty() || host.contains('@') {
         return true;
     }
-    let (path, asked) = rest.split_at(rest.find(['?', '#']).unwrap_or(rest.len()));
-    let secret = |part: &str| {
-        let name = part
-            .split('=')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        // (whole short names; the long ones wherever they stand: "access_token", "x-amz-signature")
-        [
-            "key", "sig", "pw", "pwd", "pass", "user", "auth", "hash", "sid", "jwt", "code",
-        ]
-        .contains(&&*name)
-            || [
-                "token",
-                "secret",
-                "passw",
-                "signature",
-                "credential",
-                "username",
-                "api_key",
-                "apikey",
-                "session",
-                "policy",
-                "hdnts",
-            ]
-            .iter()
-            .any(|s| name.contains(s))
-    };
-    if !crate::tube::is_youtube(address) && asked.split(['?', '#', '&', ';']).any(secret) {
-        return true;
+    if crate::tube::is_youtube(address) {
+        return false;
     }
-    // (television by subscription: ".../name/password/1234.ts")
-    let parts: Vec<&str> = path.split('/').skip(1).collect();
+    let (path, asked) = rest.split_at(rest.find(['?', '#']).unwrap_or(rest.len()));
+    let harmless = |part: &str| {
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        HARMLESS.contains(&&*name.to_ascii_lowercase()) && value.len() <= 16
+    };
+    let mut asked = asked.split(['?', '#', '&', ';']).filter(|p| !p.is_empty());
+    let parts: Vec<&str> = path.split('/').skip(1).filter(|p| !p.is_empty()).collect();
+    // (a key in the path: a long run of letters and figures, or "name=value")
+    let key = |p: &str| {
+        let run = p
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .max_by_key(|r| r.len())
+            .unwrap_or_default();
+        let both =
+            run.bytes().any(|b| b.is_ascii_digit()) && run.bytes().any(|b| b.is_ascii_alphabetic());
+        p.contains(['=', ';', '%']) || (run.len() >= 16 && both) || run.len() >= 32
+    };
+    // (television by subscription: ".../name/password/1234.ts", "/live/name/password/...")
     let number = |p: &str| {
         let stem = p.split('.').next().unwrap_or_default();
         !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit())
     };
-    matches!(parts[..], [_, _, last] | [_, _, _, last] if number(last))
+    let numbered = (parts.iter().enumerate())
+        .any(|(i, p)| number(p) && parts[..i].iter().filter(|p| !number(p)).count() >= 2);
+    let kind =
+        |p: &&&str| ["live", "movie", "series", "timeshift"].contains(&&*p.to_ascii_lowercase());
+    let subscribed = (parts.iter())
+        .position(|p| kind(&p))
+        .is_some_and(|i| parts.len() - i > 2);
+    asked.any(|p| !harmless(p)) || parts.iter().any(|p| key(p)) || numbered || subscribed
 }
 
 /// Entries that do not read are left out, and one bad entry never costs the file.

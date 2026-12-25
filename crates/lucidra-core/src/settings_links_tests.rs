@@ -37,6 +37,14 @@ fn ac_lk_4_what_is_never_written() {
         "https://a.org/x.mp4#access_token=abc",
         "http://tv.example.com:8080/me/secret/1234.ts",
         "http://tv.example.com/live/me/secret/1234.m3u8",
+        "http://tv.example.com/live//me/secret/news.m3u8",
+        "http://tv.example.com/a/b/c/d/1234",
+        "https://a.org/x.m3u8?%74oken=abc",
+        "https://a.org/x.m3u8?wmsAuthSign=abc",
+        "https://a.org/x.m3u8?md5=abc&expires=1",
+        "https://a.org/x.m3u8?q=0123456789abcdef0",
+        "https://a.org/hls/token=abc/x.m3u8",
+        "https://a.org/hls/8f14e45fceea167a5a36dedd4bea2543/x.m3u8",
     ] {
         v.opened(link(secret));
         assert!(v.links.is_empty(), "{secret}");
@@ -46,6 +54,9 @@ fn ac_lk_4_what_is_never_written() {
         "https://a.org/radio/live.mp3",
         "https://a.org/watch.m3u8?quality=high",
         "https://a.org/2024/05/film.mp4",
+        "https://a.org/2024/05/01.mp4",
+        "https://stream.example.com/coast_radio-128",
+        "https://a.org/live/coast.m3u8",
     ] {
         v.opened(link(fine));
         assert_eq!(v.links[0].address, fine);
