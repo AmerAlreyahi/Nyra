@@ -13,7 +13,7 @@ use lucidra_app::music_filter::{self, Field};
 use lucidra_kit::testing::Direction;
 
 use common::goldens::{self, SIZE};
-use common::music_filters::{answer, ask, send, state, typed, warm};
+use common::music_filters::{answer, ask, send, state, typed, warm, with_playlists};
 
 fn check(name: &str, prepare: impl Fn(&mut State)) {
     goldens::check("music-filters", "music-filters", name, state, |s| {
@@ -63,6 +63,19 @@ fn ac_mf_5_golden_arabic_values() {
     check("arabic", |s| {
         ask(s, music_filter::Msg::Toggle(Field::Genre, "طرب".into()));
         ask(s, music_filter::Msg::Open(Field::Artist));
+    });
+}
+
+/// AC-SUB-6: a music server's playlists have a chip; one that is ticked shows its songs in its own order.
+#[test]
+fn ac_sub_6_golden_playlist() {
+    check("playlist", |s| {
+        with_playlists(s);
+        ask(
+            s,
+            music_filter::Msg::Toggle(Field::Playlist, "Rainy drive".into()),
+        );
+        ask(s, music_filter::Msg::Open(Field::Playlist));
     });
 }
 
@@ -127,6 +140,7 @@ fn live_click(s: &mut State, f: Field) {
 fn ac_fd_1_another_chip_switches_in_one_press() {
     for rtl in [false, true] {
         let mut s = state();
+        with_playlists(&mut s);
         if rtl {
             s.settings.appearance.language = "ar".into();
         }
@@ -191,5 +205,55 @@ fn ac_ll_6_golden_german_and_french() {
             &[("daylight", 24), ("sapphire", 24)],
             &[Direction::Ltr],
         );
+    }
+}
+
+/// The filters all stay in reach in the narrowest window (found 2026-12-25: the last ones were cut off at the
+/// page's end): the row goes on in a second line.
+#[test]
+fn bug_every_filter_is_in_reach_in_a_narrow_window() {
+    use lucidra_kit::testing::{self, ThemeId};
+    for (width, rtl) in [
+        (720.0, false),
+        (720.0, true),
+        (1280.0, false),
+        (1280.0, true),
+    ] {
+        let mut s = state();
+        with_playlists(&mut s);
+        ask(
+            &mut s,
+            music_filter::Msg::Toggle(Field::Playlist, "Rainy drive".into()),
+        );
+        s.window_size = iced::Size::new(width, 640.0);
+        s.settings.appearance.language = if rtl { "ar" } else { "en" }.into();
+        // (the change of view is over)
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(9)));
+        let _dir = lucidra_kit::dir::scope(rtl);
+        let dir = if rtl { Direction::Rtl } else { Direction::Ltr };
+        let theme = ThemeId::Sapphire.theme();
+        let view = || lucidra_app::view::view(&s);
+        let _ = testing::render_rgba_in(view, s.window_size, 1.0, theme, dir);
+        let m = &s.library.music;
+        let page = m.page.get();
+        let chips = Field::ALL.map(|f| m.chips[f.index()].get());
+        for (i, c) in chips.iter().enumerate() {
+            let inside = c.x >= page.x && c.x + c.width <= page.x + page.width;
+            assert!(
+                inside && c.width > 40.0,
+                "{width} rtl {rtl}: chip {i} {c:?} in {page:?}"
+            );
+            let over = |o: &iced::Rectangle| c.intersection(o).is_some();
+            assert!(!chips[..i].iter().any(over), "{width} rtl {rtl}: chip {i}");
+        }
+        let mut tops: Vec<i32> = chips.iter().map(|c| c.y as i32).collect();
+        tops.dedup();
+        assert_eq!(
+            tops.len() > 1,
+            width < 1000.0,
+            "{width} rtl {rtl}: {tops:?}"
+        );
+        // (it begins where the page's words begin: at the right in Arabic)
+        assert_eq!(chips[0].x > page.center_x(), rtl);
     }
 }

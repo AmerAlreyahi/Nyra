@@ -13,6 +13,8 @@ const S: Source = [0x5b; 16];
 struct Fake {
     songs: RefCell<Vec<Song>>,
     hearts: RefCell<Vec<ItemId>>,
+    lists: RefCell<Vec<Playlist>>,
+    lists_read: Cell<u32>,
     state: RefCell<Option<&'static str>>,
     /// It says it has this many more than it shows.
     hides: Cell<u64>,
@@ -35,6 +37,20 @@ impl Server for Fake {
 
     fn hearts(&self) -> Result<Vec<ItemId>, &'static str> {
         Ok(self.hearts.borrow().clone())
+    }
+
+    fn playlists(&self) -> Result<Vec<Playlist>, &'static str> {
+        let bare = |p: &Playlist| Playlist {
+            songs: None,
+            ..p.clone()
+        };
+        Ok(self.lists.borrow().iter().map(bare).collect())
+    }
+
+    fn playlist(&self, id: &str) -> Result<Option<Vec<ItemId>>, &'static str> {
+        self.lists_read.set(self.lists_read.get() + 1);
+        let all = self.lists.borrow();
+        Ok(all.iter().find(|p| p.id == id).unwrap().songs.clone())
     }
 }
 
@@ -176,9 +192,71 @@ fn ac_sub_2_a_server_that_shows_less_than_it_has_loses_nothing_here() {
     );
 }
 
+fn list(id: &str, name: &str, stamp: Option<&str>, songs: &[u8]) -> Playlist {
+    Playlist {
+        id: id.into(),
+        name: name.into(),
+        stamp: stamp.map(Into::into),
+        songs: Some(songs.iter().map(|&n| [n; 16]).collect()),
+    }
+}
+
+/// The playlists of a catalog: name and the titles of the songs.
+fn lists(cat: &crate::Catalog) -> Vec<(String, Vec<String>)> {
+    let title = |&i: &u32| cat.songs[i as usize].title.clone().unwrap().into();
+    (cat.playlists.iter())
+        .map(|p| (p.name.to_string(), p.songs.iter().map(title).collect()))
+        .collect()
+}
+
+#[test]
+fn ac_sub_6_playlists_keep_their_order_and_follow_the_server() {
+    let (l, server) = (Lib::new("lists"), five());
+    // (9: a song the catalog does not have; 4 twice; one with no song here does not show)
+    *server.lists.borrow_mut() = vec![
+        list("p1", "Rain", Some("a"), &[4, 1, 9, 4, 3]),
+        list("p2", "Calm", None, &[2]),
+        list("p3", "Nothing", Some("a"), &[]),
+        Playlist {
+            id: "p4".into(),
+            name: "Gone meanwhile".into(),
+            ..Playlist::default()
+        },
+    ];
+    sync(&l, &server).unwrap();
+    let want = |name: &str, songs: &[u8]| {
+        let songs = songs.iter().map(|n| format!("Tone {n}")).collect();
+        (name.to_string(), songs)
+    };
+    let cat = l.catalog(|c| c.playlists.len() == 2);
+    assert_eq!(lists(&cat), [want("Calm", &[2]), want("Rain", &[4, 1, 3])]);
+    // the one that says it is the same is not read again; its new name is taken, and a song it always had comes in
+    let read = server.lists_read.get();
+    server.lists.borrow_mut()[0].name = "Rain, long".into();
+    server.lists.borrow_mut().truncate(2);
+    server.songs.borrow_mut().push(song(9, "Sea", "Deep"));
+    *server.state.borrow_mut() = Some("two");
+    sync(&l, &server).unwrap();
+    assert_eq!(
+        server.lists_read.get(),
+        read + 1,
+        "only the one without a stamp"
+    );
+    let cat = l.catalog(|c| c.audio == 6 && c.playlists.iter().any(|p| &*p.name == "Rain, long"));
+    assert_eq!(lists(&cat)[1], want("Rain, long", &[4, 1, 9, 3]));
+    // changed, and one that left
+    *server.lists.borrow_mut() = vec![list("p1", "Rain", Some("b"), &[5, 4])];
+    sync(&l, &server).unwrap();
+    let cat = l.catalog(|c| c.playlists.len() == 1);
+    assert_eq!(lists(&cat), [want("Rain", &[5, 4])]);
+    assert!(l.lib.shelf().show(S, false));
+    l.catalog(|c| c.playlists.is_empty() && c.audio == 0);
+}
+
 #[test]
 fn ac_sub_9_disconnecting_leaves_no_song() {
     let (l, server) = (Lib::new("songs-gone"), five());
+    *server.lists.borrow_mut() = vec![list("p", "P", None, &[1])];
     sync(&l, &server).unwrap();
     l.catalog(|c| c.audio == 5);
     assert!(l.lib.shelf().show(S, false));
@@ -186,7 +264,7 @@ fn ac_sub_9_disconnecting_leaves_no_song() {
     assert!(l.lib.shelf().close(S, &l.dir.join("cache")));
     let conn = db::open_reader(&l.dir).unwrap();
     let left = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-    for table in ["assets", "asset_paths", "roots", "search_fts"] {
+    for table in ["assets", "asset_paths", "roots", "search_fts", "playlists"] {
         assert_eq!(left(&format!("SELECT count(*) FROM {table}")), 0, "{table}");
     }
     assert_eq!(

@@ -339,6 +339,8 @@ pub struct Player {
     pending: Option<Pending>,
     /// The current file is loaded in the engine (between `Started` and its end).
     loaded: bool,
+    /// How many times a song has started (the same one again too).
+    pub starts: u64,
     pub paused: bool,
     /// The queue played to its end (repeat off).
     pub ended: bool,
@@ -389,6 +391,7 @@ impl Default for Player {
             generation: 0,
             pending: None,
             loaded: false,
+            starts: 0,
             paused: true,
             ended: false,
             position: 0.0,

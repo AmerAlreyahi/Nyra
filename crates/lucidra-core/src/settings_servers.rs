@@ -26,6 +26,8 @@ pub struct Server {
     pub user: String,
     /// Its items show in the library.
     pub shown: bool,
+    /// It is told what is played of it (a music server; off until the user turns it on).
+    pub tell: bool,
 }
 
 impl Default for Server {
@@ -36,6 +38,7 @@ impl Default for Server {
             source: String::new(),
             user: String::new(),
             shown: true,
+            tell: false,
         }
     }
 }

@@ -200,13 +200,23 @@ pub const MIGRATIONS: &[&str] = &[
     // by the next scan.
     "UPDATE asset_paths SET rekey = 1
         WHERE asset_id IN (SELECT id FROM assets WHERE is_screenshot = 1);",
+    // 13: a music server's playlists (docs/specs/music-servers.md). `songs`: the assets' ids (32 bytes each) in
+    // the playlist's order, whether or not the catalog has them (yet). They go with their root.
+    "CREATE TABLE playlists(
+        root_id INT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        stamp TEXT,
+        songs BLOB NOT NULL,
+        PRIMARY KEY(root_id, id)) WITHOUT ROWID;",
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
 /// then set `user_version`; the next open migrates them forward). Newer migrations are undone
-/// first (10: sort_date; 9: trash; 8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
+/// first (13: playlists; 10: sort_date; 9: trash; 8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE playlists;
     DROP TRIGGER paths_sort_del;
     DROP TRIGGER paths_sort_upd;
     DROP TRIGGER paths_sort_ins;

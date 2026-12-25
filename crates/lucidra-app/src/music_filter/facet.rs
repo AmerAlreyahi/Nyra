@@ -2,7 +2,7 @@
 //! A chip's checklist (AC-MF-1): every value of one field with the number of songs that have it
 //! under the *other* filters ("counts reflect the other active filters"), so ticking Artist
 //! shows the albums of those artists only.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lucidra_library::Catalog;
 
@@ -37,10 +37,25 @@ pub fn facet(f: &Filter, cat: &Catalog, field: Field) -> Facet {
                     *by_format.entry(e.to_ascii_uppercase()).or_default() += 1;
                 }
             }
-            Field::Year => {}
+            Field::Year | Field::Playlist => {}
         }
     }
     let mut rows: Vec<(Box<str>, u32)> = match field {
+        Field::Playlist => {
+            // (playlists of the same name are one row; a song in both counts once)
+            let mut by_name: HashMap<String, (&str, HashSet<u32>)> = HashMap::new();
+            for p in &cat.playlists {
+                let songs = p.songs.iter().copied();
+                let songs = songs.filter(|&i| c.passes(cat, &cat.songs[i as usize]));
+                let row = by_name.entry(p.name.to_lowercase());
+                let row = row.or_insert_with(|| (&p.name, HashSet::new()));
+                row.1.extend(songs);
+            }
+            (by_name.into_values())
+                .filter(|(_, songs)| !songs.is_empty())
+                .map(|(name, songs)| (name.into(), songs.len() as u32))
+                .collect()
+        }
         Field::Year => by_year
             .into_iter()
             .map(|(y, n)| (y.to_string().into(), n))

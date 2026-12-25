@@ -12,6 +12,18 @@ use crate::db::{self, Writer};
 use crate::kind::Kind;
 use crate::{ident, pathbytes, search, thumbs};
 
+/// A server's playlist.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Playlist {
+    /// The server's word for it.
+    pub id: String,
+    pub name: String,
+    /// The same words again: nothing in it changed. `None`: the server does not say.
+    pub stamp: Option<String>,
+    /// Its songs in its order; `None`: as they were at the last sync.
+    pub songs: Option<Vec<ItemId>>,
+}
+
 /// A music server as a sync needs it. Each call blocks.
 pub trait Server {
     type Fault;
@@ -22,6 +34,10 @@ pub trait Server {
     fn songs(&self, from: u32) -> Result<Vec<Song>, Self::Fault>;
     /// The songs with a heart.
     fn hearts(&self) -> Result<Vec<ItemId>, Self::Fault>;
+    /// Its playlists, none with its songs yet.
+    fn playlists(&self) -> Result<Vec<Playlist>, Self::Fault>;
+    /// The songs of playlist `id`, in its order; `None`: it is gone meanwhile.
+    fn playlist(&self, id: &str) -> Result<Option<Vec<ItemId>>, Self::Fault>;
 }
 
 /// One music server's sync.
@@ -74,7 +90,36 @@ impl<S: Server> Sync<'_, S> {
             self.source,
             hearts.into_iter().collect(),
         ))?;
+        self.playlists(root, &conn, &out, step)?;
         Ok(out)
+    }
+
+    /// The playlists as they are now (AC-SUB-6); only one that changed is read again.
+    fn playlists(
+        &self,
+        root: i64,
+        conn: &Connection,
+        out: &Synced,
+        step: &mut dyn FnMut(Step) -> bool,
+    ) -> Result<(), Stopped<S::Fault>> {
+        let was = stamps(conn, root).map_err(|_| Stopped::Catalog)?;
+        let mut all = Vec::new();
+        for mut p in self.server.playlists().map_err(Stopped::Server)? {
+            let same =
+                |(id, stamp): &(String, String)| *id == p.id && Some(stamp) == p.stamp.as_ref();
+            if !was.iter().any(same) {
+                if !step(out.step()) {
+                    return Err(Stopped::Asked);
+                }
+                p.songs = self.server.playlist(&p.id).map_err(Stopped::Server)?;
+                if p.songs.is_none() {
+                    continue;
+                }
+            }
+            all.push(p);
+        }
+        self.write(Write::Playlists(root, self.source, all))
+            .map(drop)
     }
 
     /// Fetches every song; which there are.
@@ -152,6 +197,13 @@ pub fn song(data: &Path, at: &Remote) -> Option<Song> {
     song.id = id.into();
     song.cover = (!cover.is_empty()).then(|| cover.into());
     Some(song)
+}
+
+/// The playlists of the last sync that said when they changed: id and stamp.
+fn stamps(conn: &Connection, root: i64) -> rusqlite::Result<Vec<(String, String)>> {
+    conn.prepare("SELECT id, stamp FROM playlists WHERE root_id = ?1 AND stamp IS NOT NULL")?
+        .query_map([root], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
 }
 
 fn id_of(s: &Source, item: ItemId) -> String {
@@ -240,6 +292,43 @@ impl Writer {
         }
         tx.commit()?;
         Ok(changed)
+    }
+
+    pub(super) fn put_playlists(
+        &mut self,
+        root: i64,
+        s: &Source,
+        all: &[Playlist],
+    ) -> rusqlite::Result<()> {
+        self.still(root, s)?;
+        let tx = self.conn().unchecked_transaction()?;
+        let had: Vec<String> = tx
+            .prepare("SELECT id FROM playlists WHERE root_id = ?1")?
+            .query_map([root], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in had.iter().filter(|id| !all.iter().any(|p| p.id == **id)) {
+            tx.execute(
+                "DELETE FROM playlists WHERE root_id = ?1 AND id = ?2",
+                params![root, id],
+            )?;
+        }
+        for p in all {
+            let songs = p.songs.as_ref().map(|songs| {
+                let id = |&item: &ItemId| Remote { source: *s, item }.id();
+                songs.iter().flat_map(id).collect::<Vec<u8>>()
+            });
+            match songs {
+                Some(songs) => tx.execute(
+                    "INSERT OR REPLACE INTO playlists(root_id, id, name, stamp, songs) VALUES(?1, ?2, ?3, ?4, ?5)",
+                    params![root, p.id, p.name, p.stamp, songs],
+                )?,
+                None => tx.execute(
+                    "UPDATE playlists SET name = ?3 WHERE root_id = ?1 AND id = ?2",
+                    params![root, p.id, p.name],
+                )?,
+            };
+        }
+        tx.commit()
     }
 
     pub(super) fn set_hearts(

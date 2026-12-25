@@ -63,6 +63,8 @@ pub(crate) enum Write {
     Songs(i64, Source, Vec<Song>),
     /// These have a heart, and no other of its songs.
     Hearts(i64, Source, HashSet<ItemId>),
+    /// The server's playlists, and no other.
+    Playlists(i64, Source, Vec<songs::Playlist>),
     /// Items the server does not have (any more).
     Gone(i64, Source, Vec<ItemId>),
     /// A whole sync ended; how the server was then (what the next one starts from).
@@ -125,6 +127,7 @@ pub(crate) fn run(writer: &mut Writer, w: Write, ack: &SyncSender<Answer>) -> ru
             .put_songs(r, &s, &songs)
             .map(|changed| Done { root: r, changed }),
         Write::Hearts(r, s, on) => writer.set_hearts(r, &s, &on).map(nothing),
+        Write::Playlists(r, s, all) => writer.put_playlists(r, &s, &all).map(nothing),
         Write::Put(r, s, items) => writer
             .put_items(r, &s, &items)
             .map(|changed| Done { root: r, changed }),

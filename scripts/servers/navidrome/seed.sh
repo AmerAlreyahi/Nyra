@@ -8,3 +8,4 @@ for a in "Sea" "Forest" "Night Wind"; do for b in One Two; do for t in 1 2 3 4; 
  d="$a/$a $b"; mkdir -p "$d"; cp cover.jpg "$d/cover.jpg"
  ffmpeg -v error -y -f lavfi -i "sine=f=$((200+n*20)):d=5" -ac 2 -b:a 128k -metadata artist="$a" -metadata album="$a $b" -metadata title="Tone $n" -metadata track=$t -metadata date=202$((n%6)) -metadata genre="Nature" "$d/0$t Tone $n.mp3"
 done; done; done; rm cover.jpg; ls -R | grep -c mp3
+# Playlists: once the server has read the songs, ask it (`POST /rest/createPlaylist`, `name` and `songId`s in order).

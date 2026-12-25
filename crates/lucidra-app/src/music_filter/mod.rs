@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Music filters (docs/specs/music-filters.md, spec MF): one filter state for the Music page, whatever
-//! its view. The state is chips (Folder, Artist, Album, Genre, Year, Format; each holds one or
+//! its view. The state is chips (Folder, Artist, Album, Genre, Year, Format, Playlist; each holds one or
 //! more values) and the words typed in the page's search box; a typed `artist:Alan` token and the
 //! Artist chip are the same pick. [`apply`] is pure and takes the catalog's song list, so every
 //! view (Covers, Songs, Artists) calls the same function; [`State`] runs it on a worker and keeps
@@ -34,17 +34,20 @@ pub enum Field {
     Genre,
     Year,
     Format,
+    /// A music server's (its chip is there when the library has one).
+    Playlist,
 }
 
 impl Field {
     /// The chips' order.
-    pub const ALL: [Field; 6] = [
+    pub const ALL: [Field; 7] = [
         Field::Folder,
         Field::Artist,
         Field::Album,
         Field::Genre,
         Field::Year,
         Field::Format,
+        Field::Playlist,
     ];
 
     /// The typed token's key (`artist:`), as the owner's decision names them.
@@ -56,6 +59,7 @@ impl Field {
             Field::Genre => "genre",
             Field::Year => "year",
             Field::Format => "format",
+            Field::Playlist => "playlist",
         }
     }
 

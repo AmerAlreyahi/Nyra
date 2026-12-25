@@ -17,6 +17,7 @@ use crate::app::{Message, State};
 use crate::jobs::{Bus, blocking};
 
 mod clients;
+mod told;
 pub use clients::{DOWN, cover, film, heart, song, start, tags};
 use clients::{account, check, connect, kind, sync};
 
@@ -41,6 +42,12 @@ pub enum Msg {
     /// The servers of the last run, with their keys (`None`: the keyring did not give it).
     Opened(Vec<(Source, Option<Link>)>),
     Show(Source, bool),
+    /// "Tell the server what I play".
+    Tell(Source, bool),
+    /// Half of the song may have been heard now.
+    Heard,
+    /// The server was told, or did not listen: nothing follows.
+    Told,
     Sync(Source),
     Stop(Source),
     /// How far it is.
@@ -119,6 +126,7 @@ pub struct Servers {
     /// "Disconnect?" waits for its answer.
     pub leaving: Option<Source>,
     live: Vec<(Source, Doing, Arc<AtomicBool>)>,
+    told: told::Told,
     /// The form's last press; an older answer is dropped.
     press: u64,
 }
@@ -255,12 +263,20 @@ impl State {
                 };
                 match answer {
                     Ok((server, link)) => {
+                        let of = |s: &&Saved| s.id() == Some(server.source);
+                        let before = self
+                            .settings
+                            .servers
+                            .iter()
+                            .find(of)
+                            .is_some_and(|s| s.tell);
                         let saved = Saved {
                             kind: kind(&link.0),
                             address: link.0.base().to_string(),
                             source: remote::hex(&server.source),
                             user: server.user,
                             shown: f.shown,
+                            tell: before,
                         };
                         self.servers.form = None;
                         self.settings.servers.retain(|s| s.source != saved.source);
@@ -300,6 +316,16 @@ impl State {
                     return Task::perform(hide, |_| Message::Servers(Msg::KeepConnected));
                 }
             }
+            Msg::Tell(source, on) => {
+                for s in &mut self.settings.servers {
+                    if s.id() == Some(source) {
+                        s.tell = on;
+                    }
+                }
+                self.remember();
+            }
+            Msg::Heard => return self.heard(std::time::Instant::now()),
+            Msg::Told => {}
             Msg::Sync(source) => {
                 open::wake(&source);
                 return self.sync_server(source);

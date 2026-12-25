@@ -61,7 +61,7 @@ pub struct State {
     /// The checklist (or the token's values) the last answer carried.
     pub facet: Option<Facet>,
     /// Where each chip, the search box and the page were last drawn (the panels hang from them).
-    pub chips: [Anchor; 6],
+    pub chips: [Anchor; 7],
     pub input: Anchor,
     pub page: Anchor,
     /// The open checklist's drop (AC-FD-5).

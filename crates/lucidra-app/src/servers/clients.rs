@@ -106,6 +106,16 @@ pub fn cover(art: &Art) -> Option<Vec<u8>> {
     std::fs::read(kept).ok()
 }
 
+/// Tells the server that its song at `path` plays now, or (`whole`) was heard; whether it took it.
+pub fn played(path: &Path, whole: bool) -> bool {
+    let told = || {
+        let at = remote::parse(path)?;
+        let server = open::server(&at.source)?;
+        server.music()?.played(&known(&at)?.id, whole).ok()
+    };
+    told().is_some()
+}
+
 /// Tells the server of a heart, on or off; whether it agreed.
 pub fn heart(source: &Source, items: &[ItemId], on: bool) -> bool {
     let Some(server) = open::server(source) else {
@@ -217,6 +227,23 @@ impl songs::Server for Records<'_> {
 
     fn hearts(&self) -> Result<Vec<ItemId>, Fault> {
         Ok(self.0.favorites()?.iter().map(|s| s.item).collect())
+    }
+
+    fn playlists(&self) -> Result<Vec<songs::Playlist>, Fault> {
+        let one = |p: lucidra_sources::subsonic::Playlist| songs::Playlist {
+            stamp: p.stamp(),
+            id: p.id,
+            name: p.name,
+            songs: None,
+        };
+        Ok(self.0.playlists()?.into_iter().map(one).collect())
+    }
+
+    fn playlist(&self, id: &str) -> Result<Option<Vec<ItemId>>, Fault> {
+        match self.0.playlist(id) {
+            Err(Fault::Gone) => Ok(None),
+            songs => songs.map(Some),
+        }
     }
 }
 

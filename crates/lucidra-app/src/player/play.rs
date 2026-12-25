@@ -146,6 +146,7 @@ impl Player {
             Event::Started { path, duration } => {
                 if self.current().is_some_and(|t| t.path == path) {
                     self.loaded = true;
+                    self.starts += 1;
                     self.ended = false;
                     if duration.is_some() {
                         self.duration = duration;
@@ -166,6 +167,7 @@ impl Player {
                     self.set_current(i);
                 }
                 self.loaded = true;
+                self.starts += 1;
                 self.position = 0.0;
                 self.duration = duration.or_else(|| self.current().and_then(Track::seconds));
                 self.relink();

@@ -3,7 +3,7 @@
 //! (≈ 70 B + its name), its folder tree, and the Timeline order — loaded by one query on a reader
 //! thread and handed to the UI as an `Arc` (the UI never queries SQLite). Paths are rebuilt from
 //! the folder tree (a name per item, a name per folder), not stored whole.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
@@ -86,6 +86,14 @@ pub struct Song {
     pub track: u32,
 }
 
+/// A server's playlist: its songs that are in the catalog, each once, in its order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Playlist {
+    pub name: Box<str>,
+    /// Indexes into [`Catalog::songs`].
+    pub songs: Vec<u32>,
+}
+
 /// Everything the views draw.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Catalog {
@@ -102,6 +110,8 @@ pub struct Catalog {
     /// The songs: by artist, album, track, then title (natural order, case ignored; a song
     /// without an artist after those with one).
     pub songs: Vec<Song>,
+    /// By name (docs/specs/music-servers.md, AC-SUB-6).
+    pub playlists: Vec<Playlist>,
     /// The permanent item id of the items whose bytes have changed since they were first indexed
     /// (their content id, [`Item::id`], is not it): by index into `items`. Sparse: an item that
     /// was never edited has one id, so a library of 100k costs no second id per item (ADR 0024 §9).
@@ -381,7 +391,37 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
         push(&mut cat, r, id, f, dir, name)?;
     }
     finish(&mut cat);
+    cat.playlists = playlists(conn, &cat, &off)?;
     Ok(cat)
+}
+
+/// The playlists of the servers that show; one with no song here is left out.
+fn playlists(conn: &Connection, cat: &Catalog, off: &[i64]) -> rusqlite::Result<Vec<Playlist>> {
+    let mut st = conn.prepare("SELECT root_id, name, songs FROM playlists ORDER BY name, id")?;
+    let mut rows = st.query([])?;
+    let mut at: HashMap<Id, u32> = HashMap::new();
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        if off.contains(&r.get(0)?) {
+            continue;
+        }
+        if at.is_empty() {
+            let songs = cat.songs.iter().zip(0..);
+            at = songs.map(|(s, i)| (cat.item_id(s.item), i)).collect();
+        }
+        let mut seen = HashSet::new();
+        let songs: Vec<u32> = (r.get_ref(2)?.as_blob()?.as_chunks().0.iter())
+            .filter_map(|id| at.get(id).copied())
+            .filter(|&i| seen.insert(i))
+            .collect();
+        if !songs.is_empty() {
+            out.push(Playlist {
+                name: r.get::<_, String>(1)?.into(),
+                songs,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Counts photos that have at least one active rule or model/user category (for the XMP confirm card).

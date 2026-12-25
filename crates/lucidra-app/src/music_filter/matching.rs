@@ -22,6 +22,8 @@ pub(super) struct Compiled {
     formats: Vec<String>,
     /// The folders (indexes into `Catalog::dirs`) the picked folder labels name.
     dirs: Option<HashSet<u32>>,
+    /// The items of the picked playlists' songs.
+    listed: Option<HashSet<u32>>,
 }
 
 impl Compiled {
@@ -43,6 +45,8 @@ impl Compiled {
                     .filter(|&d| picked.contains(&dir_label(cat, d).to_lowercase()))
                     .collect()
             }),
+            listed: (f.of(Field::Playlist).next().is_some())
+                .then(|| listed(f, cat).map(|i| cat.songs[i as usize].item).collect()),
         }
         .with_unparsable_years(f)
     }
@@ -70,6 +74,7 @@ impl Compiled {
             && text(&s.genre, &self.genres)
             && (self.years.is_empty() || self.years.iter().any(|y| y.has(s.year)))
             && self.dirs.as_ref().is_none_or(|d| d.contains(&it.dir))
+            && self.listed.as_ref().is_none_or(|l| l.contains(&s.item))
             && (self.formats.is_empty() || {
                 let ext = format_of(&it.name);
                 self.formats
@@ -91,6 +96,15 @@ impl Compiled {
     }
 }
 
+/// The songs of the picked playlists, one playlist after the other, each in its own order.
+fn listed(f: &Filter, cat: &Catalog) -> impl Iterator<Item = u32> {
+    let picked: Vec<String> = f.of(Field::Playlist).map(str::to_lowercase).collect();
+    (picked.into_iter()).flat_map(|name| {
+        let of_it = (cat.playlists.iter()).filter(move |p| same(&p.name, &name));
+        of_it.flat_map(|p| p.songs.iter().copied())
+    })
+}
+
 /// The songs of `cat` the filter lets through, as indexes into `cat.songs` in the catalog's order
 /// (artist, album, track): what every Music view calls.
 pub fn apply(f: &Filter, cat: &Catalog) -> Vec<u32> {
@@ -105,6 +119,8 @@ pub fn apply(f: &Filter, cat: &Catalog) -> Vec<u32> {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Answer {
     pub hits: Vec<u32>,
+    /// The same songs in the picked playlists' order (none: no playlist is picked).
+    pub order: Option<Vec<u32>>,
     pub facet: Option<Facet>,
     /// How long it took (ms): the numbers in docs/perf.md.
     pub millis: f32,
@@ -114,9 +130,14 @@ pub struct Answer {
 pub fn run(f: &Filter, cat: &Catalog, want: Option<Field>) -> Answer {
     let t = std::time::Instant::now();
     let hits = apply(f, cat);
+    let order = f.of(Field::Playlist).next().is_some().then(|| {
+        let mut left: HashSet<u32> = hits.iter().copied().collect();
+        listed(f, cat).filter(|i| left.remove(i)).collect()
+    });
     let facet = want.map(|field| super::facet(f, cat, field));
     Answer {
         hits,
+        order,
         facet,
         millis: t.elapsed().as_secs_f32() * 1000.0,
     }

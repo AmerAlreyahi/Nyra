@@ -127,3 +127,30 @@ fn ac_sub_1_a_song_that_leads_elsewhere_has_no_address() {
         assert_eq!(s.count(), 1, "not followed");
     }
 }
+
+#[test]
+fn ac_sub_6_playlists_are_read_in_their_order() {
+    let s = Fake::new(|a| match &*a.at {
+        "/rest/getPlaylists" => (
+            200,
+            says(
+                r#","playlists":{"playlist":[{"id":"p","name":"Rain","songCount":2,"changed":"2026-12-25T01:00:00Z"},{"id":"q"}]}"#,
+            ),
+        ),
+        _ if a.body.contains("id=p") => (
+            200,
+            says(r#","playlist":{"id":"p","entry":[{"id":"b"},{"id":"a"}]}"#),
+        ),
+        _ => (200, refuses(70)),
+    });
+    let c = Subsonic::new(&s.base, "me", "p");
+    let all = c.playlists().unwrap();
+    assert_eq!((&*all[0].name, all.len()), ("Rain", 2));
+    assert_eq!(all[0].stamp().unwrap(), "2026-12-25T01:00:00Z 2");
+    assert_eq!(all[1].stamp(), None, "it does not say when it changed");
+    assert_eq!(c.playlist("p").unwrap(), [item("b"), item("a")]);
+    assert_eq!(c.playlist("q"), Err(Fault::Gone));
+    // a server without any says nothing, or an empty list
+    let s = Fake::new(|_| (200, says(r#","playlists":{}"#)));
+    assert_eq!(Subsonic::new(&s.base, "me", "p").playlists(), Ok(vec![]));
+}

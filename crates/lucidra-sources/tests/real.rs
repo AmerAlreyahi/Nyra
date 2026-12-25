@@ -91,6 +91,16 @@ fn ac_sub_a_real_music_server_is_read_whole() {
     assert!(c.favorites().unwrap().iter().any(|s| s.id == one.id));
     c.favorite(&[&one.id], false).unwrap();
     assert!(c.favorites().unwrap().iter().all(|s| s.id != one.id));
+    for p in c.playlists().unwrap() {
+        let list = c.playlist(&p.id).unwrap();
+        println!("{p:?}: {} songs", list.len());
+        assert!(p.stamp().is_some());
+        assert!(!list.is_empty());
+        for item in list {
+            assert!(songs.iter().any(|s| s.item == item));
+        }
+    }
+    assert_eq!(c.playlist("nope"), Err(Fault::Gone));
     c.played(&one.id, false).unwrap();
     c.played(&one.id, true).unwrap();
 }

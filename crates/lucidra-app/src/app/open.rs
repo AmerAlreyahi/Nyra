@@ -198,7 +198,8 @@ impl State {
         if fx.go_music && self.player.failure.is_some() && !self.video.shown {
             self.current.expand(Instant::now());
         }
-        task.map(Message::Player)
+        let told = self.tell_server(Instant::now());
+        Task::batch([task.map(Message::Player), told])
     }
 }
 

@@ -42,14 +42,17 @@ pub fn name(s: &'static Strings, f: Field) -> &'static str {
         Field::Genre => s.mf_genre,
         Field::Year => s.mf_year,
         Field::Format => s.mf_format,
+        Field::Playlist => s.mf_playlist,
     }
 }
 
 /// The filter row: the chips, "Clear all" and the search box, 8 px apart, at the page's sides.
 pub fn bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let m = &state.library.music;
+    let lists = (state.library.catalog.as_ref()).is_some_and(|c| !c.playlists.is_empty());
     let mut row: Vec<Element<'a, Message>> = Field::ALL
         .into_iter()
+        .filter(|f| *f != Field::Playlist || lists || m.filter.of(*f).next().is_some())
         .map(|f| track(chip(state, s, f), &m.chips[f.index()]))
         .collect();
     if !m.filter.picks.is_empty() {
@@ -59,7 +62,8 @@ pub fn bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // the title bar's search covers it). The typed-token logic (`artist:` ..., `Msg::Draft` /
     // `Enter`, `Suggest`, the suggestions panel below) stays and moves to the global search with
     // Search A2; until then nothing sets a draft, so those parts are idle.
-    container(dir::row(row).spacing(GAP).align_y(Center))
+    let row = dir::row(row).spacing(GAP).width(Fill).align_y(Center);
+    container(row.wrapped(GAP))
         .padding(Padding::ZERO.left(PAD_X).right(PAD_X).bottom(12.0))
         .width(Fill)
         .into()

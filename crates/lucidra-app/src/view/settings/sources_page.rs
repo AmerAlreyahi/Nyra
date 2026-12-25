@@ -205,7 +205,7 @@ fn connected<'a>(
     let show = switch(s.srv_show, saved.shown, s, move |yes| {
         on(Msg::Show(id, yes))
     });
-    column![
+    let mut all = column![
         markable(row, 0.0),
         setting_row(
             s.srv_show,
@@ -214,8 +214,13 @@ fn connected<'a>(
             Spot::Server(i as u8),
             None
         )
-    ]
-    .into()
+    ];
+    if music {
+        let tell = switch(s.srv_tell, saved.tell, s, move |yes| on(Msg::Tell(id, yes)));
+        let spot = Spot::Server(i as u8);
+        all = all.push(setting_row(s.srv_tell, s.srv_tell_d, tell, spot, None));
+    }
+    all.into()
 }
 
 fn the_form<'a>(f: &'a Form, i: usize, s: &'static Strings) -> Element<'a, Message> {

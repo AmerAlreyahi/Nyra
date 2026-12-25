@@ -82,3 +82,58 @@ fn ac_mf_3_every_view_reads_the_filtered_list() {
     let s = l.music_shown();
     assert_eq!((s.len(), s.song(0)), (1, Some(3)));
 }
+
+/// AC-SUB-6: a playlist opens in the Songs view in its own order, and plays in it; with another filter only
+/// the songs of both; a column's order when one is pressed.
+#[test]
+fn ac_sub_6_a_playlist_shows_and_plays_in_its_own_order() {
+    use lucidra_core::music_view::{MusicView, SongCol, SongsSort};
+    let mut cat = fixture::catalog();
+    let list = |name: &str, songs: &[u32]| lucidra_library::catalog::Playlist {
+        name: name.into(),
+        songs: songs.to_vec(),
+    };
+    cat.playlists = vec![
+        list("Drive", &[5, 0, 3]),
+        list("drive", &[0, 7]),
+        list("Calm", &[6]),
+    ];
+    let mut l = Library::default();
+    l.show(cat);
+    let mut set = settings::Library {
+        songs_sort: SongsSort::default().click(SongCol::Title),
+        ..settings::Library::default()
+    };
+    let (_, fx) = l.update(
+        Msg::Music(Filter::Toggle(Field::Playlist, "Drive".into())),
+        &mut set,
+    );
+    assert_eq!(
+        (set.music_view, set.songs_sort),
+        (MusicView::Songs, SongsSort::default())
+    );
+    assert!(fx.save);
+    answer(&mut l);
+    let rows = |l: &Library, sort| {
+        let r = l.rows(sort);
+        (0..r.len()).map(|k| r.song(k).unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&l, set.songs_sort), [5, 0, 3, 7], "each once");
+    let cat = l.catalog.clone().unwrap();
+    let (_, fx) = l.update(Msg::PlaySong(1, cat.items[0].id), &mut set);
+    let Some(Open::Music(paths)) = fx.open else {
+        panic!("{:?}", fx.open)
+    };
+    assert_eq!(paths, [0, 3, 7].map(|i| cat.path(i).unwrap()));
+    let by_artist = SongsSort::default().click(SongCol::Artist);
+    assert_eq!(rows(&l, by_artist), [0, 3, 5, 7], "the library's own order");
+    // the other filters' lists count inside it, and it counts inside them
+    let drive = l.music.filter.clone();
+    let folk = crate::music_filter::facet(&drive, &cat, Field::Genre);
+    assert!(folk.rows.contains(&("Folk".into(), 1)));
+    send(&mut l, Filter::Toggle(Field::Format, "flac".into()));
+    answer(&mut l);
+    assert_eq!(rows(&l, SongsSort::default()), [0, 7]);
+    let lists = crate::music_filter::facet(&l.music.filter, &cat, Field::Playlist);
+    assert_eq!(lists.rows, [("Drive".into(), 2)], "one row for one name");
+}

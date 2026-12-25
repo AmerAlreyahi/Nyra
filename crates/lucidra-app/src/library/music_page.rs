@@ -232,6 +232,17 @@ impl Library {
                 });
                 (o.len() == self.catalog.as_ref().map_or(0, |c| c.songs.len())).then_some(o)
             }
+            // (a playlist's own order, when no column was asked for)
+            (None, _) => {
+                let hits = self.music.hits.as_ref();
+                if let Some(o) = hits.and_then(|a| a.order.as_deref()) {
+                    return Rows {
+                        base: Base::Order(o),
+                        desc: false,
+                    };
+                }
+                None
+            }
             _ => None,
         };
         let base = match (order, shown.filtered()) {

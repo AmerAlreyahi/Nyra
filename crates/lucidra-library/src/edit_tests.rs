@@ -44,6 +44,7 @@ fn tree() -> Catalog {
         },
     ];
     Catalog {
+        playlists: vec![],
         roots: vec![Root {
             id: 7,
             path: PathBuf::from("/pics"),

@@ -13,6 +13,7 @@ use super::rows as lines;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::library::{self, Music, songs};
+use crate::music_filter::Field;
 use crate::view::library::{PAD_X, duration};
 
 /// The room between two rows (the queue's).
@@ -22,8 +23,14 @@ const HEAD_H: f32 = 28.0;
 
 /// The Songs view: the heading, the sortable header and the list.
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    // (one playlist alone: the list is it)
+    let mut lists = state.library.music.filter.of(Field::Playlist);
+    let title = match (lists.next(), lists.next()) {
+        (Some(one), None) => one,
+        _ => s.mu_all_songs,
+    };
     column![
-        heading(s.mu_all_songs),
+        heading(title),
         header(state.settings.library.songs_sort, s),
         responsive(move |size| list(state, s, size))
     ]

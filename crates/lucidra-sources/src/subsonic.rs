@@ -28,6 +28,26 @@ pub struct Scan {
     pub songs: u64,
 }
 
+/// A playlist, without its songs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    song_count: u64,
+    changed: Option<String>,
+}
+
+impl Playlist {
+    /// The same words again: nothing in it changed. `None`: the server does not say when it did.
+    pub fn stamp(&self) -> Option<String> {
+        let at = self.changed.as_ref()?;
+        Some(format!("{at} {}", self.song_count))
+    }
+}
+
 pub struct Subsonic {
     base: String,
     user: String,
@@ -131,6 +151,32 @@ impl Subsonic {
         let ids: Vec<(&str, &str)> = songs.iter().map(|id| ("id", *id)).collect();
         self.get::<Empty>(if on { "star" } else { "unstar" }, &ids)
             .map(drop)
+    }
+
+    /// The user's playlists, and the ones others share with them.
+    pub fn playlists(&self) -> Result<Vec<Playlist>, Fault> {
+        #[derive(Deserialize)]
+        struct Body {
+            #[serde(default)]
+            playlists: All,
+        }
+        #[derive(Deserialize, Default)]
+        struct All {
+            #[serde(default)]
+            playlist: Vec<Playlist>,
+        }
+        Ok(self.get::<Body>("getPlaylists", &[])?.playlists.playlist)
+    }
+
+    /// The songs of playlist `id`, in its order.
+    pub fn playlist(&self, id: &str) -> Result<Vec<ItemId>, Fault> {
+        #[derive(Deserialize)]
+        struct Body {
+            #[serde(default)]
+            playlist: raw::Songs,
+        }
+        let songs = self.get::<Body>("getPlaylist", &[("id", id)])?.playlist;
+        Ok(songs.read().into_iter().map(|s| s.item).collect())
     }
 
     /// Tells the server that song `id` plays now, or (`whole`) was heard.
@@ -300,7 +346,8 @@ mod raw {
 
     #[derive(Deserialize, Default)]
     pub struct Songs {
-        #[serde(default)]
+        /// (a playlist calls them entries)
+        #[serde(default, alias = "entry")]
         song: Vec<One>,
     }
 

@@ -420,7 +420,7 @@ fn owner_2026_12_23_wallpapers_marked_as_screenshots_are_put_right() {
         let c = Connection::open(data.join(db::FILE)).unwrap();
         c.execute_batch(
             "UPDATE assets SET is_screenshot = 1; UPDATE asset_paths SET rekey = 0;
-             PRAGMA user_version = 11;",
+             DROP TABLE playlists; PRAGMA user_version = 11;",
         )
         .unwrap();
     }

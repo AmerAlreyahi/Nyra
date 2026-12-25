@@ -33,8 +33,10 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
     };
     // (the card, a little more: x, y, w, h)
     let (cx, cy, cw, ch) = (290u32, 150u32, 430u32, 330u32);
+    // (from the right, the card's end is its chip's: where that is, the words before it say)
+    let from = std::cell::Cell::new(cx);
     let crop = |px: &[u8], w: u32, rtl: bool| -> Vec<u8> {
-        let cx = if rtl { 60 } else { cx };
+        let cx = if rtl { from.get() } else { cx };
         let mut out = Vec::with_capacity((cw * ch * 4) as usize);
         for y in cy..cy + ch {
             let i = ((y * w + cx) * 4) as usize;
@@ -53,6 +55,8 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
             s.settings.appearance.mode = mode;
             s.settings.appearance.language = if dir == Direction::Rtl { "ar" } else { "en" }.into();
             warm(&s);
+            let chip = s.library.music.chips[Field::Artist.index()].get();
+            from.set((chip.x + chip.width) as u32 - 393);
             ask(&mut s, music_filter::Msg::Open(Field::Artist));
             lucidra_kit::fade::set_cpu(false);
             let mut kept = Kept::default();

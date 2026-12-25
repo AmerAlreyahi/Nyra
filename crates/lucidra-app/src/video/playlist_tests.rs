@@ -34,6 +34,7 @@ fn catalog() -> Catalog {
         bytes: 0,
     };
     Catalog {
+        playlists: vec![],
         roots: vec![Root {
             id: 1,
             path: PathBuf::from("/films"),

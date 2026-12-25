@@ -104,6 +104,17 @@ impl<'a, Message: 'a> DirRow<'a, Message> {
     }
 }
 
+impl<'a, Message: 'a> DirRow<'a, Message> {
+    /// As the row, going on in a new line (`gap` under the one before) where there is no room left.
+    pub fn wrapped(self, gap: f32) -> Element<'a, Message> {
+        let mirror = Mirror {
+            rtl: self.rtl,
+            padding: self.padding,
+        };
+        wrap(self.row.wrap().vertical_spacing(gap), mirror)
+    }
+}
+
 impl<'a, Message: 'a> From<DirRow<'a, Message>> for Element<'a, Message> {
     fn from(row: DirRow<'a, Message>) -> Self {
         let mirror = Mirror {

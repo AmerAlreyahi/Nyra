@@ -13,7 +13,7 @@ use lucidra_app::music_filter::{self, run};
 use lucidra_app::route::Route;
 use lucidra_core::settings::Settings;
 use lucidra_kit::testing::{self, Direction, ThemeId};
-use lucidra_library::catalog::{Catalog, Dir, Item, Song};
+use lucidra_library::catalog::{Catalog, Dir, Item, Playlist, Song};
 use lucidra_library::db::Root;
 use lucidra_library::kind::Kind;
 
@@ -171,6 +171,18 @@ pub fn catalog() -> Catalog {
         });
     }
     cat
+}
+
+/// The same library with a music server's playlists (their chip is there then).
+#[allow(dead_code)] // (each test program has its own copy of this file)
+pub fn with_playlists(s: &mut State) {
+    let list = |name: &str, songs: &[u32]| Playlist {
+        name: name.into(),
+        songs: songs.to_vec(),
+    };
+    let mut cat = catalog();
+    cat.playlists = vec![list("Rainy drive", &[8, 3, 0, 11]), list("هدوء", &[7, 2])];
+    s.library.show(cat);
 }
 
 /// The Music page over `catalog()` with every cover made (a plain tile), after a frame.

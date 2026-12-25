@@ -274,8 +274,22 @@ impl Library {
                 Task::none()
             }
             Msg::Music(m) => {
+                use crate::music_filter::{Field, Msg as Filter};
+                let had = self.music.filter.of(Field::Playlist).next().is_some();
+                let ticks = matches!(
+                    m,
+                    Filter::Toggle(Field::Playlist, _) | Filter::Pick(Field::Playlist, _)
+                );
                 let task = self.music.update(m, self.catalog.as_ref());
-                self.music_rewound(task)
+                let task = self.music_rewound(task);
+                // (a playlist opens as the list it is, in its own order)
+                if !ticks || had {
+                    return (task, fx);
+                }
+                settings.songs_sort = Default::default();
+                fx.save = true;
+                let songs = Music::View(lucidra_core::music_view::MusicView::Songs);
+                Task::batch([task, self.music_update(songs, settings, &mut fx)])
             }
         };
         // (a new catalog renumbers the songs: the filter asks again)
