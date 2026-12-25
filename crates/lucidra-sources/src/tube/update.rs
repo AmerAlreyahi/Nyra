@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A newer yt-dlp, for when YouTube changed since this Nyra was made (AC-YT-7): the project's own one-file
-//! build, checked against its release's list, kept with Nyra's data.
+//! build, checked against its release's list, which the project's own key signed; kept with Nyra's data.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 const HOME: &str = "https://github.com/yt-dlp/yt-dlp/releases";
 const AGAIN: Duration = Duration::from_secs(6 * 60 * 60);
 const MOST: u64 = 96 << 20;
+const DAY: u64 = 24 * 60 * 60;
 
 /// The name of this system's build. (Linux on ARM has one too, but Nyra is not made for it.)
 const BUILD: &str = if cfg!(windows) {
@@ -48,11 +49,17 @@ pub fn fetch(tool: &super::Tool, data: &Path, stop: &AtomicBool) -> bool {
         *asked = Some(Instant::now());
     }
     let have = version(tool.program.parent().unwrap_or(Path::new("")));
-    from(HOME, &have, &folder(data), stop).is_some()
+    from(HOME, &have, &folder(data), super::signed::when, stop).is_some()
 }
 
-/// [`fetch`] from the releases at `home`.
-pub(super) fn from(home: &str, have: &[u32], to: &Path, stop: &AtomicBool) -> Option<()> {
+/// [`fetch`] from the releases at `home`; `signed` says when the project signed a list (`None`: it did not).
+pub(super) fn from(
+    home: &str,
+    have: &[u32],
+    to: &Path,
+    signed: fn(&[u8], &[u8]) -> Option<u64>,
+    stop: &AtomicBool,
+) -> Option<()> {
     let agent = crate::web::agent();
     // (GitHub answers "latest" with the way to its newest release)
     let latest = agent.get(format!("{home}/latest")).call().ok()?;
@@ -71,11 +78,19 @@ pub(super) fn from(home: &str, have: &[u32], to: &Path, stop: &AtomicBool) -> Op
             .ok()?;
         (r.status() == 200).then(|| r.into_body().into_reader())
     };
-    let mut sums = String::new();
-    get("SHA2-256SUMS")?
-        .take(64 << 10)
-        .read_to_string(&mut sums)
-        .ok()?;
+    let small = |file: &str| {
+        let mut all = Vec::new();
+        get(file)?.take(64 << 10).read_to_end(&mut all).ok()?;
+        Some(all)
+    };
+    let (sums, by) = (small("SHA2-256SUMS")?, small("SHA2-256SUMS.sig")?);
+    // The list names no version: an old one, truly signed, must not pass for a new release.
+    let (y, m, d) = lucidra_core::remote::civil((signed(&sums, &by)? / DAY + 1) as i64);
+    let named = numbers(tag)?;
+    if named.iter().take(3).gt([y as u32, m, d].iter()) {
+        return None;
+    }
+    let sums = String::from_utf8(sums).ok()?;
     let want = sum_of(&sums, BUILD)?;
     std::fs::create_dir_all(to).ok()?;
     let new = to.join("new");

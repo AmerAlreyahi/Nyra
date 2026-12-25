@@ -2971,6 +2971,7 @@ dependencies = [
  "libc",
  "lucidra-core",
  "md5",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

@@ -141,3 +141,33 @@ fn ac_yt_a_real_video_and_list() {
     eprintln!("{gone:?} after {:?}", at.elapsed());
     assert!(matches!(gone, tube::Trouble::Gone(_)));
 }
+
+/// AC-YT-7 with the project's real release: an old copy gets the newest, signed and checked, and it starts.
+#[test]
+#[ignore = "goes online, 40 MB"]
+fn ac_yt_7_a_real_newer_helper() {
+    use lucidra_sources::tube::{Tool, update};
+    let from = std::path::PathBuf::from(std::env::var("NYRA_TUBE").expect("NYRA_TUBE"));
+    let d = std::env::temp_dir().join(format!("nyra-newer-{}", std::process::id()));
+    let (packed, data) = (d.join("app/tube"), d.join("data"));
+    std::fs::create_dir_all(&packed).unwrap();
+    for f in std::fs::read_dir(from).unwrap().flatten() {
+        if f.path().is_file() {
+            std::fs::copy(f.path(), packed.join(f.file_name())).unwrap();
+        }
+    }
+    std::fs::write(packed.join("version"), "2020.1.1").unwrap();
+    let find = || Tool::find(&d.join("app/nyra"), &data).unwrap();
+    assert!(find().program.starts_with(&packed));
+    let go = std::sync::atomic::AtomicBool::new(false);
+    assert!(update::fetch(&find(), &data, &go));
+    let new = find().program;
+    assert!(new.starts_with(&data));
+    let said = std::process::Command::new(&new)
+        .arg("--version")
+        .output()
+        .unwrap();
+    let version = std::fs::read_to_string(data.join("tube/version")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), version);
+    let _ = std::fs::remove_dir_all(d);
+}

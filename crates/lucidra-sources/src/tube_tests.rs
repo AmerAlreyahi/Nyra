@@ -278,6 +278,8 @@ fn ac_yt_7_a_newer_helper_is_checked() {
     let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let home = format!("http://{}", door.local_addr().unwrap());
     let sums = listed.clone();
+    let sig = Arc::new(Mutex::new("2027".to_string()));
+    let by = sig.clone();
     std::thread::spawn(move || {
         for s in door.incoming() {
             let Ok(mut s) = s else { return };
@@ -290,6 +292,7 @@ fn ac_yt_7_a_newer_helper_is_checked() {
                     "302 Found\r\nLocation: https://x/releases/tag/2027.01.02",
                     String::new(),
                 ),
+                p if p.ends_with(".sig") => ("200 OK", by.lock().unwrap().clone()),
                 p if p.ends_with("SHA2-256SUMS") => ("200 OK", sums.lock().unwrap().clone()),
                 p if p.starts_with("/download/2027.01.02/yt-dlp") => {
                     ("200 OK", "the program".into())
@@ -305,11 +308,17 @@ fn ac_yt_7_a_newer_helper_is_checked() {
     });
     let d = scratch("newer");
     let stop = AtomicBool::new(false);
+    // (the real check has its own test: here a "signature" is the year it was made in)
+    let signed = |_: &[u8], by: &[u8]| match by {
+        b"2027" => Some(1_798_848_000), // 2027-01-02
+        b"2026" => Some(1_767_225_600), // 2026-01-01
+        _ => None,
+    };
     let build = ["yt-dlp.exe", "yt-dlp_linux", "yt-dlp_macos"];
     let say = |sum: &str| *listed.lock().unwrap() = build.map(|b| format!("{sum}  {b}\n")).concat();
     say(&"0".repeat(64));
     assert!(
-        update::from(&home, &[2026, 12, 12], &d, &stop).is_none(),
+        update::from(&home, &[2026, 12, 12], &d, signed, &stop).is_none(),
         "not the listed one"
     );
     assert_eq!(
@@ -319,16 +328,28 @@ fn ac_yt_7_a_newer_helper_is_checked() {
     );
     say("b9b8a2a13ff1f5ae5d6d9c5c0a0c0c0c0000000000000000000000000000000");
     assert!(
-        update::from(&home, &[2026, 12, 12], &d, &stop).is_none(),
+        update::from(&home, &[2026, 12, 12], &d, signed, &stop).is_none(),
         "a broken list"
     );
     let sum = <sha2::Sha256 as sha2::Digest>::digest(b"the program");
     say(&sum.iter().map(|b| format!("{b:02x}")).collect::<String>());
     assert!(
-        update::from(&home, &[2027, 1, 2], &d, &stop).is_none(),
+        update::from(&home, &[2027, 1, 2], &d, signed, &stop).is_none(),
         "no newer one"
     );
-    assert!(update::from(&home, &[2026, 12, 12], &d, &stop).is_some());
+    for (by, why) in [
+        ("", "signed by nobody"),
+        ("2026", "an old release under a new name"),
+    ] {
+        *sig.lock().unwrap() = by.into();
+        assert!(
+            update::from(&home, &[2026, 12, 12], &d, signed, &stop).is_none(),
+            "{why}"
+        );
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "{why}");
+    }
+    *sig.lock().unwrap() = "2027".into();
+    assert!(update::from(&home, &[2026, 12, 12], &d, signed, &stop).is_some());
     assert_eq!(std::fs::read(d.join(PROGRAM)).unwrap(), b"the program");
     assert_eq!(update::version(&d), [2027, 1, 2]);
     let _ = std::fs::remove_dir_all(d);

@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 mod pieces;
 mod run;
+mod signed;
 pub mod update;
 
 /// The helpers: yt-dlp, and QuickJS for the scripts YouTube wants answered.

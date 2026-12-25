@@ -17,7 +17,7 @@ This file is written by `python3 scripts/third-party.py`; do not edit it by hand
 | Inter, JetBrains Mono, Noto Sans Arabic | Fonts | OFL-1.1 |
 | libjpeg-turbo | JPEG decoding | BSD-3-Clause, IJG, Zlib |
 
-## Rust libraries (49)
+## Rust libraries (50)
 
 Every library the crates depend on directly.
 
@@ -53,6 +53,7 @@ Every library the crates depend on directly.
 | `rayon` | MIT OR Apache-2.0 |
 | `resvg` | Apache-2.0 OR MIT |
 | `rfd` | MIT |
+| `ring` | Apache-2.0 AND ISC |
 | `rusqlite` | MIT |
 | `rustls` | Apache-2.0 OR ISC OR MIT |
 | `serde` | MIT OR Apache-2.0 |

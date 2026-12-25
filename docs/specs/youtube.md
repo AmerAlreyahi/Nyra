@@ -13,7 +13,7 @@ link is being opened, and end with the answer.
 | AC-YT-4 | The quick way (no script) is tried first and its addresses are checked; refused ones (YouTube gives some that serve only a film's first part) are asked for once more, then with the script. The video after the playing one is made ready, no further. |
 | AC-YT-5 | Closing the Player, or opening something else, ends the helper at once, with what it started. |
 | AC-YT-6 | A video that is private, removed, for members or for signed-in people says so in words; no connection says that. A page of YouTube that is neither a video nor a playlist says so without going online. |
-| AC-YT-7 | When YouTube changed and the helper cannot find a video, Nyra looks for a newer yt-dlp (only while "Check for updates" is on), checks its SHA-256 against the release's list, keeps it with its own data and tries again. Asked at most once in six hours while Nyra runs. |
+| AC-YT-7 | When YouTube changed and the helper cannot find a video, Nyra looks for a newer yt-dlp (only while "Check for updates" is on), checks its SHA-256 against the release's list and that list's signature against yt-dlp's own key, keeps it with its own data and tries again. Asked at most once in six hours while Nyra runs. |
 | AC-YT-8 | Only addresses of YouTube's own video servers, over https, are opened from the helper's answer. No link, title or list is written to the settings, the library or a log. |
 | AC-YT-9 | Every package carries the helpers. Without them (a build of one's own) the card says what is missing. |
 
