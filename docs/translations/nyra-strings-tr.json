@@ -1061,6 +1061,7 @@
   "yt_sign_in": "YouTube bu videoyu yalnızca oturum açanlara gösterir ve Nyra hiçbir zaman oturum açmaz.",
   "yt_offline": "YouTube'a ulaşılamıyor. İnternet bağlantınızı denetleyip yeniden deneyin.",
   "yt_changed": "YouTube, Nyra'nın gerek duyduğu bir şeyi değiştirdi. Daha sonra yeniden deneyin; güncellemeler çözümü getirir.",
+  "yt_missing": "Nyra'nın YouTube için gerek duyduğu bir parça bu bilgisayarda yok. Nyra'yı yeniden kurun.",
   "srv_kind": "Fotoğraflar ve videolar",
   "srv_server": "Sunucu",
   "srv_address": "Sunucu adresi",

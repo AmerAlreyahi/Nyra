@@ -1061,6 +1061,7 @@
   "yt_sign_in": "YouTube solo muestra este vídeo a quien ha iniciado sesión, y Nyra nunca la inicia.",
   "yt_offline": "No se puede acceder a YouTube. Comprueba tu conexión a internet e inténtalo de nuevo.",
   "yt_changed": "YouTube cambió algo que Nyra necesita. Inténtalo más tarde; las actualizaciones traen la solución.",
+  "yt_missing": "Falta en este equipo una parte que Nyra necesita para YouTube. Vuelve a instalar Nyra.",
   "srv_kind": "Fotos y vídeos",
   "srv_server": "Servidor",
   "srv_address": "Dirección del servidor",

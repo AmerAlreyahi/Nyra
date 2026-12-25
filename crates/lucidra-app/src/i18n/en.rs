@@ -1072,6 +1072,7 @@ pub static EN: Strings = Strings {
     yt_sign_in: "YouTube shows this video only to people who are signed in, and Nyra never signs in.",
     yt_offline: "YouTube can't be reached. Check your internet connection and try again.",
     yt_changed: "YouTube changed something Nyra needs. Try again in a while; updates bring the fix.",
+    yt_missing: "A part Nyra needs for YouTube is missing on this computer. Install Nyra again to get it back.",
     srv_kind: "Photos and videos",
     srv_server: "Server",
     srv_address: "Server address",

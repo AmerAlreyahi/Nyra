@@ -1066,6 +1066,7 @@ pub static ID: Strings = Strings {
     yt_sign_in: "YouTube hanya menampilkan video ini kepada orang yang sudah masuk, dan Nyra tidak pernah masuk.",
     yt_offline: "YouTube tidak dapat dijangkau. Periksa koneksi internet Anda, lalu coba lagi.",
     yt_changed: "YouTube mengubah sesuatu yang diperlukan Nyra. Coba lagi nanti; pembaruan membawa perbaikannya.",
+    yt_missing: "Bagian yang dibutuhkan Nyra untuk YouTube tidak ada di komputer ini. Pasang ulang Nyra.",
     srv_kind: "Foto dan video",
     srv_server: "Server",
     srv_address: "Alamat server",

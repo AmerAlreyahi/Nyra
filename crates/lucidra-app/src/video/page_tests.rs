@@ -185,7 +185,7 @@ fn ac_yt_6_the_cards_words() {
         (Trouble::SignIn(x()), w.yt_sign_in),
         (Trouble::Offline(x()), w.yt_offline),
         (Trouble::Broken(x()), w.yt_changed),
-        (Trouble::Missing, w.yt_changed),
+        (Trouble::Missing, w.yt_missing),
     ] {
         let (mut v, _) = on(&a, &mut s);
         send(&mut v, Msg::Found(a.clone(), Err(t)), &mut s);

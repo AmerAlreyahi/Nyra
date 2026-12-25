@@ -1066,6 +1066,7 @@ pub static PT_BR: Strings = Strings {
     yt_sign_in: "O YouTube só mostra este vídeo a quem entrou na conta, e o Nyra nunca entra.",
     yt_offline: "Não foi possível acessar o YouTube. Verifique sua conexão com a internet e tente de novo.",
     yt_changed: "O YouTube mudou algo de que o Nyra precisa. Tente de novo mais tarde; as atualizações trazem a correção.",
+    yt_missing: "Falta neste computador uma parte de que o Nyra precisa para o YouTube. Reinstale o Nyra.",
     srv_kind: "Fotos e vídeos",
     srv_server: "Servidor",
     srv_address: "Endereço do servidor",

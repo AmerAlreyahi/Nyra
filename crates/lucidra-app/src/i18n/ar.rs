@@ -1073,6 +1073,7 @@ pub static AR: Strings = Strings {
     yt_sign_in: "يعرض YouTube هذا الفيديو لمن سجّلوا الدخول فقط، وNyra لا يسجّل الدخول أبدًا.",
     yt_offline: "تعذّر الوصول إلى YouTube. تحقّق من اتصالك بالإنترنت ثم أعد المحاولة.",
     yt_changed: "غيّر YouTube شيئًا يحتاج إليه Nyra. أعد المحاولة لاحقًا، فالتحديثات تحمل الإصلاح.",
+    yt_missing: "جزء يحتاجه Nyra لتشغيل YouTube غير موجود على هذا الحاسوب. أعد تثبيت Nyra لاستعادته.",
     srv_kind: "صور وفيديو",
     srv_server: "الخادم",
     srv_address: "عنوان الخادم",

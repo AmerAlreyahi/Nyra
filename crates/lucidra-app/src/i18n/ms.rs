@@ -1066,6 +1066,7 @@ pub static MS: Strings = Strings {
     yt_sign_in: "YouTube hanya menunjukkan video ini kepada orang yang log masuk, dan Nyra tidak pernah log masuk.",
     yt_offline: "YouTube tidak dapat dicapai. Semak sambungan internet anda dan cuba lagi.",
     yt_changed: "YouTube mengubah sesuatu yang Nyra perlukan. Cuba lagi nanti; kemas kini membawa pembetulannya.",
+    yt_missing: "Bahagian yang Nyra perlukan untuk YouTube tiada pada komputer ini. Pasang semula Nyra.",
     srv_kind: "Foto dan video",
     srv_server: "Pelayan",
     srv_address: "Alamat pelayan",

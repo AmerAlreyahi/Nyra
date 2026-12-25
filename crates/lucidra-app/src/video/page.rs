@@ -158,7 +158,7 @@ fn why(t: &Trouble) -> String {
         Trouble::SignIn(w) => format!("youtube sign-in: {w}"),
         Trouble::Offline(w) => format!("youtube offline: {w}"),
         Trouble::Broken(w) => format!("youtube: {w}"),
-        Trouble::Missing => "youtube: yt-dlp is not beside this build of Nyra".into(),
+        Trouble::Missing => "youtube-missing: yt-dlp is not beside this build of Nyra".into(),
         Trouble::Stopped => String::new(),
     }
 }
@@ -169,6 +169,7 @@ pub fn hint(why: &str, s: &'static crate::i18n::Strings) -> Option<&'static str>
         "youtube gone" => s.yt_gone,
         "youtube sign-in" => s.yt_sign_in,
         "youtube offline" => s.yt_offline,
+        "youtube-missing" => s.yt_missing,
         "youtube" => s.yt_changed,
         _ => return None,
     })
