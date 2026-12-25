@@ -667,6 +667,12 @@ pub struct Video {
     pub audio_device: String,
     #[serde(deserialize_with = "lenient_true")]
     pub smooth: bool,
+    /// Settings › Player › Remember links (docs/specs/links.md).
+    #[serde(deserialize_with = "lenient_true")]
+    pub keep_links: bool,
+    /// The links the user opened, the newest first.
+    #[serde(deserialize_with = "crate::settings_links::lenient")]
+    pub links: Vec<crate::settings_links::Opened>,
 }
 
 impl Default for Video {
@@ -684,6 +690,8 @@ impl Default for Video {
             equaliser: Default::default(),
             audio_device: String::new(),
             smooth: true,
+            keep_links: true,
+            links: Vec::new(),
         }
     }
 }

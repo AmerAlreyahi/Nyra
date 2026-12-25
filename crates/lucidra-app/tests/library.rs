@@ -2111,3 +2111,73 @@ fn ac_sf_3_only_immich() {
         });
     }
 }
+
+/// AC-LK-1, AC-LK-2, AC-LK-7: the links at the top of the Videos page, one row; and alone.
+#[test]
+fn ac_lk_1_links_on_the_videos_page() {
+    use lucidra_core::settings_links::Opened;
+    let links = |s: &mut State| {
+        let day = today();
+        let link = |address: &str, title: &str, secs, ago, kept| Opened {
+            address: address.into(),
+            title: title.into(),
+            secs,
+            day: day - ago,
+            kept,
+        };
+        s.settings.video.links = vec![
+            link(
+                "https://www.youtube.com/watch?v=1",
+                "Waves at sunrise, 4K",
+                724,
+                0,
+                true,
+            ),
+            link(
+                "https://www.youtube.com/watch?v=2",
+                "A walk through the old town, from the sea to the hill",
+                2300,
+                1,
+                false,
+            ),
+            link(
+                "https://radio.example.com/live.mp3",
+                "Coast Radio",
+                0,
+                1,
+                true,
+            ),
+            link(
+                "https://example.com/cam.m3u8",
+                "Harbour camera",
+                0,
+                5,
+                false,
+            ),
+            link("https://example.com/five.mp4", "Five", 61, 9, false),
+        ];
+        for (i, l) in s
+            .settings
+            .video
+            .links
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != 2)
+        {
+            if let Thumb::Picture { handle, .. } = thumb(i as u64, 1.78) {
+                s.links.pictures.insert(l.address.clone(), handle);
+            }
+        }
+        let _ = s.update(Message::Go(Route::Videos));
+        settle(s);
+    };
+    check("videos-links", |s| {
+        with_library(s);
+        links(s);
+    });
+    check("videos-links-alone", |s| {
+        s.library.show(music_catalog());
+        s.library.today = today();
+        links(s);
+    });
+}

@@ -13,7 +13,7 @@ two menus the bar already has, on pages behind their rows; a page stays open whi
 | AC-PF-6 | A second subtitle at the picture's other end; size S to XL, four colours, outline or box, bottom or top. A film's own styled subtitles keep their style. |
 | AC-PF-7 | A film's volume goes to 200 %; keys and the wheel stop at 100 % on the way up. Music stays at 100 %. |
 | AC-PF-8 | Shift+S saves the film's frame, whole and without subtitles, as a PNG in Pictures/Nyra, never over a file that is there. |
-| AC-PF-9 | Ctrl+N opens a link (http, https, rtsp, rtmp, mms, rtp). Nyra goes online only for a link the user opened: a file or a playlist never leads there by itself. A link is never written to the settings. |
+| AC-PF-9 | Ctrl+N opens a link (http, https, rtsp, rtmp, mms, rtp). Nyra goes online only for a link the user opened: a file or a playlist never leads there by itself. A link that played is remembered on this computer (docs/specs/links.md) unless that is off or it has a password in it. |
 | AC-PF-10 | `.m3u` and `.m3u8` open (menu, drop, Open with) and the Up next list is saved as one. |
 | AC-PF-11 | Every page in both themes, left to right and right to left (picture tests). |
 | AC-PF-12 | A link dragged from a browser plays; files, folders and playlists as before; anything else is refused while it is held. The window says what it takes. Links: Windows only for now (winit takes files alone; X11 and macOS need it changed, Wayland has no drops). |

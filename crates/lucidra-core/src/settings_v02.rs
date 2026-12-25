@@ -189,6 +189,8 @@ impl Settings {
             equaliser,
             audio_device,
             smooth,
+            keep_links,
+            links: _,
         } = video;
         let d = Video::default();
         *resume_mode = d.resume_mode;
@@ -200,6 +202,7 @@ impl Settings {
         *equaliser = d.equaliser;
         *audio_device = d.audio_device;
         *smooth = d.smooth;
+        *keep_links = d.keep_links;
         *library = Library::default();
         let General {
             start_last,

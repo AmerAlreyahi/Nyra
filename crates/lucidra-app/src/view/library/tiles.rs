@@ -151,7 +151,7 @@ pub(super) fn section_head<'a>(
 }
 
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
-pub(super) const SECTION_HEAD: Role = Role::PAGE_TITLE;
+pub(crate) const SECTION_HEAD: Role = Role::PAGE_TITLE;
 
 /// The plain tile (the kind's glyph, or nothing while a photo loads), dimmed by `opacity`.
 pub(crate) fn blank<'a>(

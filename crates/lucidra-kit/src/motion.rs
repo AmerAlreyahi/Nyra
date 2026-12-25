@@ -147,6 +147,8 @@ pub const WARM_HOLD: Duration = Duration::from_millis(150);
 /// Two clicks this close are a double click.
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A toast (resume, Copied, Undo) stays this long.
+/// A link has played this long when its picture is taken (past a black start).
+pub const LINK_PICTURE: Duration = Duration::from_secs(5);
 pub const TOAST_FOR: Duration = Duration::from_secs(4);
 /// The Undo toast of a trash or a rename stays this long (PLAN.md §4: 8 s).
 pub const UNDO_FOR: Duration = Duration::from_secs(8);

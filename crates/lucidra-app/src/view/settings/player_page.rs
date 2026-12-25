@@ -145,6 +145,14 @@ pub(super) fn player<'a>(
             switch(s.p_smooth, v.smooth, s, |on| tune(Tune::Smooth(on))),
             spot,
         ),
+        Spot::KeepLinks => line(
+            s.lk_remember,
+            s.lk_remember_d,
+            switch(s.lk_remember, v.keep_links, s, |on| {
+                Message::Link(crate::app::links::LinkMsg::Remember(on))
+            }),
+            spot,
+        ),
         Spot::SubSize => column![
             container(preview(v, s)).padding(Padding::ZERO.top(8.0).bottom(4.0)),
             line(

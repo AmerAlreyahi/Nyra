@@ -250,6 +250,12 @@ impl State {
             (Place::VideoStage | Place::OpenButton, Action::OpenLink) => {
                 self.link_msg(links::LinkMsg::Ask)
             }
+            (Place::Link(l), Action::Play) => self.link_msg(links::LinkMsg::Play(l)),
+            (Place::Link(l), Action::AddFavorite | Action::RemoveFavorite) => {
+                self.link_msg(links::LinkMsg::Keep(l))
+            }
+            (Place::Link(l), Action::ForgetLink) => self.link_msg(links::LinkMsg::Forget(l)),
+            (Place::Link(_), Action::ClearLinks) => self.link_msg(links::LinkMsg::Clear),
             (Place::Origin(shelf), Action::From(o)) => {
                 self.library_msg(library::Msg::Origin(shelf, o))
             }

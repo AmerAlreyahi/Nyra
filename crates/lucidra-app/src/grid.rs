@@ -210,6 +210,13 @@ impl Grid {
         y
     }
 
+    /// The same grid with `room` left free at its top.
+    pub fn under(mut self, room: f32) -> Grid {
+        self.rows.iter_mut().for_each(|r| r.y += room);
+        self.height += room;
+        self
+    }
+
     /// The rows that intersect `[y0, y1)` (indexes into `rows`).
     pub fn visible(&self, y0: f32, y1: f32) -> Range<usize> {
         if self.rows.is_empty() || y1 <= y0 {

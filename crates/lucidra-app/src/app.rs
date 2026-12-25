@@ -466,6 +466,8 @@ pub struct State {
     /// Where the library starts once the window is open (`State::start` sets it).
     library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
+    /// The links the user opened (docs/specs/links.md): their pictures, what plays.
+    pub links: opened::Links,
     wanted: Option<Wanted>,
     /// The OS's scale factor of the window's monitor (1 until it is known).
     pub os_scale: f32,
@@ -583,6 +585,7 @@ mod library_state;
 pub mod links;
 mod look;
 mod open;
+pub mod opened;
 mod recent;
 mod search_window;
 mod status;

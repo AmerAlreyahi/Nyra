@@ -286,6 +286,13 @@ impl Video {
         Task::none()
     }
 
+    /// The picture on screen, into `to`; `false`: nothing plays that has one.
+    pub fn picture_to(&self, to: &std::path::Path) -> bool {
+        let shows = self.loaded && self.tracks.iter().any(|t| t.kind == TrackKind::Video);
+        let engine = self.engine.as_ref().filter(|_| shows);
+        engine.map(|e| e.save_picture(to)).is_some()
+    }
+
     /// The second subtitle (never the first one's track: mpv shows a track once).
     pub(super) fn set_second(&mut self, id: Option<i64>) {
         if id != self.second {

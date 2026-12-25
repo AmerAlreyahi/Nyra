@@ -97,7 +97,11 @@ pub(super) fn virtual_rows<'a>(
         bottom = r.y + r.h;
     }
     out = out.push(Space::new().height((grid.height - bottom).max(0.0)));
-    out.into()
+    // (the Videos page's links, in the room the grid leaves them; not built once they are scrolled away)
+    match lib.links_room(which, grid.width) {
+        room if room > y => stack![out, crate::view::opened::view(state, s, grid.width)].into(),
+        _ => out.into(),
+    }
 }
 
 /// The catalog item behind each index of a grid: a folder's items, or the order of the zoom level.

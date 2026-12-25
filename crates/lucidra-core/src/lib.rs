@@ -20,6 +20,7 @@ pub mod remote;
 pub mod scale;
 pub mod settings;
 mod settings_guide;
+pub mod settings_links;
 mod settings_oled;
 mod settings_recover;
 #[cfg(test)]

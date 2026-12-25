@@ -25,6 +25,7 @@ pub type Words = fn(&Strings) -> &'static str;
 pub enum Spot {
     /// Settings › Player: what the Player's own menus set too (docs/specs/player-features.md AC-PF-13).
     Smooth,
+    KeepLinks,
     SubSize,
     SubColour,
     SubBehind,
@@ -150,7 +151,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 62] = [
+pub static INDEX: [Entry; 63] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -359,6 +360,13 @@ pub static INDEX: [Entry; 62] = [
         |s| s.audio_lang,
         |s| s.audio_lang_d,
         |s| s.kw_audio_lang,
+    ),
+    row(
+        P::Player,
+        Spot::KeepLinks,
+        |s| s.lk_remember,
+        |s| s.lk_remember_d,
+        |s| s.kw_links,
     ),
     row(
         P::Player,

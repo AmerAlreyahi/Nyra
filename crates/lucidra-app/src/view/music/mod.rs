@@ -21,7 +21,7 @@ pub(in crate::view) mod covers;
 mod detail;
 mod filters;
 mod recent;
-mod rows;
+pub(super) mod rows;
 mod songs;
 mod switch;
 mod tile;

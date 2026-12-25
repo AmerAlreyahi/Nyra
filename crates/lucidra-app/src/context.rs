@@ -30,6 +30,8 @@ use crate::video::SPEEDS;
 pub enum Place {
     /// The Open button of the Videos and Music pages (docs/specs/player-features.md AC-PF-14).
     OpenButton,
+    /// A link that was opened, on the Videos page (docs/specs/links.md): its address.
+    Link(String),
     /// A page's "where it comes from" button (docs/specs/source-filter.md).
     Origin(Shelf),
     /// The expanded Player's picture (flow §3.1).
@@ -145,6 +147,8 @@ pub enum Action {
     ShowPerson,
     UseAsPhoto,
     NotThisPerson,
+    ForgetLink,
+    ClearLinks,
     /// Show only what comes from there.
     From(Origin),
 }
@@ -236,6 +240,8 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
         Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
         Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
+        Action::ForgetLink => v(s.lk_forget, None, Icon::Close, Destructive),
+        Action::ClearLinks => v(s.lk_clear, None, Icon::Trash, Destructive),
         // (its words are the menu's: [`Menu::label`])
         Action::From(o) => v("", None, crate::view::origin::glyph(o), Primary),
         Action::NamePerson => v(s.people_name_m, None, Icon::Pencil, Primary),
@@ -295,6 +301,18 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     let s = crate::i18n::s();
     let mut rows = match place {
         Place::OpenButton => vec![Row::on(OpenFile), Row::on(OpenLink), Row::on(OpenList)],
+        Place::Link(address) => {
+            let links = &state.settings.video.links;
+            match links.iter().find(|l| l.address == *address) {
+                Some(l) => vec![
+                    Row::on(Play),
+                    Row::on(favorite_action(l.kept)),
+                    Row::on(ForgetLink),
+                    Row::on(ClearLinks),
+                ],
+                None => vec![],
+            }
+        }
         Place::Origin(shelf) => {
             let now = state.library.origin(*shelf);
             let servers: Vec<_> = state
@@ -608,6 +626,7 @@ pub fn alive(place: &Place, state: &State) -> bool {
         Place::OpenButton => {
             page && matches!(state.route(), Route::Videos | Route::Music) && !state.searching()
         }
+        Place::Link(_) => page && state.route() == Route::Videos && !state.searching(),
         Place::Origin(Shelf::Media) => {
             let here = matches!(
                 state.route(),

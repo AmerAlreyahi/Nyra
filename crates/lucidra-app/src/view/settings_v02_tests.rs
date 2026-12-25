@@ -100,6 +100,7 @@ fn ac_set2_7_every_row_is_searchable() {
             | Spot::KeepAwake
             | Spot::SubLang
             | Spot::Smooth
+            | Spot::KeepLinks
             | Spot::SubSize
             | Spot::SubColour
             | Spot::SubBehind

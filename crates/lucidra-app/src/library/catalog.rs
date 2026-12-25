@@ -297,13 +297,30 @@ impl Library {
         made
     }
 
+    /// What the links take of the top of `which`, `width` wide: none on another page, or while the page shows
+    /// one server's or this computer's.
+    pub fn links_room(&self, which: Which, width: f32) -> f32 {
+        match which == Which::Videos && self.origin == Origin::All {
+            true => crate::view::opened::height(width, self.links, self.all_links),
+            false => 0.0,
+        }
+    }
+
     /// The layout of grid `which` at `width` (cached: a relayout only when the catalog, the
     /// filter, the shape or the width changes). `shape`: the layout setting and the zoom level
     /// (a bare layout is the Medium level).
     pub fn layout(&self, which: Which, width: f32, shape: impl Into<Shape>) -> Rc<Grid> {
         let shape = shape.into();
         let width = width.max(1.0).floor();
-        let key = (which, self.generation, self.cut(), shape, width as u32);
+        let room = self.links_room(which, width);
+        let key = (
+            which,
+            self.generation,
+            self.cut(),
+            shape,
+            width as u32,
+            room as u32,
+        );
         let mut cache = self.layouts.borrow_mut();
         if let Some(c) = cache.iter().find(|c| c.key == key) {
             return c.grid.clone();
@@ -325,6 +342,7 @@ impl Library {
                     width,
                     shape.metrics(),
                 )
+                .under(room)
             }
             (Some(_), Which::Folder(_)) => {
                 let items = self.items_of(which);

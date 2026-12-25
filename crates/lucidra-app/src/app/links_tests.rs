@@ -11,7 +11,7 @@ fn send(s: &mut State, m: LinkMsg) {
 }
 
 /// AC-PF-9: Ctrl+N asks; a wrong address says so and opens nothing; Open plays the right one, and the
-/// link is not remembered anywhere.
+/// one with a password in it is not remembered anywhere.
 #[test]
 fn ac_pf_9_a_link_is_played_only_on_open() {
     let mut s = state();
@@ -35,6 +35,7 @@ fn ac_pf_9_a_link_is_played_only_on_open() {
     s.video.position = 600.0;
     let _ = s.update(Message::Video(video::Msg::Close));
     assert!(s.settings.video.resume.is_empty(), "nor the resume list");
+    assert!(s.settings.video.links.is_empty(), "nor one with a password");
 }
 
 /// AC-PF-9: Esc closes the dialog though its field has the keyboard.

@@ -165,6 +165,11 @@ impl State {
 
     /// A message for the Player; a save it asks for is done here.
     pub(crate) fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+        if let video::Msg::Engine(lucidra_player::video::VideoEvent::PictureSaved(r)) = &msg
+            && let Some(task) = self.link_picture(r)
+        {
+            return task;
+        }
         self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         let before = (self.settings.player.volume, self.settings.player.muted);
         let (task, fx) = self.video.update(msg, &mut self.settings);
@@ -175,7 +180,7 @@ impl State {
         if fx.save {
             self.remember();
         }
-        task.map(Message::Video)
+        Task::batch([task.map(Message::Video), self.follow_link()])
     }
 
     /// A message for the player; what it asks of the app (save, show an error) is done here.

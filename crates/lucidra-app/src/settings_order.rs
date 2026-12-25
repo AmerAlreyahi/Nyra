@@ -56,6 +56,7 @@ pub const PLAYER: &[Sect] = &[
             Spot::ResumeMode,
             Spot::KeepAwake,
             Spot::Smooth,
+            Spot::KeepLinks,
         ],
     },
     Sect {

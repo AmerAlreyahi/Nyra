@@ -117,7 +117,16 @@ impl Body {
 
     /// The Videos page's: by whether the library has a video.
     pub fn of_videos(lib: &library::Library) -> Body {
-        Body::of_list(lib, &lib.videos.order)
+        // (the links alone are a page too)
+        match Body::of_list(lib, &lib.videos.order) {
+            Body::Empty
+                if lib.links > 0
+                    && lib.origin(crate::origin::Shelf::Media) == crate::origin::Origin::All =>
+            {
+                Body::Grid
+            }
+            body => body,
+        }
     }
 
     /// The Favorites page's: by whether anything is a favourite.
@@ -159,8 +168,8 @@ pub use self::folders::*;
 use self::grid::*;
 pub use self::notices::*;
 use self::rail::*;
-pub(crate) use self::tiles::blank;
 use self::tiles::*;
+pub(crate) use self::tiles::{SECTION_HEAD, blank};
 pub use self::timeline::*;
 pub use self::words::*;
 

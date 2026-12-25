@@ -13,6 +13,11 @@ pub const CHUNK: u64 = 64 << 10;
 /// A 32-byte asset id.
 pub type Id = [u8; 32];
 
+/// The id of a text (a link's picture is kept under it).
+pub fn of_text(text: &str) -> Id {
+    *blake3::hash(text.as_bytes()).as_bytes()
+}
+
 /// The quick id of a file of `size` bytes whose first `min(size, CHUNK)` bytes are `first`; the
 /// rest is read from `file` (positioned anywhere). A file that is shorter than `size` says now
 /// (it changed while being read) is an error: the caller skips it this scan.

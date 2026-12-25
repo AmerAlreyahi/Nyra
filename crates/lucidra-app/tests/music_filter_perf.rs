@@ -80,6 +80,7 @@ fn filters() -> Vec<(&'static str, Filter, Option<Field>)> {
         words: words.into(),
         picks: p.iter().map(|(f, v)| (*f, (*v).into())).collect(),
         hearts: false,
+        ..Filter::default()
     };
     vec![
         ("words (one word)", pick(&[], "number 77"), None),

@@ -39,6 +39,16 @@ pub enum LinkMsg {
     SaveList,
     ListTo(Option<PathBuf>),
     ListSaved(bool),
+    /// The links that were opened (`opened.rs`): all or one row, a heart, one or all of them forgotten, Settings'
+    /// switch, their pictures.
+    All(bool),
+    Keep(String),
+    Forget(String),
+    Clear,
+    Remember(bool),
+    PictureDue(PathBuf),
+    TakePicture(Option<PathBuf>),
+    Pictures(Vec<(String, lucidra_media::image::Rgba)>),
 }
 
 /// The address the Player keeps for a link: YouTube's without what says who shared it.
@@ -141,6 +151,7 @@ impl State {
                 let words = if ok { s.p_list_saved } else { s.p_list_failed };
                 self.video.say(words.to_string());
             }
+            m => return self.opened_msg(m),
         }
         Task::none()
     }

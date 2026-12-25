@@ -347,7 +347,7 @@ type FavoriteMemo = (u64, PathBuf, Option<(Id, bool)>);
 
 /// The cached layout of one grid.
 struct Cached {
-    key: (Which, u64, Cut, Shape, u32),
+    key: (Which, u64, Cut, Shape, u32, u32),
     grid: Rc<Grid>,
 }
 
@@ -390,6 +390,9 @@ pub struct Library {
     pub scroll: HashMap<Which, (f32, f32, f32)>,
     /// The Videos page's order and day sections.
     pub videos: Ordered,
+    /// How many links the Videos page has at its top, and whether all of them show (`view::opened`).
+    pub links: usize,
+    pub all_links: bool,
     /// The Favorites page's: the favourite photos and videos, newest first, by day.
     pub favorites: Ordered,
     /// The open smart category page's state.
@@ -498,6 +501,8 @@ impl Default for Library {
             today: today(),
             scroll: HashMap::new(),
             videos: Ordered::default(),
+            links: 0,
+            all_links: false,
             favorites: Ordered::default(),
             categories: Default::default(),
             category: category::CategoryView::default(),
