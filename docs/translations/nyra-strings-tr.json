@@ -1242,7 +1242,7 @@
   "sp_will_stay": "Size ait hiçbir şey bu bilgisayardan çıkmaz",
   "sp_wrong_login": "E-posta veya parola yanlış.",
   "net_srv_name": "Kendi sunucularınız",
-  "net_srv_what": "Oturum bilginiz ve hangi fotoğrafları, videoları ve şarkıları açtığınız",
+  "net_srv_what": "Oturumunuz, açtığınız fotoğraf, video ve şarkılar ve yüklemeyi seçtiğiniz dosyalar",
   "net_srv_whither": "Bağladığınız sunucu",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

@@ -9,7 +9,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use lucidra_core::remote::{self, ItemId};
 
-use super::here::{HANDS, each, is_gone, stat};
+use super::here::{HANDS, Stat, each, is_gone, stat};
 use super::ledger::{Ledger, Line};
 use super::plan::refused;
 use super::{Bad, Did, Far, Halt, Into, Item, Mirror, Plan, Sent, Step, Sum, There, Up, Why};
@@ -51,6 +51,9 @@ impl Work<'_> {
         f(&ledger).map_err(|_| Halt::Catalog)
     }
 }
+
+/// A file to send, as it was when it was read.
+type Read<'a> = (&'a Up, Stat, Sum);
 
 /// Why one file was left out, or the whole run ends.
 enum Stop<F> {
@@ -151,7 +154,7 @@ impl<F: Far> Mirror<'_, F> {
             refused(&ledger.all().map_err(|_| Halt::Catalog)?)
         };
         for lot in all.chunks(LOT) {
-            let read: Mutex<Vec<(&Up, (u64, i64), Sum)>> = Mutex::default();
+            let read: Mutex<Vec<Read>> = Mutex::default();
             each(lot, |up| {
                 self.go()?;
                 let sum = stat(&up.path).and_then(|at| {
@@ -224,12 +227,12 @@ impl<F: Far> Mirror<'_, F> {
                 Ok(())
             })?;
             let sent = sent.into_inner().unwrap_or_else(|e| e.into_inner());
-            self.into_albums(sent)?;
+            self.to_albums(sent)?;
         }
         Ok(())
     }
 
-    fn into_albums(&self, sent: Vec<(String, ItemId)>) -> Result<(), Halt<F::Fault>> {
+    fn to_albums(&self, sent: Vec<(String, ItemId)>) -> Result<(), Halt<F::Fault>> {
         let mut by: std::collections::BTreeMap<&str, Vec<ItemId>> = Default::default();
         for (folder, item) in &sent {
             let name = match &self.choice.album {

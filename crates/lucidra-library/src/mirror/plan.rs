@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use lucidra_core::remote::{self, ItemId, Source};
 use rusqlite::Connection;
 
-use super::here::{self, Local, each, is_gone, stat};
+use super::here::{self, Local, Stat, each, is_gone, stat};
 use super::ledger::{Ledger, Line};
 use super::{Far, Halt, Item, Mirror, Plan, Sum, Take, There, Twins, Up};
 use crate::db;
@@ -165,7 +165,7 @@ impl<F: Far> Mirror<'_, F> {
         lines: &mut HashMap<PathBuf, Line>,
         ledger: &Ledger,
         goes_up: &dyn Fn(&Path) -> bool,
-    ) -> Result<HashMap<PathBuf, (u64, i64)>, Halt<F::Fault>> {
+    ) -> Result<HashMap<PathBuf, Stat>, Halt<F::Fault>> {
         let mut found = HashMap::new();
         let mut unread = Vec::new();
         let sizes: HashSet<u64> = items.iter().map(|i| i.size).filter(|n| *n > 0).collect();
@@ -177,7 +177,7 @@ impl<F: Far> Mirror<'_, F> {
             .filter_map(|i| Some(((i.size, i.title.as_ref()?.to_lowercase()), i.id)))
             .collect();
         let mut news: Vec<(PathBuf, Line)> = Vec::new();
-        let line = |(size, changed): (u64, i64), sum, item| Line {
+        let line = |(size, changed): Stat, sum, item| Line {
             size,
             changed,
             sum,

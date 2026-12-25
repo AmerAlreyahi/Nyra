@@ -101,8 +101,11 @@ pub(super) fn left_out(conn: &Connection, s: &Source) -> rusqlite::Result<super:
     Ok(out)
 }
 
-/// The file's size and time (ms) now; `None`: there is no such file.
-pub(super) fn stat(path: &Path) -> Option<(u64, i64)> {
+/// A file's size and time (ms).
+pub(super) type Stat = (u64, i64);
+
+/// The file's size and time now; `None`: there is no such file.
+pub(super) fn stat(path: &Path) -> Option<Stat> {
     let m = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
     let at = m.modified().ok()?;
     let ms = match at.duration_since(std::time::UNIX_EPOCH) {

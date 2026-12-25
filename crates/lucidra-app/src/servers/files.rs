@@ -398,8 +398,8 @@ impl State {
         // (what came down is in the library: its folder is, or is in one that is)
         if let Some(at) = copies.filter(|_| came) {
             let roots = self.library.catalog.iter().flat_map(|c| &c.roots);
-            let in_one = roots.filter(|r| at.starts_with(&r.path)).map(|r| r.id);
-            self.library.send(match in_one.last() {
+            let mut in_one = roots.filter(|r| at.starts_with(&r.path)).map(|r| r.id);
+            self.library.send(match in_one.next() {
                 Some(id) => lucidra_library::Cmd::Rescan(Some(id)),
                 None => lucidra_library::Cmd::AddRoot(at),
             });

@@ -1242,7 +1242,7 @@
   "sp_will_stay": "Von Ihnen verlässt nichts diesen PC",
   "sp_wrong_login": "E-Mail oder Passwort ist falsch.",
   "net_srv_name": "Ihre eigenen Server",
-  "net_srv_what": "Ihre Anmeldung und welche Fotos, Videos und Titel Sie öffnen",
+  "net_srv_what": "Ihre Anmeldung, welche Fotos, Videos und Titel Sie öffnen, und die Dateien, die Sie hochladen lassen",
   "net_srv_whither": "Der Server, den Sie verbunden haben",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

@@ -1242,7 +1242,7 @@
   "sp_will_stay": "Nada tuyo sale de este PC",
   "sp_wrong_login": "El correo o la contraseña no son correctos.",
   "net_srv_name": "Tus propios servidores",
-  "net_srv_what": "Tu inicio de sesión y qué fotos, vídeos y canciones abres",
+  "net_srv_what": "Tu inicio de sesión, qué fotos, vídeos y canciones abres, y los archivos que eliges subir",
   "net_srv_whither": "El servidor que conectaste",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

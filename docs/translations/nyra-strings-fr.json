@@ -1242,7 +1242,7 @@
   "sp_will_stay": "Rien de vous ne quitte ce PC",
   "sp_wrong_login": "L'e-mail ou le mot de passe est incorrect.",
   "net_srv_name": "Vos propres serveurs",
-  "net_srv_what": "Votre connexion, et les photos, vidéos et titres que vous ouvrez",
+  "net_srv_what": "Votre connexion, les photos, vidéos et titres que vous ouvrez, et les fichiers que vous choisissez d'envoyer",
   "net_srv_whither": "Le serveur que vous avez connecté",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

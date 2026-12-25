@@ -1247,7 +1247,7 @@ pub static MS: Strings = Strings {
     sp_will_stay: "Tiada milik anda meninggalkan PC ini",
     sp_wrong_login: "E-mel atau kata laluan salah.",
     net_srv_name: "Pelayan anda sendiri",
-    net_srv_what: "Log masuk anda, dan foto, video serta lagu yang anda buka",
+    net_srv_what: "Log masuk anda, foto, video dan lagu yang anda buka, dan fail yang anda pilih untuk dimuat naik",
     net_srv_whither: "Pelayan yang anda sambungkan",
     net_model_name: "Smart categories model",
     net_model_what: "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

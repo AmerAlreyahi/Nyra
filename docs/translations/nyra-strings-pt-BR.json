@@ -1242,7 +1242,7 @@
   "sp_will_stay": "Nada seu sai deste PC",
   "sp_wrong_login": "E-mail ou senha incorretos.",
   "net_srv_name": "Seus próprios servidores",
-  "net_srv_what": "Seu acesso e quais fotos, vídeos e músicas você abre",
+  "net_srv_what": "Seu login, quais fotos, vídeos e músicas você abre e os arquivos que escolhe enviar",
   "net_srv_whither": "O servidor que você conectou",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

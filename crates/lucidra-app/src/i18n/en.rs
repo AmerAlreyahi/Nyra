@@ -1253,7 +1253,7 @@ pub static EN: Strings = Strings {
     sp_will_stay: "Nothing of yours leaves this PC",
     sp_wrong_login: "The email or the password is wrong.",
     net_srv_name: "Your own servers",
-    net_srv_what: "Your sign-in, and which photos, videos and songs you open",
+    net_srv_what: "Your sign-in, which photos, videos and songs you open, and the files you choose to upload",
     net_srv_whither: "The server you connected",
     net_model_name: "Smart categories model",
     net_model_what: "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",

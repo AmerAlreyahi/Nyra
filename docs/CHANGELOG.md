@@ -9,8 +9,13 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 ### Added
 - **Your own Immich server** (Settings › Sources, `docs/specs/immich.md`): its photos and videos stand among
   yours with a small server sign, with their hearts, dates and places in the Folders page. Films stream,
-  photos open with the server's preview first. Your key stays in the system's keyring; Nyra changes nothing
-  on the server but the hearts you press. Immich 2.0 or newer.
+  photos open with the server's preview first. Your key stays in the system's keyring. Immich 2.0 or newer.
+- **A page for each service, and you choose what syncs** (`docs/specs/service-pages.md`): sign in with your name and
+  password (used once, for a key of Nyra's own) or an API key, test the connection, then choose: just look, keep copies on
+  this PC, back up this PC, or both ways. Nyra shows what will be copied before it starts, pauses and goes on where it was,
+  and never replaces a file. A delete stays on its side unless you say otherwise, and then goes to the trash. Music servers
+  can keep copies too, whole or by playlist, to play without the internet.
+- **Servers with their own certificate** can be trusted, after you see which one it is.
 - **Your music server.** Connect Navidrome, or another server that speaks OpenSubsonic, in Settings › Sources: its songs,
   albums, artists and covers stand in Music among your own and play in the same queue. Your password stays in your system's
   keyring and is never sent as it is. Its playlists are a filter in Music and keep their order. If you want, Nyra tells the
