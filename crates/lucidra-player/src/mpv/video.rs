@@ -28,6 +28,7 @@ use lucidra_core::settings::Player;
 
 use super::feed::Feeds;
 use super::{Asked, Client, Error, c_path, cstring, ffi, library, path_c, to_next_second};
+use crate::disc::Pick;
 use crate::video::{
     Frame, Frames, SUBTITLE_EXTENSIONS, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
     hwdec_value,
@@ -356,6 +357,19 @@ impl VideoMpv {
             (lib.observe_property)(handle, 9, c"chapter-list".as_ptr(), ffi::FORMAT_NODE);
             (lib.observe_property)(handle, 10, c"seeking".as_ptr(), ffi::FORMAT_FLAG);
             (lib.observe_property)(handle, 11, c"paused-for-cache".as_ptr(), ffi::FORMAT_FLAG);
+            // (an mpv without them answers each once, with nothing)
+            (lib.observe_property)(
+                handle,
+                discs::MENU,
+                c"disc-menu-active".as_ptr(),
+                ffi::FORMAT_FLAG,
+            );
+            (lib.observe_property)(
+                handle,
+                discs::EDITION,
+                c"current-edition".as_ptr(),
+                ffi::FORMAT_INT64,
+            );
         }
         let mut engine = VideoMpv {
             core,
@@ -490,7 +504,7 @@ impl Drop for VideoMpv {
 }
 
 impl VideoEngine for VideoMpv {
-    fn load(&self, path: &Path, start: f64, paused: bool) {
+    fn load_part(&self, path: &Path, pick: Pick, start: f64, paused: bool) {
         let p = path_c(path);
         let reply = {
             let mut s = self.core.shared();
@@ -508,6 +522,7 @@ impl VideoEngine for VideoMpv {
                 } else {
                     0.0
                 },
+                pick,
             });
             s.replies
         };
@@ -516,6 +531,10 @@ impl VideoEngine for VideoMpv {
         self.core.set_flag(c"pause", paused);
         self.core
             .command_with(reply, &[c"loadfile", &p, c"replace"]);
+    }
+
+    fn disc_key(&self, key: crate::disc::Key) {
+        self.core.disc_key(key);
     }
 
     fn set_paused(&self, paused: bool) {
@@ -982,6 +1001,7 @@ impl Drop for Continue<'_> {
 // One job per file (ADR 0019); the children see this file's items and imports.
 #[cfg(windows)]
 mod card;
+mod discs;
 mod events;
 mod files;
 mod quick;

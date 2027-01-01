@@ -2,6 +2,7 @@
 //! Which files mpv is given, and the subtitle files beside a film.
 
 use super::*;
+use crate::disc;
 
 /// Why a file is not handed to mpv, if it is not (event thread; reads the file's metadata and,
 /// for `.ts`, its first packets).
@@ -13,6 +14,9 @@ pub fn refuse(path: &Path) -> Option<&'static str> {
     }
     // (a file that is not there: mpv says so in its own words)
     let meta = std::fs::metadata(path).ok()?;
+    if disc::is_image(path) {
+        return Some("an image that is not of a DVD or a Blu-ray");
+    }
     if !meta.is_file() {
         // a pipe would block mpv's open forever; a folder would play as a playlist
         return Some("not a regular file (a folder, a pipe or a device)");

@@ -8,6 +8,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use lucidra_core::film::{Gains, Look, Speakers, SubStyle};
 
+use crate::disc::{Disc, Pick};
+
 /// Video file extensions (lower case) the Player opens (AC-VIDEO-1). The installers and the
 /// `.desktop` file declare the same list (a test keeps them equal).
 pub const EXTENSIONS: &[&str] = &[
@@ -170,6 +172,12 @@ pub struct Track {
     pub selected: bool,
 }
 
+/// [`VideoEvent::Failed`]'s message when this player library has no part that reads such a disc.
+pub const NO_DISCS: &str = "disc: this player library cannot read it";
+
+/// The same for a disc whose copy protection nothing here opens.
+pub const LOCKED: &str = "disc: copy protected";
+
 /// What the engine reports (from its own threads, through the callback it was made with).
 #[derive(Debug, Clone, PartialEq)]
 pub enum VideoEvent {
@@ -200,6 +208,16 @@ pub enum VideoEvent {
     Recorded(Result<(), String>),
     /// The film waits for its data: a seek is under way, or a slow source has not kept up.
     Waiting(bool),
+    /// What is opening is a disc: what is on it, which part plays, and whether its own menu can be shown.
+    Disc {
+        disc: Disc,
+        pick: Pick,
+        menu: bool,
+    },
+    /// The disc went to another title by itself or from its menu ([`Disc::edition`]).
+    DiscTitle(i64),
+    /// The disc's own menu is on screen: arrows, Enter and the mouse are its ([`VideoEngine::disc_key`]).
+    DiscMenu(bool),
     /// The file played to its end (the last frame stays, paused).
     Ended,
     /// The file could not be played (mpv's own message).
@@ -215,7 +233,13 @@ pub enum VideoEvent {
 /// is queued to the engine's threads, results come back as [`VideoEvent`]s.
 pub trait VideoEngine: Send + Sync {
     /// Plays `path` (replacing what plays) from `start` seconds, paused or not.
-    fn load(&self, path: &Path, start: f64, paused: bool);
+    fn load(&self, path: &Path, start: f64, paused: bool) {
+        self.load_part(path, Pick::Film, start, paused);
+    }
+    /// The same for one part of a disc; of a file it is the whole.
+    fn load_part(&self, path: &Path, pick: Pick, start: f64, paused: bool);
+    /// A key or the mouse for the disc's own menu.
+    fn disc_key(&self, key: crate::disc::Key);
     fn set_paused(&self, paused: bool);
     /// Seeks to `secs`; `exact` (a click, a key, the drag's release) or to a keyframe (while
     /// dragging: fast).

@@ -3,6 +3,7 @@
 //! [`VideoEngine`] contract (video), the libmpv engines ([`mpv::Mpv`], [`mpv::video::VideoMpv`],
 //! one library loaded at run time), the play [`queue`] (a pure state machine) and track [`tags`]
 //! (lofty). No toolkit here (PLAN.md §3 dependency rule).
+pub mod disc;
 pub mod engine;
 pub mod mpv;
 pub mod queue;

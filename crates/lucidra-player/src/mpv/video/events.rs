@@ -2,6 +2,7 @@
 //! The event thread: file loading, tracks, mpv events.
 
 use super::*;
+use crate::disc;
 use crate::video::{Page, Source};
 use lucidra_core::{remote, tube};
 
@@ -63,7 +64,16 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoE
             Some(p) => return page(core, api, &p),
             None => Some("youtube: not found yet".into()),
         },
-        Way::File => refuse(&path).map(String::from),
+        Way::File => match disc::look_if_one(&path) {
+            Some(disc) => {
+                let pick = asked.map(|l| l.pick).unwrap_or_default();
+                match discs::on_load(core, api, disc, pick, on_event) {
+                    Ok(()) => return,
+                    Err(why) => Some(why.into()),
+                }
+            }
+            None => refuse(&path).map(String::from),
+        },
         Way::Refused(why) => Some(why.into()),
     };
     if let Some(why) = why {
@@ -563,6 +573,16 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                         if (seeking || starved) != before {
                             on_event(VideoEvent::Waiting(seeking || starved));
                         }
+                    }
+                    (discs::MENU, ffi::FORMAT_FLAG) => {
+                        // SAFETY: FLAG data points at an int.
+                        let on = unsafe { *(p.data as *const c_int) } != 0;
+                        on_event(VideoEvent::DiscMenu(on));
+                    }
+                    (discs::EDITION, ffi::FORMAT_INT64) => {
+                        // SAFETY: INT64 data points at an int64.
+                        let n = unsafe { *(p.data as *const i64) };
+                        on_event(VideoEvent::DiscTitle(n));
                     }
                     (8, ffi::FORMAT_DOUBLE) => {
                         // SAFETY: DOUBLE data points at a double.
