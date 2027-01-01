@@ -7,6 +7,7 @@
 //! Shutdown: dropping [`Mpv`] asks mpv to quit; a short-lived reaper thread joins the event thread
 //! and then frees the handle (`mpv_terminate_destroy` must not race `mpv_wait_event`, and it waits
 //! for the audio output to close, which the UI thread must not).
+pub mod convert;
 mod feed;
 mod ffi;
 pub mod grab;
