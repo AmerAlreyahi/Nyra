@@ -22,7 +22,8 @@ again as the largest photos shown).
 
 And in `src/image/mod.rs`: a turned image is turned whole. One with a side over 2048 px is kept in tiles, and each tile
 was turned about its own centre, in its unturned place: a turned photo came out cut up and out of place. Half way
-through a turn its tiles are not snapped to whole pixels one by one: a dark line stood between them. Guard:
+through a turn its tiles are not snapped to whole pixels one by one: a dark line stood between them; and in
+`src/shader/image.wgsl` they overlap by a hair, as rounding left single dark dots on that line (Metal). Guard:
 `crates/lucidra-app/tests/turned_photo_gpu.rs`.
 
 Remove this folder and the patch line when iced does the same.

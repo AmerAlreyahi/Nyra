@@ -116,7 +116,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     ) / 2.0;
 
     let antialias: f32 = clamp(1.0 - d, 0.0, 1.0);
-    let inside = all(input.uv >= input.atlas.xy) && all(input.uv <= input.atlas.zw);
+    // NYRA: a twentieth of a texel over the edge: at a slant, a pixel on the line between two tiles
+    // of one image can round to outside both (a dark dot while a big photo turns, seen on Metal).
+    let slack = vec2<f32>(0.05) / vec2<f32>(textureDimensions(u_texture));
+    let inside = all(input.uv >= input.atlas.xy - slack) && all(input.uv <= input.atlas.zw + slack);
 
     return textureSample(u_texture, u_sampler, input.uv, input.layer) * vec4<f32>(1.0, 1.0, 1.0, antialias * input.opacity * f32(inside));
 }
