@@ -90,8 +90,8 @@ empty states) keep the widget's room below them.
 3. Transport buttons keep 34 px hit targets (the board's 16 px glyphs sit 18 px apart, not 12).
 4. Motion: the widget and the panel **enter** with the kit's PANEL tokens (200 ms `Soft`,
    4 px rise / shift, **and a fade** since 2026-12-12, ADR 0014); the panel also **fades out**
-   (150 ms); the widget still **leaves at once** (its media is gone when it closes: `ponytail:` in
-   `current.rs`). Reduced motion and the CPU renderer: no motion. Pill ↔ card size change and
+   (150 ms). ~~The widget leaves at once~~ **Superseded 2027-01-01 (owner): closed, the widget fades
+   out whole** (the film's card and the music pill; `FLOAT`, 260 ms, `exit-fades.md` AC-EX-2). Reduced motion and the CPU renderer: no motion. Pill ↔ card size change and
    MORPH / SETTLE are instant.
 5. ~~Over the library grid the widget has the flat translucent face~~ **Superseded 2026-12-15 (owner): real glass over a live snapshot, `docs/specs/float-glass.md`.** Old reasoning: a snapshot of
    the grid would have to be taken on every scroll frame (+15 ms/frame on lavapipe,

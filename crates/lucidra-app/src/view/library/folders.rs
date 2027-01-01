@@ -2,7 +2,9 @@
 //! The Folders page: tree, rows, side and grid.
 
 use super::*;
+use crate::view::sort;
 use iced::widget::column;
+use lucidra_core::sorting::SortPage;
 
 /// Folders (AC-LIB-11): the tree as on disk, the chosen folder's breadcrumb, line, subfolders and
 /// grid.
@@ -26,16 +28,17 @@ pub fn folders<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     let divider = container(Space::new().width(1).height(Fill))
         .style(|_| container::Style::default().background(c().divider));
     let body = dir::row([tree, divider.into(), side]).height(Fill).into();
-    let end = lib
-        .folder
-        .map(Which::Folder)
-        .filter(|w| state.select.active_in(*w))
-        .map(|_| crate::select::view::mode_bar(s));
+    let end = lib.folder.map(Which::Folder).map(|w| {
+        crate::select::view::head_end(state, s, w, || {
+            let (_, room) = head_room(state, title, 0.0);
+            crate::view::sort::chip(state, s, SortPage::Folders, room)
+        })
+    });
     page(title, end, body)
 }
 
 /// What a library folder is called: its name, or its server's.
-fn root_name(state: &State, root: &std::path::Path) -> String {
+pub(super) fn root_name(state: &State, root: &std::path::Path) -> String {
     match state.server_name(root) {
         Some(name) => name.to_string(),
         None => root
@@ -302,7 +305,7 @@ pub(super) fn folder_side<'a>(
         "{} · {} · {}",
         items(dir_.items.len(), s),
         bytes(dir_.bytes, s),
-        s.l_date_taken
+        sort::key_words(lib.sort(SortPage::Folders).key, s)
     );
     let crumbs = dir::row(crumbs).spacing(6).align_y(Center).width(Fill);
     let quiet = c().text_sub;
@@ -373,6 +376,7 @@ pub(super) fn folder_grid<'a>(
         bottom,
         left: if dir::rtl() { BAR_ROOM } else { 0.0 },
     }))
+    .id(library::FOLDER_ID)
     .on_scroll(move |v| {
         lm(Msg::Scrolled(
             which,

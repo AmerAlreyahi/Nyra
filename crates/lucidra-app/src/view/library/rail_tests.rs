@@ -48,6 +48,7 @@ fn state() -> State {
         width: 300,
         height: 200,
         date: 1_650_000_000 + (3_000 - n as i64) * 86_400 / 2,
+        modified: 0,
         duration_ms: 0,
         favorite: false,
         file: 0,

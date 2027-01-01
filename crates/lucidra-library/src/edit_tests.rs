@@ -15,6 +15,7 @@ fn item(n: u8, kind: Kind, dir: u32, name: &str, size: u64) -> Item {
         width: 3,
         height: 2,
         date: 100 - i64::from(n),
+        modified: 100 - i64::from(n),
         duration_ms: 0,
         favorite: false,
         file: 0,
@@ -44,6 +45,7 @@ fn tree() -> Catalog {
         },
     ];
     Catalog {
+        by_name: Default::default(),
         playlists: vec![],
         roots: vec![Root {
             id: 7,

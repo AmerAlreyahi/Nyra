@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Dates, sizes and counts as words (section names, tooltips, the status line).
 
+use super::folders::root_name;
 use super::*;
+use crate::library::sort::{self, Grade, Head};
 
 /// Days since 1970-01-01 as (year, month 1–12, day 1–31) (H. Hinnant's `civil_from_days`).
 pub fn civil(z: i64) -> (i64, u32, u32) {
@@ -126,5 +128,61 @@ pub fn duration(ms: u32) -> String {
     match s >= 3600 {
         true => format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60),
         false => format!("{}:{:02}", s / 60, s % 60),
+    }
+}
+
+/// A sorted page's heading (docs/specs/sorting.md): `Over 1 GB`, `B`, `1080p`, `JPEG`.
+pub fn head_words(head: &Head, state: &State, s: &Strings) -> String {
+    let under = |words: String| i18n::fmt(s.so_under, &[&words]);
+    let over = |words: String| i18n::fmt(s.so_over, &[&words]);
+    let range = |low: &str, high: &str| i18n::fmt(s.so_range, &[&low, &high]);
+    match head {
+        Head::Letter(c) => c.to_string(),
+        Head::Figure => "0–9".into(),
+        Head::Sign => "#".into(),
+        Head::Size(0) => over(bytes(sort::SIZES[0], s)),
+        Head::Size(n) => match sort::SIZES.get(*n) {
+            None => under(bytes(sort::SIZES[n - 1], s)),
+            // (one unit is said once: "16 to 100 MB", and "100 MB to 1 GB")
+            Some(&low) => {
+                let high = sort::SIZES[n - 1];
+                match (low >> 20, high >> 20) {
+                    (a, 0..1024) => range(&a.to_string(), &bytes(high, s)),
+                    _ => range(&bytes(low, s), &bytes(high, s)),
+                }
+            }
+        },
+        Head::Pixels(n) => bands(&sort::PIXELS, *n, 1_000_000, s.so_mp, s),
+        Head::Length(n) => bands(&sort::LENGTHS, *n, 60_000, s.minutes, s),
+        Head::Grade(Grade::VeryHigh) => s.so_very_high.into(),
+        Head::Grade(Grade::High) => s.so_high.into(),
+        Head::Grade(Grade::Medium) => s.so_medium.into(),
+        Head::Grade(Grade::Low) => s.so_low.into(),
+        Head::Lines(0) => under("720p".into()),
+        Head::Lines(4320) => "8K".into(),
+        Head::Lines(2160) => "4K".into(),
+        Head::Lines(n) => format!("{n}p"),
+        Head::Type(t) => t.to_string(),
+        Head::Folder(d) => {
+            let Some(cat) = state.library.catalog.as_ref() else {
+                return String::new();
+            };
+            match cat.dirs.get(*d as usize) {
+                Some(x) if x.parent.is_some() => x.name.to_string_lossy().into_owned(),
+                Some(x) => root_name(state, &cat.roots[x.root as usize].path),
+                None => String::new(),
+            }
+        }
+        Head::Unknown => s.so_unknown.into(),
+    }
+}
+
+/// Band `n` of `all` (the highest first) in `each`, with the unit's words `unit`.
+fn bands(all: &[u64], n: usize, each: u64, unit: &str, s: &Strings) -> String {
+    let with = |v: u64| i18n::fmt(unit, &[&(v / each)]);
+    match (n, all.get(n)) {
+        (0, _) => i18n::fmt(s.so_over, &[&with(all[0])]),
+        (_, None) => i18n::fmt(s.so_under, &[&with(all[all.len() - 1])]),
+        (_, Some(low)) => i18n::fmt(s.so_range, &[&(low / each), &with(all[n - 1])]),
     }
 }

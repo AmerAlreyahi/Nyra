@@ -250,6 +250,37 @@ impl Style {
             },
         }
     }
+
+    /// [`Self::material`] with a lighter tint and frost: the picture behind stays a picture
+    /// ([`super::frosted_clear`]). Liquid and Smoked are as they are.
+    pub fn clear_material(self, accent: iced::Color, dark: bool) -> Material {
+        let Style::Tinted = self else {
+            return self.material(accent, dark);
+        };
+        let base = Material::lucidra();
+        let (a, b) = oklab_ab(accent);
+        let (l, strength) = if dark { (0.32, 0.22) } else { (0.92, 0.12) };
+        Material {
+            frost: 13.0,
+            refraction: 0.7,
+            sat: 1.25,
+            adaptive: false,
+            tint: [l, a, b, strength],
+            dark_tone: Tone {
+                luminance: 0.155,
+                luminance_mix: 0.55,
+                darken: 0.2,
+                ..base.dark_tone
+            },
+            light_tone: Tone {
+                luminance_mix: 0.55,
+                lighten: 0.38,
+                darken: 0.0,
+                ..base.light_tone
+            },
+            ..base
+        }
+    }
 }
 
 /// The a and b of an sRGB colour in OKLab (the shader's `oklab`, on the CPU).

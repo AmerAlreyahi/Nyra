@@ -271,6 +271,9 @@ pub enum Message {
     /// The "where it comes from" button of a page (docs/specs/source-filter.md): where it is, then its list.
     OriginMenu(crate::origin::Shelf),
     OriginMenuAt(crate::origin::Shelf, Option<iced::Rectangle>),
+    /// A page's sort button (docs/specs/sorting.md): where it is, then its menu.
+    SortMenu(lucidra_core::sorting::SortPage),
+    SortMenuAt(lucidra_core::sorting::SortPage, Option<iced::Rectangle>),
     /// A link and playlist files (`app/links.rs`).
     Link(links::LinkMsg),
     /// The user's own servers (docs/specs/immich.md).

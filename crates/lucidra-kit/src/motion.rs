@@ -69,6 +69,9 @@ pub const LIST_CLOSE: Duration = Duration::from_millis(160);
 pub const TOAST: Duration = Duration::from_millis(280);
 pub const TOAST_CLOSE: Duration = Duration::from_millis(160);
 pub const TOAST_RISE: f32 = 12.0;
+/// The floating player leaving: long enough, and even enough, to be seen as a fade (owner
+/// 2027-01-01; the toast's 160 ms spring is mostly gone after two frames).
+pub const FLOAT_CLOSE: Duration = Duration::from_millis(260);
 // --- Values and colours ---
 /// A value gliding (`Glide`): toggle knobs, segmented thumb, indicators, slider handle.
 pub const GLIDE: Duration = Duration::from_millis(260);
@@ -87,6 +90,7 @@ pub const CHROME_SHIFT: f32 = 8.0;
 /// A zoom step (wheel, +/-, double-click, menu choices) glides.
 pub const ZOOM: Duration = Duration::from_millis(240);
 /// A dragged widget let go settles into its corner; picked up it scales to `DRAG_SCALE`.
+pub const VIDEO_SIZE_LEN: Duration = Duration::from_millis(320);
 pub const DOCK: Duration = Duration::from_millis(340);
 /// The floating player picked up by a drag grows by this much (a spring, `DOCK`'s pace).
 pub const PICK_UP: f32 = 1.04;
@@ -375,6 +379,14 @@ pub const CHROME: Pace = Pace {
 };
 /// The toast pill: 280 ms spring in, 160 ms out.
 pub const TOAST_PACE: Pace = Pace::springs(TOAST, TOAST_CLOSE);
+/// The floating player: in as the toast, out in an even 260 ms fade.
+pub const FLOAT: Pace = Pace {
+    open: Move::spring(TOAST),
+    close: Move::ease(FLOAT_CLOSE, Curve::Pulse),
+};
+/// The film growing or shrinking to another Video size: 320 ms, a calm start and a soft landing (most
+/// of a spring's way is over in its first frames, and a screenful that jumps reads as a cut).
+pub const VIDEO_SIZE: Move = Move::ease(VIDEO_SIZE_LEN, Curve::Ease);
 /// A thumbnail arriving: 160 ms eased fade-in (never moves, never overshoots).
 pub const THUMB: Pace = Pace {
     open: Move::ease(THUMB_IN, Curve::Soft),

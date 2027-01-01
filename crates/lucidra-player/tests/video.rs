@@ -727,7 +727,12 @@ fn ac_vz_6_the_sizes_zoom_and_pan_take_effect_on_the_software_render() {
         panic!("{what}: no frame of that geometry; last {seen:?}");
     };
     let view = |size, zoom, pan| {
-        engine.set_view(View { size, zoom, pan });
+        engine.set_view(View {
+            size,
+            zoom,
+            pan,
+            ..View::default()
+        });
     };
     let sized = |s: &Shot, w, h| (s.0, s.1) == (w, h);
     // Fit, no zoom: the fitted buffer, as always (never the stage's size)
@@ -764,6 +769,88 @@ fn ac_vz_6_the_sizes_zoom_and_pan_take_effect_on_the_software_render() {
     // back to Fit at 100 %: the fitted buffer again
     view(VideoSize::Fit, 1.0, (0.0, 0.0));
     settle("back to Fit", &|s| sized(s, 200, 113) && lit(s, 100, 56));
+    engine.shutdown();
+}
+
+/// AC-VZ-7: a change of size is drawn step by step by mpv itself, by the scale on top of Fit, at the
+/// screen's pace also while a slow film plays; and the switch to the preset at its end (several numbers,
+/// set one at a time) never shows a frame that is neither.
+#[test]
+fn ac_vz_7_a_change_of_size_is_drawn_in_steps_and_ends_without_a_flash() {
+    use lucidra_player::{VideoSize, View};
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-size-glide");
+    let file = dir.join("bright.y4m");
+    support::y4m_luma(&file, 320, 180, 5, 30.0, |_, _, _| 200);
+    let frames = engine.frames();
+    frames.set_target(200, 200);
+    engine.load(&file, 0.0, true);
+    let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    assert!(loaded.is_some());
+    let _ = wait_for(&rx, 2, |e| *e == VideoEvent::Frame);
+    // how high the picture is in every frame shown until `until`
+    let heights = |until: std::time::Instant| {
+        let mut seen = Vec::new();
+        while std::time::Instant::now() < until {
+            if let Some(f) = frames.take(0) {
+                let lit = |y: u32| f.data[f.stride * y as usize + 4 * (f.width as usize / 2)] > 100;
+                seen.push((0..f.height).filter(|y| lit(*y)).count() as i32);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        seen
+    };
+    // (Fit is 200 x 113 in this stage, Fill 356 x 200: times 1.77; 100 % is 320 x 180: times 1.6)
+    let ends = [
+        (VideoSize::Fill, 1.7778, 200),
+        (VideoSize::Actual, 1.6, 180),
+    ];
+    for (size, end, high) in ends {
+        let mut steps = Vec::new();
+        for i in 1..=20 {
+            let scale = 1.0 + (end - 1.0) * f64::from(i) / 20.0;
+            engine.set_view(View {
+                scale: (scale, scale),
+                ..View::default()
+            });
+            let t = std::time::Instant::now() + Duration::from_millis(16);
+            steps.extend(heights(t));
+        }
+        steps.dedup();
+        assert!(
+            steps.len() >= 6,
+            "{size:?}: a 5 fps film in steps: {steps:?}"
+        );
+        // (a pixel back: the fitted buffer is 113 high, mpv's own picture in the stage 112)
+        let back = steps.windows(2).any(|w| w[1] < w[0] - 1);
+        assert!(!back, "{size:?}: {steps:?}");
+        let _ = heights(std::time::Instant::now() + Duration::from_millis(60));
+        // the preset and back to its scale, over and over: the picture stays as high as it is
+        for i in 0..40 {
+            engine.set_view(match i % 2 {
+                0 => View {
+                    size,
+                    ..View::default()
+                },
+                _ => View {
+                    scale: (end, end),
+                    ..View::default()
+                },
+            });
+            let t = std::time::Instant::now() + Duration::from_millis(40);
+            for h in heights(t) {
+                assert!(
+                    (h - high).abs() <= 2,
+                    "{size:?}, switch {i}: {h} high, not {high}"
+                );
+            }
+        }
+        engine.set_view(View::default());
+        let _ = heights(std::time::Instant::now() + Duration::from_millis(200));
+    }
     engine.shutdown();
 }
 

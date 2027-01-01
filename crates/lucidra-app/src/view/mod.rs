@@ -39,6 +39,7 @@ pub mod settings;
 mod settings_mode;
 pub mod shortcuts;
 pub mod song;
+pub mod sort;
 pub mod storage;
 pub(crate) mod surface;
 pub mod video;

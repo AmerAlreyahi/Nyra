@@ -17,6 +17,7 @@ use iced::{Point, Size, Subscription, Task, window};
 use lucidra_core::settings::{Player, Settings};
 
 use crate::hover::Hover;
+use lucidra_kit::anim::Glide;
 use lucidra_platform::awake::Awake;
 use lucidra_player::mpv;
 use lucidra_player::mpv::video::VideoMpv;
@@ -210,6 +211,8 @@ pub enum Key {
     SavePicture,
     /// Enter: the resume card's Resume.
     Enter,
+    /// Del (macOS: Cmd+Backspace too): this video to the OS trash (`State::trash_film`).
+    Trash,
     /// N / Shift+N: the next / previous video in the folder (AC-NV-1).
     Step {
         forward: bool,
@@ -447,6 +450,8 @@ pub struct Video {
     sub_pos: u32,
     /// The size preset (kept for the session, across films) and the free zoom (AC-VZ-1, AC-VZ-6).
     pub size: VideoSize,
+    /// The picture's width and height on their way to a new size preset (`None`: there).
+    size_glide: Option<Glide<2>>,
     pub zoom: zoom::Zoom,
     /// What the engine was last told (`sync` tells it again only when this changes).
     sent: View,
@@ -532,6 +537,7 @@ impl Default for Video {
             cpu_stale: false,
             sub_pos: SUB_REST,
             size: VideoSize::Fit,
+            size_glide: None,
             zoom: zoom::Zoom::default(),
             sent: View::default(),
             pressed: None,

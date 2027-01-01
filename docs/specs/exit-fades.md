@@ -21,3 +21,18 @@ measurement on the owner's machine (open question in the PR).
 - AC-EX-1: Given any exit animation (the song stage's fold, a dialog closing, the floating
   player's ×), when frames tick, then the opacity takes intermediate values, only falls, the frame
   clock is wanted on every frame while it is above 0, and is off once it is 0.
+
+## The floating player's parts leave together (2027-01-01)
+
+Owner report: closing the small player looks uneven. Cause: its parts left each by themselves. The
+glass and the film's picture went at once (the picture was drawn at full strength and then not at all),
+while the title, the cover and the buttons stayed, solid, over the page.
+
+- AC-EX-2: Given the small player (a film's card or the music pill), when it closes, then its glass,
+  picture or cover, text and buttons fade as one over `FLOAT` (260 ms): in every frame each part is as
+  much there as the fade says, no frame takes more than a fifth of it away, and the last frame is the
+  page alone. The film keeps its last picture for the fade; its sound stops at once.
+  Reduced motion and the CPU renderer: gone at once.
+
+Proof: `crates/lucidra-app/tests/float_exit_gpu.rs` (the real glass on wgpu, frame by frame, both
+widgets), `tests/player_motion.rs`, `current_tests.rs`, the kit's `float_player_tests.rs`.

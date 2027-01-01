@@ -4,6 +4,7 @@
 //! Player) it is drawn inside the media view (on the chrome's glass, which needs the picture
 //! under it); elsewhere at the window's top (the flat card).
 use iced::{Element, Point, Rectangle, Size, Vector};
+use lucidra_core::sorting::SortPage;
 use lucidra_kit::context_menu::{self as kit, Face};
 use lucidra_kit::fade::Shift;
 use lucidra_kit::option_list;
@@ -73,7 +74,13 @@ pub fn placed(menu: &Menu, state: &State, s: &'static Strings) -> Rectangle {
     let rtl = state.rtl();
     let breaks = menu.breaks().iter().filter(|b| **b).count();
     let min = if rtl { kit::MIN_W_AR } else { kit::MIN_W };
-    let size = card_size(&labels(menu, s), breaks, min);
+    let size = match menu.place {
+        crate::context::Place::Sort(_) => Size::new(
+            len(super::sort::menu_width(menu, s)),
+            kit::height(menu.rows.len(), breaks),
+        ),
+        _ => card_size(&labels(menu, s), breaks, min),
+    };
     // (a line under a row's words: how a server is)
     let notes = menu.rows.iter().filter_map(|r| menu.note(r.action));
     let (n, wide) = notes.fold((0, 0.0f32), |(n, w), (_, words)| {
@@ -86,12 +93,23 @@ pub fn placed(menu: &Menu, state: &State, s: &'static Strings) -> Rectangle {
     let room = state.window_size;
     let size = Size::new(size.width, size.height.min(room.height - 2.0 * kit::MARGIN));
     // (a button's menu ends where the button ends, at the page's end)
-    let from = match (matches!(menu.place, crate::context::Place::OpenButton), rtl) {
+    let at_end = matches!(
+        menu.place,
+        crate::context::Place::OpenButton | crate::context::Place::Sort(SortPage::Folders)
+    );
+    let from = match (at_end, rtl) {
         (false, _) => menu.at,
         (true, false) => Point::new(menu.at.x - size.width, menu.at.y),
         (true, true) => Point::new(menu.at.x + size.width, menu.at.y),
     };
-    Rectangle::new(kit::place(from, size, room, rtl), size)
+    let mut at = kit::place(from, size, room, rtl);
+    if matches!(menu.place, crate::context::Place::Sort(_)) {
+        // (under its button: near the window's edge it slides along, it does not turn over)
+        let start = if rtl { from.x - size.width } else { from.x };
+        let most = room.width - size.width - kit::MARGIN;
+        at.x = start.min(most).max(kit::MARGIN);
+    }
+    Rectangle::new(at, size)
 }
 
 fn cards<'a>(
@@ -105,6 +123,9 @@ fn cards<'a>(
     let max_h = room.height - 2.0 * kit::MARGIN;
     let at = placed(menu, state, s);
     let breaks = menu.breaks();
+    if matches!(menu.place, crate::context::Place::Sort(_)) {
+        return vec![(super::sort::card(menu, at.height, s), at.position())];
+    }
     // (the submenu fades by its own opacity, 120 ms in and 80 ms out, on top of the menu's)
     let look = state.fades.sub_look(menu.sub);
     let mut items: Vec<Element<'a, Message>> = Vec::new();

@@ -107,7 +107,11 @@ pub(super) fn section_head<'a>(
     let (sections, days) = lib.sections_of(which);
     let day = days.get(sec as usize).copied().unwrap_or(0);
     let n = sections.get(sec as usize).map_or(0, |x| x.len as usize);
-    let (head, line) = section_words(day, lib.today, n, s);
+    let named = lib.heads_of(which).get(sec as usize);
+    let (head, line) = match named {
+        Some(h) => (head_words(h, state, s), items(n, s)),
+        None => section_words(day, lib.today, n, s),
+    };
     // (selecting here: "· 3 selected" and Select day / Deselect day; the counts are cached per
     // change, so a frame counts nothing)
     let picked = match (state.select.active_in(which), lib.catalog.as_ref()) {
@@ -139,7 +143,7 @@ pub(super) fn section_head<'a>(
     ];
     if let Some(k) = picked {
         parts.push(Space::new().width(Fill).into());
-        parts.push(crate::select::view::day_link(sec, k, n, s));
+        parts.push(crate::select::view::day_link(sec, k, n, named.is_none(), s));
     }
     container(dir::row(parts).spacing(10).align_y(Alignment::End))
         .height(h)

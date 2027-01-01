@@ -353,6 +353,23 @@ pub fn floating_menu_height(items: usize, separators: usize) -> f32 {
         + separators as f32 * len(widget_e::MENU_SEP_H)
 }
 
+/// The width a floating menu of these labels needs, `min` at least: any of them may be the current
+/// one, with its bar and its check. Before the interface's scale, as [`floating_menu_width`] takes it.
+pub fn floating_width<'s>(labels: impl IntoIterator<Item = &'s str>, min: f32) -> f32 {
+    let role = Role::MENU;
+    let widest = labels
+        .into_iter()
+        .map(|l| super::text::width(l, super::text::size(role), font(role)))
+        .fold(0.0f32, f32::max);
+    let around = 2.0 * (len(widget_e::MENU_PAD) + OPENER_PAD)
+        + len(widget_e::CURRENT_BAR_W)
+        + len(space::GAP)
+        + CHECK_GAP
+        + len(size::ICON_SMALL);
+    let scale = super::scale::percent() as f32 / 100.0;
+    ((widest + around + 1.0) / scale).ceil().max(min)
+}
+
 /// A floating menu's hairline (`.mhr`: 5 px above and below, 6 px in from the rows' edge: it starts
 /// 13 px from the menu's outer edge).
 pub fn floating_separator<'a, Message: 'a>() -> Element<'a, Message> {

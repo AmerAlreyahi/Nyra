@@ -26,6 +26,7 @@ fn gone(size: Size) -> Gone {
     Gone {
         size,
         art: None,
+        film: None,
         title: "Glass Harbour".into(),
         byline: "Artist".into(),
         playing: true,
@@ -75,6 +76,7 @@ fn look(g: &Gone) -> Look<'_> {
     Look {
         size: g.size,
         art: g.art.as_ref(),
+        film: g.film.clone(),
         title: &g.title,
         byline: &g.byline,
         playing: g.playing,

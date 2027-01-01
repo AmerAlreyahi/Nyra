@@ -29,6 +29,11 @@ exactly (AGENTS "Design fidelity"). The toolbar slot for Trash exists (hidden un
   the result when done (never blocks). A failure (file in use on Windows, no trash on the drive,
   permission) shows a friendly error note and changes nothing in the catalog. Never `remove_file`
   on a user file anywhere in this feature (a test greps for it).
+- **AC-TR-6 A film in the Player.** (2027-01-01, owner: "why I can't remove video?") **Move to Trash** is the last row of
+  the picture's right-click menu, with "Show in folder" above it, and **Del** in the Player, for a film that is a file on
+  this computer (a link or a server's film has neither). It asks as the library does, then closes the film and moves the
+  file; Undo brings it back. A film in the small player that is removed from the library closes the same way. On Windows a
+  file is let go a moment after it is closed, so the move is tried again for up to three seconds, off the UI thread.
 - **AC-TR-5 Proof.** Tests per AC on real temp files (trash + restore round trip where the OS trash is
   available in CI; skip visibly otherwise, `LUCIDRA_REQUIRE_TRASH=1` to force), hostile names
   (Arabic, emoji, RTL marks, non-UTF-8 on Linux), goldens of the Undo toast and the rename field
@@ -37,7 +42,8 @@ exactly (AGENTS "Design fidelity"). The toolbar slot for Trash exists (hidden un
 ## Out of scope
 
 Lucidra's own 30-day trash page and purge, multi-select trash from the grid, batch rename patterns,
-trash/rename of videos and songs from the Player (next slice, same functions).
+trash of songs from the Player, and rename from the Player (next slice, same functions); "Move to Trash" in the small player's own
+menu (the tile in the library has it).
 
 ## Review fixes (2026-12-14)
 

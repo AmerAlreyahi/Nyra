@@ -54,6 +54,17 @@ fn run(cmd: &Cmd) -> Result<String, Failure> {
     run_within(cmd, DEADLINE)
 }
 
+/// What `program` prints, asked for something else than a wallpaper (`folder_order.rs`); `None`:
+/// it is not there, failed or did not answer in time.
+pub(crate) fn ask(program: &str, args: &[&str]) -> Option<String> {
+    let cmd = Cmd {
+        program: program.into(),
+        args: args.iter().map(|a| (*a).into()).collect(),
+        optional: false,
+    };
+    run_within(&cmd, Duration::from_secs(2)).ok()
+}
+
 fn run_within(cmd: &Cmd, deadline: Duration) -> Result<String, Failure> {
     let mut child = Command::new(&cmd.program)
         .args(&cmd.args)

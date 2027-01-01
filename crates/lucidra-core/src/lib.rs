@@ -9,6 +9,7 @@ pub mod film_file;
 pub mod folder_art;
 #[cfg(test)]
 mod folder_art_tests;
+pub mod folder_order;
 pub mod folders;
 pub mod helper;
 pub mod loader;
@@ -28,6 +29,7 @@ mod settings_recover;
 mod settings_recover_tests;
 pub mod settings_servers;
 pub mod settings_v02;
+pub mod sorting;
 pub mod track_lang;
 pub mod tube;
 pub mod zoom;

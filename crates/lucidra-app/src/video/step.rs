@@ -319,13 +319,10 @@ impl Video {
             }
             Msg::StagePress => return self.stage_press(),
             Msg::StageRelease => return self.stage_release(),
-            Msg::Frame(now) => self.zoom.tick(now),
+            Msg::Frame(now) => self.zoom_tick(now),
             Msg::Size(size) => self.set_size(size),
             Msg::Tune(t) => return self.tuned(t, settings, fx),
-            Msg::Viewport(size) => {
-                self.viewport = size;
-                self.reclamp();
-            }
+            Msg::Viewport(size) => self.set_viewport(size),
             Msg::Modifiers(m) => self.modifiers = m,
             Msg::Wheel(delta) => {
                 // Ctrl + wheel zooms about the pointer, always, with no mode (AC-VZ-1); Ctrl+Shift

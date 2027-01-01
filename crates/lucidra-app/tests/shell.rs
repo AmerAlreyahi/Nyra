@@ -646,6 +646,7 @@ fn in_library(s: &mut State) {
         width: 0,
         height: 0,
         date: 0,
+        modified: 0,
         duration_ms: 198_000,
         favorite: true,
         file: 0,

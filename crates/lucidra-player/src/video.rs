@@ -406,6 +406,8 @@ struct Wake {
     update: bool,
     /// The target size changed: render the current frame again.
     resized: bool,
+    /// Until then nothing mpv draws is shown ([`Frames::quiet`]).
+    quiet: Option<std::time::Instant>,
     stop: bool,
 }
 
@@ -680,16 +682,50 @@ impl Frames {
         self.cv.notify_one();
     }
 
-    /// The render thread's wait (no timeout: it sleeps until mpv or the surface asks):
-    /// `None` = stop, `Some(resized)` = render (`resized`: even without a new frame).
-    pub(crate) fn wait(&self) -> Option<bool> {
+    /// The last picture stays on screen for `length`, then the current frame is drawn again. mpv takes
+    /// the numbers of a new geometry one at a time, and would draw the halves of a change too.
+    pub(crate) fn quiet(&self, length: std::time::Duration) {
+        let until = std::time::Instant::now() + length;
+        self.signal(|w| w.quiet = Some(until));
+    }
+
+    /// The current frame is drawn again.
+    pub(crate) fn again(&self) {
+        self.signal(|w| w.resized = true);
+    }
+
+    pub(crate) fn is_quiet(&self) -> bool {
         let w = self.wake.lock().unwrap_or_else(|e| e.into_inner());
-        let mut w = self
-            .cv
-            .wait_while(w, |w| !(w.update || w.resized || w.stop))
-            .unwrap_or_else(|e| e.into_inner());
-        if w.stop {
-            return None;
+        w.quiet.is_some()
+    }
+
+    /// The render thread's wait (it sleeps until mpv or the surface asks; a timeout only to end a
+    /// [`Frames::quiet`]): `None` = stop, `Some(resized)` = render (`resized`: even without a new
+    /// frame).
+    pub(crate) fn wait(&self) -> Option<bool> {
+        let mut w = self.wake.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if w.stop {
+                return None;
+            }
+            let left = w
+                .quiet
+                .map(|t| t.saturating_duration_since(std::time::Instant::now()));
+            if left.is_some_and(|l| l.is_zero()) {
+                w.quiet = None;
+                w.resized = true;
+            }
+            // (a resize waits for the end of the quiet, which draws the frame again anyway)
+            if w.update || (w.resized && w.quiet.is_none()) {
+                break;
+            }
+            w = match left {
+                Some(l) if w.quiet.is_some() => {
+                    let r = self.cv.wait_timeout(w, l);
+                    r.unwrap_or_else(|e| e.into_inner()).0
+                }
+                _ => self.cv.wait(w).unwrap_or_else(|e| e.into_inner()),
+            };
         }
         let resized = w.resized;
         w.update = false;

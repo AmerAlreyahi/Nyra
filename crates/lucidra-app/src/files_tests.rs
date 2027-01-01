@@ -2,6 +2,80 @@
 //! The app's one trash path (AC-SEL-5, AC-SEL-6) on real files.
 #![allow(clippy::disallowed_methods)]
 
+/// AC-TR-6: a file the Player has just let go of is asked for again while it is still open, alone,
+/// and only then; another answer stands at once, and one that stays open is said in the end.
+#[test]
+fn ac_tr_6_a_file_still_open_is_tried_again() {
+    use super::closed::again;
+    use super::*;
+    let p = |n: &str| PathBuf::from(n);
+    let mut asked = Vec::new();
+    let got = again(vec![p("film"), p("gone"), p("other")], |paths| {
+        asked.push(paths.clone());
+        let n = asked.len();
+        paths
+            .into_iter()
+            .map(|p| {
+                let r = match p.to_str() {
+                    Some("film") if n < 3 => Err(Failure::InUse),
+                    Some("gone") => Err(Failure::Missing),
+                    _ => Ok(()),
+                };
+                (p, r)
+            })
+            .collect()
+    });
+    assert_eq!(
+        got,
+        [
+            (p("film"), Ok(())),
+            (p("gone"), Err(Failure::Missing)),
+            (p("other"), Ok(()))
+        ]
+    );
+    assert_eq!(
+        asked,
+        [
+            vec![p("film"), p("gone"), p("other")],
+            vec![p("film")],
+            vec![p("film")]
+        ]
+    );
+}
+
+/// AC-TR-6 on Windows itself: a file another handle holds is refused as in use, and goes once the
+/// handle is gone.
+#[cfg(windows)]
+#[test]
+fn ac_tr_6_windows_moves_a_file_once_it_is_closed() {
+    use super::*;
+    use lucidra_platform::testing::{Scratch, forget, has_trash};
+    use std::os::windows::fs::OpenOptionsExt;
+    let d = Scratch::new("held");
+    if !has_trash(&d) {
+        return;
+    }
+    let film = d.file("film.mkv", "film");
+    // (1: FILE_SHARE_READ, others may read it and nothing else)
+    let held = std::fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&film)
+        .unwrap();
+    let refused = trash_many(vec![film.clone()]);
+    assert_eq!(refused[0].1, Err(Failure::InUse));
+    assert!(film.exists());
+    let closes = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        drop(held);
+    });
+    let went = trash_closed(vec![film.clone()]);
+    closes.join().unwrap();
+    assert_eq!(went[0].1, Ok(()));
+    assert!(!film.exists());
+    forget(&film);
+}
+
 /// AC-SEL-5: a batch goes to the OS trash on one call, an answer per file, and a file that is not
 /// there fails alone (the rest still go).
 #[cfg(not(target_os = "macos"))]

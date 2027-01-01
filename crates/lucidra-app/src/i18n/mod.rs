@@ -108,7 +108,10 @@ strings! {
     l_all_media, l_photos, l_justified, l_square, l_today, l_yesterday, l_weekdays, l_months,
     l_items_one, l_items_two, l_items_few, l_items_many,
     l_empty_title, l_empty_body, l_add_folder, l_open_file, l_drop_hint, l_indexing,
-    l_add_folder_btn, l_offline, l_online, l_date_taken, l_year_rail,
+    l_add_folder_btn, l_offline, l_online, l_date_taken,
+    // the sort menu and its headings (docs/specs/sorting.md)
+    l_date_modified, so_name, so_length, so_size, so_dims, so_quality, so_type, so_folder, so_newest, so_oldest, so_az, so_za, so_largest, so_smallest, so_best, so_lowest, so_longest, so_shortest, so_over, so_range, so_under, so_mp, so_very_high, so_high, so_medium, so_low, so_unknown, so_select, so_deselect,
+    l_year_rail,
     sec_library_folders, l_rescan, l_remove, l_status_ok, l_status_offline, l_status_indexing,
     l_status_queued, l_status_new, l_no_folders, sec_scanning, skip_hidden, skip_hidden_d,
     sec_lib_storage, thumb_cache, thumb_cache_d, l_clear, gb_n, kw_library_folders, kw_skip_hidden,

@@ -42,6 +42,12 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 K::Named(Named::Home) if plain => Key::Start,
                 K::Named(Named::End) if plain => Key::End,
                 K::Named(Named::Enter) if plain => Key::Enter,
+                K::Named(Named::Delete) if plain => Key::Trash,
+                K::Named(Named::Backspace)
+                    if cfg!(target_os = "macos") && modifiers == keyboard::Modifiers::COMMAND =>
+                {
+                    Key::Trash
+                }
                 _ if !modifiers.command() && !modifiers.control() && !modifiers.alt() => {
                     match (crate::keys::latin(&key, physical_key)?, modifiers.shift()) {
                         ('k', _) => Key::PlayPause,

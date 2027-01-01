@@ -452,6 +452,143 @@ fn ac_vz_4_the_glide_asks_for_frames_only_while_it_moves() {
     assert!((v.zoom.at(start).z - 1.25).abs() < 1e-5);
 }
 
+/// The size of the picture that `view` draws, in the stage's px.
+fn drawn(v: &Video, view: View) -> Size {
+    let k = view.scale;
+    let pic = v.picture_as(view.size);
+    Size::new(pic.width * k.0 as f32, pic.height * k.1 as f32)
+}
+
+/// AC-VZ-7 (owner 2027-01-01): every change of size grows or shrinks from the picture as it is to the
+/// new one, never past it, also when it turns half-way; then it rests on the preset itself, and the
+/// clock is let go.
+#[test]
+fn ac_vz_7_a_new_size_glides_from_the_picture_as_it_is() {
+    use VideoSize::*;
+    lucidra_kit::fade::set_cpu(false);
+    for turned in [0, 90] {
+        for (from, to) in [
+            (Fit, Fill),
+            (Fill, Fit),
+            (Fit, Stretch),
+            (Stretch, Fill),
+            (Fill, Actual),
+            (Actual, Stretch),
+            (Stretch, Fit),
+        ] {
+            let (mut v, f, mut s) = film();
+            v.frames.as_ref().unwrap().set_rotate(turned);
+            send(&mut v, Msg::Size(from), &mut s);
+            lucidra_kit::motion::set_reduced(false);
+            let (a, b) = (v.picture_as(from), v.picture_as(to));
+            let start = Instant::now();
+            send(&mut v, Msg::Size(to), &mut s);
+            assert!(v.zoom_gliding(), "{from:?} {to:?}");
+            let side = |v: &Video, now| {
+                let view = v.view_at(now);
+                // (mpv's axes are the stored film's)
+                let (w, h) = match turned {
+                    90 => (view.scale.1, view.scale.0),
+                    _ => view.scale,
+                };
+                drawn(
+                    v,
+                    View {
+                        scale: (w, h),
+                        ..view
+                    },
+                )
+            };
+            let mut last = 0.0;
+            for ms in (0..=320).step_by(16) {
+                let now = start + Duration::from_millis(ms);
+                let p = side(&v, now);
+                let along = |x: f32, a: f32, b: f32| match (b - a).abs() > 1.0 {
+                    true => Some((x - a) / (b - a)),
+                    false => None,
+                };
+                let ks = [
+                    along(p.width, a.width, b.width),
+                    along(p.height, a.height, b.height),
+                ];
+                for k in ks.into_iter().flatten() {
+                    assert!((-0.01..=1.01).contains(&k), "{from:?} {to:?} {ms}: {k}");
+                    assert!(k >= last - 0.02, "{from:?} {to:?} {ms}: back to {k}");
+                    assert!(k <= last + 0.2, "{from:?} {to:?} {ms}: {last} to {k}");
+                    last = f32::max(last, k);
+                }
+            }
+            assert!(last > 0.99, "{from:?} {to:?}: {last}");
+            f.take();
+            send(&mut v, Msg::Frame(start + Duration::from_secs(1)), &mut s);
+            assert!(!v.zoom_gliding(), "there: the clock is let go");
+            let told = f.take();
+            assert!(
+                told.iter()
+                    .any(|c| c.replace("-0.000", "0.000")
+                        == format!("view {to:?} 1.000 0.000 0.000")),
+                "{told:?}"
+            );
+        }
+    }
+    // turned back half-way: from where it is
+    let (mut v, _f, mut s) = film();
+    lucidra_kit::motion::set_reduced(false);
+    send(&mut v, Msg::Size(Fill), &mut s);
+    std::thread::sleep(Duration::from_millis(120));
+    let here = v.picture_at(Instant::now());
+    send(&mut v, Msg::Size(Fit), &mut s);
+    let then = v.picture_at(Instant::now());
+    let (fit, fill) = (v.picture_as(Fit), v.picture_as(Fill));
+    assert!(
+        here.width > fit.width && here.width < fill.width,
+        "{here:?}"
+    );
+    assert!((here.width - then.width).abs() < 12.0, "{here:?} {then:?}");
+    // the window resized on the way: at once the new stage's
+    send(&mut v, Msg::Viewport(Size::new(900.0, 500.0)), &mut s);
+    assert!(!v.zoom_gliding());
+    lucidra_kit::motion::set_reduced(true);
+}
+
+/// AC-VZ-7: the pan is held inside the picture all the way (no gap opens at the stage's edge), and
+/// reduced motion, the CPU renderer and the floating card change size at once.
+#[test]
+fn ac_vz_7_no_gap_opens_on_the_way_and_reduced_motion_is_instant() {
+    lucidra_kit::fade::set_cpu(false);
+    let (mut v, _f, mut s) = film();
+    send(&mut v, Msg::Size(VideoSize::Fill), &mut s);
+    key(&mut v, &mut s, Key::Zoom(ZoomKey::In));
+    for _ in 0..20 {
+        key(&mut v, &mut s, Key::Zoom(ZoomKey::Pan(1, 1)));
+    }
+    lucidra_kit::motion::set_reduced(false);
+    let start = Instant::now();
+    send(&mut v, Msg::Size(VideoSize::Fit), &mut s);
+    for ms in (0..=340).step_by(10) {
+        let view = v.view_at(start + Duration::from_millis(ms));
+        let pic = drawn(&v, view);
+        for (side, pan, stage) in [
+            (pic.width, view.pan.0, STAGE.width),
+            (pic.height, view.pan.1, STAGE.height),
+        ] {
+            let whole = side * view.zoom as f32;
+            let gap = (pan as f32 * whole).abs() - (whole - stage).max(0.0) / 2.0;
+            assert!(gap < 0.5, "{ms}: {gap}");
+        }
+    }
+    for cpu in [true, false] {
+        let (mut v, _f, mut s) = film();
+        lucidra_kit::motion::set_reduced(!cpu);
+        lucidra_kit::fade::set_cpu(cpu);
+        send(&mut v, Msg::Size(VideoSize::Fill), &mut s);
+        assert!(!v.zoom_gliding());
+        assert_eq!(v.view_at(Instant::now()).size, VideoSize::Fill);
+    }
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::motion::set_reduced(true);
+}
+
 /// AC-VZ-6: each size preset is told to the engine, renders at the stage (Fit and 100 % zoom as
 /// before), and is kept across films.
 #[test]

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::library::people::PeopleMsg;
+use lucidra_core::sorting::Sort;
 
 impl State {
     /// Closes the dialog; the focus goes back where it was.
@@ -259,6 +260,13 @@ impl State {
             (Place::Origin(shelf), Action::From(o)) => {
                 self.library_msg(library::Msg::Origin(shelf, o))
             }
+            (Place::Sort(page), Action::SortBy(key)) => {
+                let sort = self.library.sort(page).chosen(key);
+                self.library_msg(library::Msg::Sort(page, sort))
+            }
+            (Place::Sort(page), Action::SortWay(key, desc)) => {
+                self.library_msg(library::Msg::Sort(page, Sort { key, desc }))
+            }
             // the Viewer
             (Place::ViewerImage, Action::ActualSize) => {
                 self.viewer_msg(viewer::Msg::Zoom(viewer::zoom::Mode::Scale(1.0)))
@@ -272,6 +280,10 @@ impl State {
             (Place::ViewerImage, Action::FullScreen) => self.viewer_msg(viewer::Msg::Fullscreen),
             (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
             (Place::ViewerImage, Action::HideControls) => self.viewer_msg(viewer::Msg::Zen),
+            (Place::VideoStage, Action::ShowInFolder) => {
+                file_job(self.video.local().map(Into::into), false)
+            }
+            (Place::VideoStage, Action::MoveToTrash) => self.trash_film(),
             (Place::VideoStage, Action::HideControls) => self.video_msg(video::Msg::Hide),
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
                 file_job(self.viewer.current().cloned(), false)

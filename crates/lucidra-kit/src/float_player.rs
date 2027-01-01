@@ -449,16 +449,25 @@ pub fn float_player<'a, M: Clone + 'a>(
     let pill = stack![bar(&p, &on, art), line(p.scrub, line_bottom)]
         .width(Fill)
         .height(row_h);
-    let body: Element<'a, M> = match (p.size, p.picture) {
-        (Size::Card, Some(picture)) => {
+    // (a card whose picture is not there keeps its room: the row stays at the card's foot)
+    let body: Element<'a, M> = match p.size {
+        Size::Card => {
+            let (there, picture) = match p.picture {
+                Some(picture) => (true, picture),
+                None => (false, Space::new().into()),
+            };
             let across = len((p.width - 2.0 * PICTURE_INSET).max(0.0));
             let picture = container(picture)
                 .width(across)
                 .height(len(p.picture_h))
                 .clip(true)
-                .style(|_| {
+                .style(move |_| {
+                    let behind = match there {
+                        true => iced::Color::BLACK,
+                        false => iced::Color::TRANSPARENT,
+                    };
                     container::Style::default()
-                        .background(super::fade::apply(iced::Color::BLACK))
+                        .background(super::fade::apply(behind))
                         .border(Border::default().rounded(half(PICTURE_RADIUS)))
                 });
             // the ✕ in the picture's end corner: its hot zone shows it; it is always in the tree,
@@ -497,7 +506,7 @@ pub fn float_player<'a, M: Clone + 'a>(
             .width(Fill)
             .into()
         }
-        _ => pill.into(),
+        Size::Pill => pill.into(),
     };
     let surface = chrome::surface(container(body).width(len(p.width)).height(len(match card {
         true => PICTURE_INSET + p.picture_h + PILL_H + CARD_EXTRA,

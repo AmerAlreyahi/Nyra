@@ -47,6 +47,7 @@ fn cat(n: usize) -> Catalog {
             width: 400,
             height: 300,
             date: 20_400 * 86_400 + 43_200 - (i / 5) as i64 * 86_400 - (i % 5) as i64 * 60,
+            modified: 20_400 * 86_400 + 43_200 - (i / 5) as i64 * 86_400 - (i % 5) as i64 * 60,
             duration_ms: 0,
             favorite: false,
             file: i as u64 + 1,

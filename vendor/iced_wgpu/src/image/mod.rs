@@ -685,6 +685,10 @@ fn add_instances(
         atlas::Entry::Fragmented { fragments, size } => {
             let scaling_x = bounds.width / size.width as f32;
             let scaling_y = bounds.height / size.height as f32;
+            let (sin, cos) = rotation.sin_cos();
+            // NYRA: snapped to whole pixels each by itself, tiles at a slant come apart (a dark line
+            // between them while a photo turns). Only a quarter turn has sides to snap.
+            let snap = snap && (sin.abs() < 1e-4 || cos.abs() < 1e-4);
 
             for fragment in fragments {
                 let allocation = &fragment.allocation;
@@ -700,6 +704,25 @@ fn add_instances(
                     bounds.y + fragment_y as f32 * scaling_y,
                     fragment_width as f32 * scaling_x,
                     fragment_height as f32 * scaling_y,
+                ];
+
+                // NYRA: the shader turns a tile's picture about the tile's own centre, which is
+                // the image's only when it has one tile: turned, an image of several (any side
+                // over 2048 px) was drawn in the wrong places or not at all. So each tile goes
+                // where the turn takes it, and turns there about itself.
+                let (dx, dy) = (
+                    tile[0] + tile[2] / 2.0 - center[0],
+                    tile[1] + tile[3] / 2.0 - center[1],
+                );
+                let center = [
+                    center[0] + dx * cos - dy * sin,
+                    center[1] + dx * sin + dy * cos,
+                ];
+                let tile = [
+                    center[0] - tile[2] / 2.0,
+                    center[1] - tile[3] / 2.0,
+                    tile[2],
+                    tile[3],
                 ];
 
                 add_instance(

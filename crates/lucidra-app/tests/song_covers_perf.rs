@@ -49,6 +49,7 @@ fn catalog(n: usize) -> Catalog {
             width: 0,
             height: 0,
             date: 1000,
+            modified: 1000,
             duration_ms: 200_000,
             favorite: false,
             file: 0,

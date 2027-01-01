@@ -13,7 +13,7 @@
 
 Double-click a photo in Explorer / Files (or `lucidra photo.jpg`, Ctrl+O, a drop on the window):
 Lucidra opens it full-window, sharp at screen size within the budget, and ← / → walk the rest of
-its folder in natural order with no visible load. Zoom, pan, rotate, flip, zen, fullscreen and the
+its folder in the order its window shows it, with no visible load. Zoom, pan, rotate, flip, zen, fullscreen and the
 info panel (file, camera, location, histogram) work from the keyboard and the floating toolbar, in
 both themes and in Arabic (RTL). A file that does not open shows a friendly card; the others still
 open.
@@ -26,15 +26,25 @@ Each criterion: Given / when / then. Numbers are budgets that block the merge (A
 line argument (`lucidra <file>`, which is also how the OS's "Open with" and file associations call
 it), Ctrl+O (one dialog for images and audio: images open in the Viewer, audio goes to the player as
 before), or a drop on the window, then the Viewer shows that image full-window. A folder argument
-opens its first image in natural order. Audio arguments and drops go to the player (AC-AUDIO-1). A
+opens its first image (AC-VIEW-2's order). Audio arguments and drops go to the player (AC-AUDIO-1). A
 file of an unknown type shows the "can't show .xyz files yet" card. The Windows installers (Inno
 Setup and MSIX) declare Lucidra as an "Open with" handler for every supported extension; the Linux
 `.desktop` file declares the MIME types. The dialog, the folder listing and every read are off the UI
 thread.
 
 **AC-VIEW-2 Browse the folder.** Given an open image, its folder's supported images are listed off
-the UI thread and sorted naturally (`IMG_2` before `IMG_10`, case-insensitive, Arabic names by code
-point). → / ← go to the next / previous (mirrored in RTL: ← is next, as seen), Home / End to the
+the UI thread, in the order the file manager shows the folder in (owner, 2027-01-01):
+
+- **Windows:** the Explorer window (or tab) open on the folder is asked for its files as it lists them,
+  whatever its sort and its groups. Two windows on one folder: the one the opened file is chosen in.
+  Files it does not list come last. No window on the folder: by name.
+- **GNOME (Ubuntu's Files):** the sort Files keeps for the folder, else its default (Downloads: newest
+  first), by size, type, date or name, up or down. Files gives no list, so Nyra sorts by the same rule:
+  types and a few names with signs in them can stand elsewhere.
+- **macOS and other desktops:** by name. Neither says how a folder is shown.
+
+By name is natural (`IMG_2` before `IMG_10`, case-insensitive, Arabic names by code point). A photo
+opened inside Nyra keeps the order of the page it was opened from. → / ← go to the next / previous (mirrored in RTL: ← is next, as seen), Home / End to the
 first / last, the edge buttons do the same; the title pill shows `name i / n`. At the ends there is
 no wrap: the button is dimmed and the key does nothing. A single file shows no edge buttons and no
 counter.
@@ -179,7 +189,7 @@ Compared element by element: goldens `crates/lucidra-app/tests/fixtures/viewer-*
 | Criterion | Tests |
 |---|---|
 | AC-VIEW-1 | `lucidra-media` `image::format::tests::ac_view_1_*`; app `viewer::tests::ac_view_1_*` (routing images / audio / unknown, folder argument), `main.rs` argument parsing; installers in `ci.yml` |
-| AC-VIEW-2 | `image::natural::tests::ac_view_2_*`, `image::folder::tests::ac_view_2_*`; app `ac_view_2_*` (keys, ends, RTL mirror) |
+| AC-VIEW-2 | `image::natural::tests::ac_view_2_*`, `image::folder::tests::ac_view_2_*`; `lucidra-platform` `folder_order::tests::*` (what Files keeps), `tests/folder_order_windows.rs` (a real Explorer window); app `ac_view_2_*` (keys, ends, RTL mirror) |
 | AC-VIEW-3 | `image::pool::tests::ac_view_3_*` (priority, cancel before start, cancel between stages, panic caught), `image::cache::tests::ac_view_3_*` (LRU budget, pinned); app `ac_view_3_*` (window ±2, stale results dropped) |
 | AC-VIEW-4 | `image::decode::tests::ac_view_4_*` (header, EXIF thumbnail, DCT scale choice, halving); app `ac_view_4_*` (a level replaces the previous only when allocated); `docs/perf.md` |
 | AC-VIEW-5 | app `viewer::zoom::tests::ac_view_5_*` (fit, fill, ladder, zoom about a point, pan clamp, minimap rect) |

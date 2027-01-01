@@ -13,6 +13,7 @@
 use std::time::{Duration, Instant};
 
 use iced::{Point, Size};
+use lucidra_core::sorting::{SortKey, SortPage};
 use lucidra_kit::context_menu::{self as kit, Selection};
 use lucidra_kit::icon::Icon;
 use lucidra_library::ident::Id;
@@ -34,6 +35,8 @@ pub enum Place {
     Link(String),
     /// A page's "where it comes from" button (docs/specs/source-filter.md).
     Origin(Shelf),
+    /// A page's sort button (docs/specs/sorting.md).
+    Sort(SortPage),
     /// The expanded Player's picture (flow §3.1).
     VideoStage,
     /// The Viewer's photo (§3.3).
@@ -132,7 +135,7 @@ pub enum Action {
     RemoveFolder,
     /// The Viewer's photo: rename in place (F2).
     Rename,
-    /// The Viewer's photo: to the OS trash, with Undo (Del).
+    /// The Viewer's photo, the Player's video, a tile: to the OS trash, with Undo (Del).
     MoveToTrash,
     /// ♥ the photo, video or tile (AC-FAV-1): the two rows are one toggle, named by what it does now.
     AddFavorite,
@@ -157,6 +160,9 @@ pub enum Action {
     ClearLinks,
     /// Show only what comes from there.
     From(Origin),
+    /// Sort by this; and which way (`true`: from the top, newest or largest first).
+    SortBy(SortKey),
+    SortWay(SortKey, bool),
 }
 
 /// An action's one label, key, icon and group.
@@ -255,6 +261,19 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::ClearLinks => v(s.lk_clear, None, Icon::Trash, Destructive),
         // (its words are the menu's: [`Menu::label`])
         Action::From(o) => v("", None, crate::view::origin::glyph(o), Primary),
+        Action::SortBy(key) => v(
+            crate::view::sort::key_words(key, s),
+            None,
+            Icon::ArrowUpDown,
+            Primary,
+        ),
+        // (after a hairline: what to sort by, then which way)
+        Action::SortWay(key, desc) => v(
+            crate::view::sort::way_words(key, desc, s),
+            None,
+            Icon::ArrowUpDown,
+            PlaybackView,
+        ),
         Action::NamePerson => v(s.people_name_m, None, Icon::Pencil, Primary),
         Action::MergePerson => v(s.people_merge_with, None, Icon::Copy, Organise),
         Action::HidePerson => v(s.people_hide, None, Icon::EyeOff, Organise),
@@ -337,6 +356,16 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 .map(|o| Row::check(From(o), o == now))
                 .collect()
         }
+        Place::Sort(page) => {
+            let now = state.library.sort(*page);
+            let first = now.key.starts_desc();
+            (page
+                .keys()
+                .iter()
+                .map(|&k| Row::check(SortBy(k), k == now.key)))
+            .chain([first, !first].map(|d| Row::check(SortWay(now.key, d), d == now.desc)))
+            .collect()
+        }
         Place::VideoStage => {
             let v = &state.video;
             let mut rows = vec![
@@ -350,6 +379,11 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::on(VideoSize));
             rows.push(Row::check(FullScreen, v.fullscreen));
             rows.push(Row::check(HideControls, v.away));
+            // (a link or a server's film has no file here)
+            if v.local().is_some() {
+                rows.push(Row::on(ShowInFolder));
+                rows.push(Row::on(MoveToTrash));
+            }
             rows.push(Row::on(OpenFile));
             rows.push(Row::on(OpenLink));
             rows
@@ -667,6 +701,14 @@ pub fn alive(place: &Place, state: &State) -> bool {
                 Route::Timeline | Route::Videos | Route::Favorites
             );
             page && here && !state.searching()
+        }
+        Place::Sort(on) => {
+            let here = match on {
+                SortPage::Timeline => Route::Timeline,
+                SortPage::Videos => Route::Videos,
+                SortPage::Folders => Route::Folders,
+            };
+            page && state.route() == here && !state.searching()
         }
         Place::Origin(Shelf::Music) => page && state.route() == Route::Music && !state.searching(),
         Place::ViewerImage | Place::ViewerError => {

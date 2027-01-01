@@ -125,7 +125,7 @@ fn ac_ml_8_mid_motion_stage_fold_and_pill_exit() {
             lucidra_app::i18n::s(),
         );
         s.current.exit = lucidra_kit::anim::Appear::new(
-            lucidra_kit::motion::TOAST_PACE,
+            lucidra_kit::motion::FLOAT,
             lucidra_kit::motion::TOAST_ENTER,
             t0,
         );

@@ -848,7 +848,8 @@ impl State {
             }
             Message::Video(msg) => {
                 // a dialog over the Player keeps its keys from it
-                if self.modal != Modal::None && matches!(msg, video::Msg::Key(_)) {
+                let over = self.modal != Modal::None || self.prefs.trash.is_some();
+                if over && matches!(msg, video::Msg::Key(_)) {
                     return Task::none();
                 }
                 return self.video_msg(msg);
@@ -960,6 +961,22 @@ impl State {
                 let x = if self.rtl() { b.x + b.width } else { b.x };
                 let at = Point::new(x, b.y + b.height + 6.0);
                 return self.ctx_msg(context::Msg::Open(Place::Origin(shelf), at, false));
+            }
+            Message::SortMenu(page) => {
+                return crate::onboarding::anchor::find_one(crate::view::sort::CHIP)
+                    .map(move |at| Message::SortMenuAt(page, at));
+            }
+            Message::SortMenuAt(page, at) => {
+                let Some(b) = at else {
+                    return Task::none();
+                };
+                // (from the button's start; at the end of Folders it ends where the button ends)
+                let x = match self.rtl() == (page == lucidra_core::sorting::SortPage::Folders) {
+                    true => b.x,
+                    false => b.x + b.width,
+                };
+                let at = Point::new(x, b.y + b.height + 4.0);
+                return self.ctx_msg(context::Msg::Open(Place::Sort(page), at, false));
             }
             Message::Picked(paths) => return self.open_paths(paths, true, false),
             Message::DropOver(held) => {

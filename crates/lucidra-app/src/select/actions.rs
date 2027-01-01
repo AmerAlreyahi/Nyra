@@ -174,10 +174,21 @@ impl State {
         }
         let paths: Vec<PathBuf> = ask.files.iter().map(|t| t.path.clone()).collect();
         let files = ask.files;
-        Task::perform(
-            crate::jobs::blocking("lucidra-files-job", move || crate::files::trash_many(paths)),
-            move |r| Message::Select(Msg::Trashed(files.clone(), r.unwrap_or_default())),
-        )
+        // (the film that plays, in the Player or its floating card: closed first, since Windows
+        // moves no file that is open; AC-TR-6)
+        let plays = (self.video.path.as_ref()).is_some_and(|p| paths.contains(p));
+        let close = match plays {
+            true => self.video_msg(crate::video::Msg::Close),
+            false => Task::none(),
+        };
+        let job = move || match plays {
+            true => crate::files::trash_closed(paths),
+            false => crate::files::trash_many(paths),
+        };
+        let trash = Task::perform(crate::jobs::blocking("lucidra-files-job", job), move |r| {
+            Message::Select(Msg::Trashed(files.clone(), r.unwrap_or_default()))
+        });
+        Task::batch([close, trash])
     }
 
     /// The worker answered: what is gone leaves the grid in ONE catalog update and goes on the

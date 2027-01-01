@@ -43,6 +43,11 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// Where the OS says downloads go (`None`: it does not say).
+pub fn downloads() -> Option<PathBuf> {
+    dirs::download_dir()
+}
+
 /// Where the OS says each standard folder is (`None`: it names none).
 pub fn standard() -> Vec<(Standard, PathBuf)> {
     // (XDG "turns a folder off" by pointing it at $HOME, which `dirs` reports as none: with a

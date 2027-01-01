@@ -58,6 +58,7 @@ fn catalog(n: usize) -> Catalog {
             height,
             // ~5 a day, newest first
             date: 20_400 * 86_400 - i as i64 * 17_000,
+            modified: 20_400 * 86_400 - i as i64 * 17_000,
             duration_ms: 42_000,
             favorite: false,
             file: 0,
@@ -289,4 +290,43 @@ fn ac_vt_5_a_scroll_while_films_are_grabbed() {
         grabs.load(Ordering::Relaxed)
     );
     let _ = std::fs::remove_dir_all(scratch);
+}
+
+/// Sorting 100,000 items by each key, either way, and the frame after it.
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_so_10_sorting_100k_items() {
+    use lucidra_app::context;
+    use lucidra_core::sorting::SortPage;
+    let mut s = State::new(Settings::default());
+    let mut cat = catalog(100_000);
+    for (i, item) in cat.items.iter_mut().enumerate() {
+        // (names, sizes and dates in no order)
+        let k = (i as u64).wrapping_mul(2_654_435_761) % 100_003;
+        item.name = OsString::from(format!("Photo {k} été.jpg")).into_boxed_os_str();
+        item.size = 50_000 + k * 97;
+        item.modified = item.date - (k as i64) * 1000;
+    }
+    s.library.show(cat);
+    let menu = iced::Rectangle::new(iced::Point::new(800.0, 90.0), iced::Size::new(170.0, 32.0));
+    let rows = SortPage::Timeline.keys().len();
+    let pick = |s: &mut State, row: usize| {
+        let _ = s.update(Message::SortMenuAt(SortPage::Timeline, Some(menu)));
+        let t = Instant::now();
+        let _ = s.update(Message::Ctx(context::Msg::Pick(row)));
+        let sorted = t.elapsed().as_secs_f64() * 1e3;
+        let t = Instant::now();
+        drop(lucidra_app::view::view(s));
+        (sorted, t.elapsed().as_secs_f64() * 1e3)
+    };
+    for (row, key) in SortPage::Timeline.keys().iter().enumerate() {
+        for way in [1, 0] {
+            let (by, frame) = pick(&mut s, row);
+            let (turned, _) = pick(&mut s, rows + way);
+            println!(
+                "PERF sort key={key:?} way={way} ms={by:.1} turn_ms={turned:.1} view_ms={frame:.2}"
+            );
+        }
+        assert_eq!(s.library.sort(SortPage::Timeline).key, *key);
+    }
 }

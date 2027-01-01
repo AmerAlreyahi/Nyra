@@ -5,15 +5,21 @@ use super::*;
 use crate::origin::{Origin, Shelf};
 use crate::view::origin;
 use iced::widget::column;
+use lucidra_core::sorting::SortPage;
 
 /// Timeline (AC-LIB-10).
 pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
-    let title = s.timeline;
     let kind = Body::of(lib);
     let mode = state.settings.library.layout;
+    let (title, room) = match kind {
+        Body::Grid => sorted_head(state, s, s.timeline, 0.0),
+        _ => (s.timeline, 0.0),
+    };
     let switch = (kind == Body::Grid).then(|| {
-        crate::select::view::head_end(state, s, Which::Timeline, || layout_switch(state, s, mode))
+        crate::select::view::head_end(state, s, Which::Timeline, || {
+            sorted_switch(state, s, SortPage::Timeline, mode, room)
+        })
     });
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
@@ -46,14 +52,23 @@ pub fn dated_page<'a>(
     let mode = state.settings.library.layout;
     // (the Videos page can open what is not in it: a file, a link, a playlist)
     let opens = which == Which::Videos;
+    let (title, room) = match (opens, kind) {
+        (true, Body::Grid) => sorted_head(state, s, title, crate::view::link::beside_width(s)),
+        _ => (title, 0.0),
+    };
     let switch = match kind {
-        Body::Grid => Some(crate::select::view::head_end(state, s, which, || {
-            let layout = layout_switch(state, s, mode);
-            match opens {
-                true => crate::view::link::beside(layout, s),
-                false => layout,
-            }
-        })),
+        Body::Grid => Some(crate::select::view::head_end(
+            state,
+            s,
+            which,
+            || match opens {
+                true => {
+                    let end = sorted_switch(state, s, SortPage::Videos, mode, room);
+                    crate::view::link::beside(end, s)
+                }
+                false => layout_switch(state, s, mode),
+            },
+        )),
         _ => opens.then(|| crate::view::link::open_button(s)),
     };
     let content = move |k: &Body| -> Element<'a, Message> {
@@ -75,6 +90,38 @@ pub fn dated_page<'a>(
         None => body,
     };
     page(title, switch, body)
+}
+
+/// What a sorted grid page's head shows of its `title`, and the room its sort button has, beside
+/// the layout switch and a `button` (wide).
+fn sorted_head<'a>(
+    state: &State,
+    s: &'static Strings,
+    title: &'a str,
+    button: f32,
+) -> (&'a str, f32) {
+    let switch = lucidra_kit::segmented::inline_width(&[s.l_justified, s.l_square]);
+    let (fits, room) = head_room(state, title, button + switch + 12.0);
+    // (the bar of a selection is narrower than the three controls)
+    let whole = fits || state.select.active();
+    (if whole { title } else { "" }, room)
+}
+
+/// The sort button (docs/specs/sorting.md) and the layout switch after it.
+fn sorted_switch<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    on: SortPage,
+    mode: GridLayout,
+    room: f32,
+) -> Element<'a, Message> {
+    dir::row([
+        crate::view::sort::chip(state, s, on, room),
+        layout_switch(state, s, mode),
+    ])
+    .spacing(12)
+    .align_y(iced::Center)
+    .into()
 }
 
 /// The Justified / Square switch at the end of a grid page's head (the Timeline's, the Videos
@@ -224,6 +271,8 @@ pub fn dated_grid<'a>(
     // (the Years level has no rail: its cards are the years; the room stays so the width holds)
     let rail: Element<'a, Message> = match shape.zoom {
         Zoom::Years => Space::new().width(RAIL_W).into(),
+        // (sorted by something else there are no years to jump to)
+        _ if !lib.heads_of(which).is_empty() => Space::new().width(RAIL_W).into(),
         _ => rail(state, s, &grid, which, shape, y, h),
     };
     let area = crate::select::view::sweepable(state, which, area);

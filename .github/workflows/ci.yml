@@ -89,6 +89,12 @@ jobs:
         if: runner.os != 'macOS'
         shell: bash
         run: echo "LUCIDRA_REQUIRE_TRASH=1" >> "$GITHUB_ENV"
+      # The order a folder's own window shows it in (docs/specs/image-viewer.md AC-VIEW-2): asked of a
+      # real Explorer window, which must come up.
+      - name: Require an Explorer window (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_EXPLORER=1" >> "$GITHUB_ENV"
       # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do.
       # nasm: libjpeg-turbo's SIMD (ADR 0011 §8; cmake is on every runner).
       - name: libmpv and nasm (macOS, Homebrew)

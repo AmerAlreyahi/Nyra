@@ -8,6 +8,10 @@ use std::path::PathBuf;
 
 use lucidra_platform::fileop::Failure;
 
+mod closed;
+
+pub use self::closed::trash_closed;
+
 /// What the app must follow in the library after an update (the grid and the catalog).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {

@@ -343,6 +343,12 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     _ => on_load(core, api, on_event),
                 }
             }
+            ffi::EVENT_SET_PROPERTY_REPLY if ev.reply_userdata == PRESET => {
+                core.frames.quiet(SETTLES);
+            }
+            // (a playing film is drawn by mpv with its next frame only: a glide would step at the
+            // film's own 24 a second)
+            ffi::EVENT_SET_PROPERTY_REPLY if ev.reply_userdata == STEP => core.frames.again(),
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == tune::SAVED => {
                 core.picture_saved(ev.error, on_event);
             }

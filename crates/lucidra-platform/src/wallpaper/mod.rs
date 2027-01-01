@@ -16,6 +16,8 @@ pub mod detect;
 pub mod fake;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::ask;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod store;

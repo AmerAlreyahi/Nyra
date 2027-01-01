@@ -56,6 +56,8 @@ velocity** (no jump when reversed mid-way). Exit motions are shorter and do not 
 | `CROSSFADE` | 250 ms | — | album art, now-playing text, slideshow, theme/mode switch, placeholder → photo |
 | `CHROME_IN/OUT` | 180 / 220 ms | | media chrome (unchanged idea, livelier: + 8 px slide of bars) |
 | `DOCK` | 340 ms spring | — | dragged mini player settles to a corner; pick-up scale 1.04 |
+| `FLOAT` | 280 ms spring | 260 ms | the small player: it fades out whole when it is closed (2027-01-01) |
+| `VIDEO_SIZE` | 320 ms | — | the film's picture between Fit, Fill, Stretch and 100 % (2027-01-01) |
 
 ## Acceptance criteria
 

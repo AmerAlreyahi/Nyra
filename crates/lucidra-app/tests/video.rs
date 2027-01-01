@@ -495,6 +495,19 @@ fn ac_ctx_1_video_stage_menu() {
     });
 }
 
+/// AC-TR-6: Del in the Player asks first, over the film.
+#[test]
+fn ac_tr_6_the_trash_question_over_the_film() {
+    check("trash-ask", REVIEW, |s, _| {
+        let _ = s.update(Message::Video(lucidra_app::video::Msg::Key(
+            lucidra_app::video::Key::Trash,
+        )));
+        assert!(s.prefs.trash.is_some(), "it asks");
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let _ = s.update(Message::Tick(later));
+    });
+}
+
 /// AC-CTX-1, AC-CTX-5: the Speed submenu beside its row (the Player's own speed rows, the
 /// current one marked), opened from the pointer.
 #[test]
@@ -530,13 +543,17 @@ fn ac_ctx_1_video_stage_rows() {
             VideoSize,
             FullScreen,
             HideControls,
+            ShowInFolder,
             OpenFile,
-            OpenLink
+            OpenLink,
+            MoveToTrash
         ]
     );
     assert_eq!(
         s.ctx.as_ref().unwrap().breaks(),
-        [false, true, false, false, false, false, false, true, false]
+        [
+            false, true, false, false, false, false, false, true, false, false, true
+        ]
     );
     s.video.paused = true;
     s.video.tracks.retain(|t| t.kind != TrackKind::Audio);
@@ -558,8 +575,10 @@ fn ac_ctx_1_video_stage_rows() {
             VideoSize,
             FullScreen,
             HideControls,
+            ShowInFolder,
             OpenFile,
-            OpenLink
+            OpenLink,
+            MoveToTrash
         ]
     );
 }

@@ -9,6 +9,24 @@ impl Viewer {
         self.files.get(self.index)
     }
 
+    /// A fingerprint of the photo as it is drawn: which one, its picture, its turn, its zoom and
+    /// place (what the Undo toast's glass frosts over the Viewer; `view::current::frosted_foot`).
+    pub(crate) fn look(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.current().hash(&mut h);
+        if let Some(level) = self.slot().and_then(|s| s.level.as_ref()) {
+            level.handle.id().hash(&mut h);
+        }
+        let t = self.turn();
+        (t.quarters, t.flip).hash(&mut h);
+        if let Some(image) = self.turned() {
+            let (zoom, pan) = self.shown_view().pose(image, self.viewport, self.scale);
+            [zoom, pan.x, pan.y].map(f32::to_bits).hash(&mut h);
+        }
+        h.finish()
+    }
+
     /// The current image's slot.
     pub fn slot(&self) -> Option<&Slot> {
         self.images.peek(self.current()?)

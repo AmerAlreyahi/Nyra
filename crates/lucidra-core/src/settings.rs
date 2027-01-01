@@ -17,6 +17,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 pub use crate::settings_guide::{Onboarding, Smart};
+use crate::sorting::Sort;
 use crate::zoom::Zoom;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -356,6 +357,13 @@ pub struct Library {
     #[serde(deserialize_with = "lenient_cover")]
     pub cover_size: Zoom,
     pub songs_sort: crate::music_view::SongsSort,
+    /// How the Timeline, the Videos page and the folders are sorted (docs/specs/sorting.md).
+    #[serde(deserialize_with = "lenient")]
+    pub timeline_sort: Sort,
+    #[serde(deserialize_with = "lenient")]
+    pub videos_sort: Sort,
+    #[serde(deserialize_with = "lenient")]
+    pub folders_sort: Sort,
 }
 
 impl Library {
@@ -379,6 +387,9 @@ impl Default for Library {
             music_view: Default::default(),
             cover_size: Zoom::Medium,
             songs_sort: Default::default(),
+            timeline_sort: Sort::default(),
+            videos_sort: Sort::default(),
+            folders_sort: Sort::default(),
         }
     }
 }

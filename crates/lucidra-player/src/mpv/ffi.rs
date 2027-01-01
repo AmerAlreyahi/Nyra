@@ -56,6 +56,7 @@ pub struct mpv_render_param {
 }
 
 pub const EVENT_SHUTDOWN: c_int = 1;
+pub const EVENT_SET_PROPERTY_REPLY: c_int = 4;
 pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_START_FILE: c_int = 6;
 pub const EVENT_END_FILE: c_int = 7;

@@ -238,12 +238,17 @@ impl Client {
     }
 
     fn set_double(&self, name: &CStr, value: f64) {
+        self.set_double_with(0, name, value);
+    }
+
+    /// [`Client::set_double`] whose `SET_PROPERTY_REPLY` carries `reply`.
+    fn set_double_with(&self, reply: u64, name: &CStr, value: f64) {
         let mut v = value;
         // SAFETY: DOUBLE data is a pointer to a double; mpv copies it before returning.
         unsafe {
             (self.lib.set_property_async)(
                 self.handle,
-                0,
+                reply,
                 name.as_ptr(),
                 ffi::FORMAT_DOUBLE,
                 (&raw mut v).cast::<c_void>(),

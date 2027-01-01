@@ -29,6 +29,8 @@ pub struct Targets {
     pub zoom: bool,
     /// The film's card shows its ✕: the pointer is in its corner, or a control holds the focus.
     pub close: bool,
+    /// The Undo toast's list is open (more than one file, so it is a stack).
+    pub undo: bool,
 }
 
 impl Targets {
@@ -55,6 +57,7 @@ impl Targets {
             close: state.float_shown() == Some(crate::current::Item::Video)
                 && (state.current.over.has(crate::current::region::CLOSE)
                     || lucidra_kit::float_player::holds_close()),
+            undo: state.undo.open && state.undo.len() > 1,
         }
     }
 }
@@ -158,6 +161,9 @@ pub struct Fades {
     pub zoom: Fader,
     /// The film card's ✕ (`CHROME`, opacity only: calm, no bounce).
     pub float_close: Fader,
+    /// The Undo stack folding and unfolding (`EXPAND`): its toasts slide out of the pill and back
+    /// (`undo::view`).
+    pub undo: Fader,
     /// A viewer or player opening over the library (`HERO`).
     pub hero: Fader,
     /// The song stage collapsing to the pill: it leaves as a drawn copy over the library
@@ -200,6 +206,7 @@ impl Fades {
             info: Fader::new(motion::PANEL, targets.info, now),
             zoom: Fader::new(motion::CHROME, targets.zoom, now),
             float_close: Fader::new(motion::CHROME, targets.close, now),
+            undo: Fader::new(motion::EXPAND, targets.undo, now),
             hero: Fader::new(motion::HERO, false, now),
             stage_out: Fader::new(motion::HERO, false, now),
             menu: Fader::new(motion::WIDGET, false, now),
@@ -234,6 +241,7 @@ impl Fades {
         let _ = self.info.set(now_t.info, now);
         let _ = self.zoom.set(now_t.zoom, now);
         let _ = self.float_close.set(now_t.close, now);
+        let _ = self.undo.set(now_t.undo, now);
         // a viewer or player coming up grows in; leaving is at once (the library is there)
         let media = |t: Targets| t.viewer.0 || t.video.0 || t.song.0;
         match (media(before), media(now_t)) {
@@ -417,6 +425,7 @@ impl Fades {
             &mut self.info,
             &mut self.zoom,
             &mut self.float_close,
+            &mut self.undo,
             &mut self.hero,
             &mut self.stage_out,
             &mut self.menu,
@@ -450,6 +459,12 @@ impl Fades {
 
     /// One of them moves: the frame clock is wanted (only then: idle CPU 0).
     pub fn moving(&self) -> bool {
+        self.undo.moving() || self.moving_behind()
+    }
+
+    /// One of them moves behind the bars at the window's foot (the Undo stack is one of those:
+    /// its own motion changes nothing its glass frosts, so no snapshot is retaken for it).
+    pub fn moving_behind(&self) -> bool {
         [
             self.viewer,
             self.video,

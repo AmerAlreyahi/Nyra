@@ -26,6 +26,7 @@ fn item(n: u8, kind: Kind, name: &str, date: i64, favorite: bool) -> Item {
         width: 300,
         height: 200,
         date,
+        modified: date,
         duration_ms: 0,
         favorite,
         file: 0,

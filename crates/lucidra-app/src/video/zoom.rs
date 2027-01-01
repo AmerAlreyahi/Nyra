@@ -122,8 +122,27 @@ pub fn view(size: VideoSize, p: Pose, pic: Size, turns: u8) -> View {
     };
     View {
         size,
+        scale: (1.0, 1.0),
         zoom: f64::from(p.z),
         pan: (frac(off.0, side.0), frac(off.1, side.1)),
+    }
+}
+
+/// The engine's view while the film goes from one size preset to another (AC-VZ-7): the fitted
+/// picture (`fit`) drawn at the size it has on its way (`pic`, before zoom), whatever presets it
+/// leaves and goes to. `turns`: as for [`view`].
+pub fn between(p: Pose, pic: Size, fit: Size, turns: u8) -> View {
+    let of = |a: f32, b: f32| match b > 0.0 {
+        true => f64::from(a / b),
+        false => 1.0,
+    };
+    let (w, h) = (of(pic.width, fit.width), of(pic.height, fit.height));
+    View {
+        scale: match turns % 2 {
+            1 => (h, w),
+            _ => (w, h),
+        },
+        ..view(VideoSize::Fit, p, pic, turns)
     }
 }
 

@@ -54,6 +54,7 @@ pub fn catalog(n: usize) -> lucidra_library::Catalog {
             width,
             height,
             date: 20_400 * 86_400 - i as i64 * 17_000,
+            modified: 20_400 * 86_400 - i as i64 * 17_000,
             duration_ms: 0,
             favorite: false,
             file: i as u64,

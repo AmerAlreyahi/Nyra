@@ -29,3 +29,7 @@ else "unsupported"). The full wallpaper manager (rules, rotation) is later; this
 ## Out of scope
 
 The wallpaper manager page (rules, rotation, aspect matching), video wallpapers, lock screen.
+
+**Later (owner 2027-01-01):** more categories to pick a wallpaper from, such as space ("the categorisations arent enough
+for me picking a wall paper like space or different categorisations"). Not designed yet: today's categories are in
+`crates/lucidra-library/src/categories.rs`.

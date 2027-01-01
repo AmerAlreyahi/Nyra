@@ -1478,3 +1478,19 @@ are placed): 3,111 are put with the right person and 2 with a wrong one (0.06 %)
 0.12, and the same 441 stay unassigned. LFW holds no two different people close enough for the margin to
 matter, so it cannot be calibrated on it: 0.03 costs nothing here and stays as the safety net; look-alike
 relatives are the family-photo manual test.
+
+### Sorting 100,000 items (2027-01-01, `docs/specs/sorting.md`)
+
+`cargo test --release -p lucidra-app --test library_perf -- --ignored --nocapture ac_so_10` on a 4-core cloud
+machine: the update a pick sends (keys, order, headings), 90 % photos and 10 % videos in one folder.
+
+| Key | first pick | the other way |
+|---|---|---|
+| Date taken | 3 ms | 1 ms |
+| Date modified, Size, Dimensions | 4 to 5 ms | 4 to 5 ms |
+| Name | 110 ms | 9 ms |
+| Quality | 13 ms | 13 ms |
+| Type | 18 ms | 18 ms |
+| Folder | 2 ms | 2 ms |
+
+Names are ranked once for a catalog, which is the 110 ms; the view after a pick takes 0.1 to 0.2 ms.

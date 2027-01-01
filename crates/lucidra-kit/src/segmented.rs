@@ -75,6 +75,12 @@ pub fn inline<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     )
 }
 
+/// How wide [`inline`] of these labels is.
+pub fn inline_width(labels: &[&str]) -> f32 {
+    let gaps = labels.len().saturating_sub(1) as f32 * len(space::TRACK_GAP);
+    labels.iter().map(|l| pill_width(l)).sum::<f32>() + gaps + 2.0 * len(space::TRACK_PAD)
+}
+
 /// A chip's room on each side of its label, above and below it (`LibraryTimeline.dc.html`).
 const CHIP_PAD: f32 = 12.0;
 const CHIP_PAD_Y: f32 = 6.0;
