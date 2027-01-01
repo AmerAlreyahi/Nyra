@@ -164,15 +164,30 @@ fn probe() {
     let ui: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL) }.unwrap();
     unsafe { view.SetCurrentViewMode(FVM_DETAILS.0.cast_unsigned()) }.unwrap();
     let _ = (FVM_ICON, FVM_LIST, FVM_TILE, wait_for);
-    for by in [(NAME, SORT_ASCENDING), (SIZE, SORT_DESCENDING), (DATE, SORT_DESCENDING), (TYPE, SORT_ASCENDING)] {
-        sort(&view, by.0, by.1);
-        for key in [SIZE, DATE, NAME, TYPE, PROPERTYKEY::default()] {
-            for up in [true, false] {
-                unsafe { view.SetGroupBy(&key, up) }.unwrap();
-                std::thread::sleep(Duration::from_millis(900));
-                println!("PROBE sort {} {} group {} up {up}: nyra {:?}", kind(&by.0), by.1.0, kind(&key), names(&dir, None).join(" "));
-                println!("PROBE    drawn {:?}", drawn(&ui, hwnd));
-                if up && by.0 == NAME { println!("PROBE    groups {:?}", groups(&view, &key)); }
+    let raw = || {
+        let n = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.unwrap();
+        (0..n).map(|i| unsafe {
+            let item: windows::Win32::UI::Shell::IShellItem2 = view.GetItem(i).unwrap();
+            item.GetDisplayName(windows::Win32::UI::Shell::SIGDN_PARENTRELATIVEPARSING).unwrap().to_string().unwrap()
+        }).collect::<Vec<_>>().join(" ")
+    };
+    let show = |what: String| {
+        std::thread::sleep(Duration::from_millis(900));
+        println!("PROBE {what}: nyra {:?} raw {:?}", names(&dir, None).join(" "), raw());
+        println!("PROBE    drawn {:?}", drawn(&ui, hwnd).unwrap().replace("[Property Field] [View Modes]", "").replace("[] ", ""));
+    };
+    let _ = groups;
+    for (from, up) in [(TYPE, false), (TYPE, true), (NAME, false), (DATE, true)] {
+        for to in [SIZE, DATE, TYPE] {
+            for down in [true, false] {
+                unsafe { view.SetGroupBy(&PROPERTYKEY::default(), true) }.unwrap();
+                sort(&view, NAME, SORT_ASCENDING);
+                unsafe { view.SetGroupBy(&from, up) }.unwrap();
+                show(format!("1 sort name, group {} {up}", kind(&from)));
+                sort(&view, SIZE, SORT_DESCENDING);
+                show("2 then sort size down".into());
+                unsafe { view.SetGroupBy(&to, !down) }.unwrap();
+                show(format!("3 then group {} {}", kind(&to), !down));
             }
         }
     }
