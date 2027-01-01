@@ -82,6 +82,7 @@ struct Shared {
     sound: tune::Sound,
     /// Where the picture being saved goes.
     saving: Option<PathBuf>,
+    recording: record::Recording,
 }
 
 struct Core {
@@ -140,6 +141,12 @@ impl Live {
         *live += 1;
         Some(Live)
     }
+}
+
+/// Waits until every engine dropped so far is freed (a recording's file is whole then), for at most `wait`.
+pub fn wait_freed(wait: Duration) {
+    let live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = FREED.wait_timeout_while(live, wait, |n| *n > 0);
 }
 
 impl Drop for Live {
@@ -211,6 +218,7 @@ impl VideoMpv {
                 quick: None,
                 sound: tune::Sound::default(),
                 saving: None,
+                recording: record::Recording::default(),
             }),
             frames: frames.clone(),
             card: AtomicBool::new(false),
@@ -511,6 +519,9 @@ impl VideoEngine for VideoMpv {
     }
 
     fn set_paused(&self, paused: bool) {
+        if paused {
+            self.core.record_behind();
+        }
         self.core.set_flag(c"pause", paused);
     }
 
@@ -521,6 +532,7 @@ impl VideoEngine for VideoMpv {
         if self.core.open_again(secs.max(0.0)) {
             return;
         }
+        self.core.record_behind();
         let to = cstring(&format!("{:.3}", secs.max(0.0)));
         let how = match exact {
             true => c"absolute+exact",
@@ -661,6 +673,17 @@ impl VideoEngine for VideoMpv {
 
     fn save_picture(&self, to: &Path) {
         self.core.save_picture(to);
+    }
+
+    fn record(&self, to: &Path) {
+        if let Some(folder) = to.parent() {
+            self.core.record_folder(folder);
+        }
+        self.core.record(to);
+    }
+
+    fn record_stop(&self) {
+        self.core.record_stop();
     }
 
     fn set_view(&self, view: crate::video_view::View) {
@@ -962,6 +985,7 @@ mod card;
 mod events;
 mod files;
 mod quick;
+mod record;
 mod tune;
 
 use self::events::*;

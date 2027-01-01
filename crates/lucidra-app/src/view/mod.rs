@@ -47,6 +47,7 @@ mod video_bar;
 pub(crate) mod video_cut;
 mod video_marks;
 mod video_menus;
+mod video_record;
 pub mod video_zoom;
 mod videos;
 pub mod viewer;

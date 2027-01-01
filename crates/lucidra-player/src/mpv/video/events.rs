@@ -319,6 +319,8 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
     let (mut dw, mut dh) = (0u32, 0u32);
     // (a seek under way, a slow source: either is a wait; told only when the answer changes)
     let (mut seeking, mut starved) = (false, false);
+    // (a live link gets longer with every piece that comes: told once a second)
+    let (mut live, mut told) = (false, 0.0f64);
     loop {
         let (playing, wanted) = {
             let s = core.shared();
@@ -354,6 +356,9 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
             ffi::EVENT_SET_PROPERTY_REPLY if ev.reply_userdata == STEP => core.frames.again(),
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == tune::SAVED => {
                 core.picture_saved(ev.error, on_event);
+            }
+            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == record::RECORDED => {
+                core.recorded(ev.error, on_event);
             }
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 => {
                 // SAFETY: COMMAND_REPLY carries an mpv_event_command (or NULL on old mpv).
@@ -407,6 +412,7 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 drop(s);
                 // the new file's frames from here on (its size comes with VIDEO_RECONFIG)
                 (dw, dh) = (0, 0);
+                (live, told) = (false, 0.0);
                 core.frames.loaded();
                 if l.start > 0.0 {
                     let to = cstring(&format!("{:.3}", l.start));
@@ -505,7 +511,15 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                         // SAFETY: DOUBLE data points at a double.
                         let d = unsafe { *(p.data as *const f64) };
                         // (a film opened without its table: mpv knows only the pieces read so far)
-                        if d.is_finite() && d > 0.0 && core.shared().quick.is_none() {
+                        if !d.is_finite() || d <= 0.0 || core.shared().quick.is_some() {
+                            continue;
+                        }
+                        if !live && online(core) && core.is_live() {
+                            live = true;
+                            on_event(VideoEvent::Live);
+                        }
+                        if !live || (d - told).abs() >= 1.0 {
+                            told = d;
                             on_event(VideoEvent::Duration(d));
                         }
                     }
@@ -593,6 +607,11 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
             }
         }
     }
+}
+
+/// Whether what plays came from a link.
+fn online(core: &Core) -> bool {
+    (core.shared().current.as_ref()).is_some_and(|(_, file)| film::is_link(file))
 }
 
 /// The film's own rotation flag (an iPhone's portrait film), read again wherever the picture's

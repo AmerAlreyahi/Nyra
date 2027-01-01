@@ -76,6 +76,7 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
     start.extend(loop_chips(v, s));
     start.extend(top_chip(v, s));
     start.extend(super::video_cut::saving_chip(v, s));
+    start.extend(super::video_record::chip(v, s));
     let row = dir::row(vec![
         container(cluster(start))
             .width(Fill)
@@ -92,6 +93,7 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
     .width(Fill);
     let seek = scrubber(v, PAD[0] + 14.0)
         .remaining(true)
+        .end(v.rec.live.then_some(s.lk_live))
         .start(go_to(v, s, false))
         .full();
     chrome::surface(
@@ -123,6 +125,7 @@ fn wide<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
     let mut right = loop_chips(v, s);
     right.extend(top_chip(v, s));
     right.extend(super::video_cut::saving_chip(v, s));
+    right.extend(super::video_record::chip(v, s));
     right.push(end(v, state, s));
     let row = {
         let _ltr = dir::scope(false);
@@ -228,6 +231,10 @@ fn go_to<'a>(v: &Video, s: &'static Strings, total: bool) -> Element<'a, Message
         };
     }
     let (words, colour) = match total {
+        true if v.rec.live => (
+            format!("{} / {}", at(v.position as f32), s.lk_live),
+            c().text,
+        ),
         true => (format!("{} / {}", at(v.position as f32), at(d)), c().text),
         false => (at(v.position as f32), c().text_sub),
     };
@@ -335,6 +342,11 @@ fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Mess
             .chosen(open(Menu::More)),
         ),
     ];
+    if !v.narrow()
+        && let Some(record) = super::video_record::button(v, s)
+    {
+        items.insert(0, record);
+    }
     if !v.narrow() {
         items.push(ft::large(
             Action::new(

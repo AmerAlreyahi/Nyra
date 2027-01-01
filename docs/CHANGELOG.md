@@ -44,6 +44,9 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
   two ends over the film's pictures, type the times or press I and O, and save a copy: in the same quality (quick, nothing
   is lost), smaller, as MP3 or M4A, or as a GIF. The size is shown before you save. The film plays on meanwhile, and the
   original is never changed. Copies go to Videos › Nyra, or a folder you pick.
+- **Record a live link** (`docs/specs/record-live.md`): a stream, a camera or a radio has a Record button (Ctrl+R). Pause
+  or go back as you like, the recording goes on. If the link drops or you close Nyra, what came is kept. Films go to
+  Videos › Nyra, radio to Music › Nyra.
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

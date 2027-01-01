@@ -21,7 +21,7 @@ use super::video_zoom::size_label;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::video::abloop::Action as AbAction;
-use crate::video::{Cut, Knob, Menu, Msg, SPEEDS, Tune, Video, region};
+use crate::video::{Cut, Knob, Menu, Msg, Rec, SPEEDS, Tune, Video, region};
 
 /// The menus' width (the equaliser's ten bands need more); their distance from the window's edge where they
 /// step aside for the subtitle; half a long subtitle line; a value's room at the end of its row.
@@ -344,6 +344,19 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
         Some("Shift+S".into()),
         Msg::Tune(Tune::SavePicture),
     ));
+    // (the narrow bar has no room for its button)
+    if v.recordable() && v.narrow() {
+        let words = match v.rec.now() {
+            Some(_) => s.rl_stop,
+            None => s.rl_record,
+        };
+        rows.push(item(
+            words,
+            false,
+            Some("Ctrl+R".into()),
+            Msg::Rec(Rec::Toggle),
+        ));
+    }
     if v.local().is_some() {
         rows.push(item(
             s.cv_menu,

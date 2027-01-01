@@ -42,6 +42,8 @@ pub const SEEK_LONG: f64 = JUMP_SECS as f64;
 const MINUTE: f64 = 60.0;
 /// Within this of a chapter's start, Ctrl+← goes to the one before (s).
 const CHAPTER_START: f64 = 3.0;
+/// A live link is wound no nearer than this to its newest picture (s).
+const LIVE_EDGE: f64 = 1.0;
 /// The figure on the bar's two jump buttons.
 pub const JUMP_SECS: u8 = 10;
 /// Volume keys step (%).
@@ -206,6 +208,8 @@ pub enum Key {
     /// X: the cutting bar; O in it: the part ends here.
     Cut,
     CutEnd,
+    /// Ctrl+R: record the live link, or stop (docs/specs/record-live.md).
+    Record,
     NextSubtitle,
     AudioMenu,
     Fullscreen,
@@ -346,6 +350,8 @@ pub enum Msg {
     Size(VideoSize),
     /// The menus' other settings.
     Tune(Tune),
+    /// Recording a live link.
+    Rec(Rec),
 }
 
 /// What an update asks of the app beyond its task.
@@ -459,6 +465,8 @@ pub struct Video {
     pub marks: Marking,
     /// The part being cut, and the copy on its way.
     pub cut: Cutting,
+    /// A live link, and its recording.
+    pub rec: Recorder,
     /// The window is kept above the others while a film is open.
     pub on_top: bool,
     /// The note of a picture just saved.
@@ -564,6 +572,7 @@ impl Default for Video {
             goto: None,
             marks: Marking::default(),
             cut: Cutting::default(),
+            rec: Recorder::default(),
             on_top: false,
             saved: None,
             prefs_done: false,
@@ -639,6 +648,7 @@ pub mod marks;
 mod open;
 pub mod page;
 pub mod playlist;
+pub mod record;
 mod seek;
 mod step;
 mod tracks;
@@ -651,6 +661,7 @@ pub use self::events::on_event;
 use self::events::*;
 pub use self::goto::GoTo;
 pub use self::marks::{Marking, Marks, Noted};
+pub use self::record::{Rec, Recorder};
 pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
 pub use self::tracks::label;
 use self::tracks::*;

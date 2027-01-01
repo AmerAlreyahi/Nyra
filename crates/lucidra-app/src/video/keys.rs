@@ -191,6 +191,7 @@ impl Video {
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
             Key::SavePicture => Msg::Tune(Tune::SavePicture),
             Key::GoTo => Msg::GoTo(GoTo::Open),
+            Key::Record => Msg::Rec(Rec::Toggle),
             Key::Bookmark => Msg::Marks(Marks::Here),
             Key::OnTop => Msg::OnTop,
             Key::Turn { clockwise } => Msg::Tune(Tune::Turn(clockwise)),

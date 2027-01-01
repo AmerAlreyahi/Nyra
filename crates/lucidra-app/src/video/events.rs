@@ -53,6 +53,11 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 {
                     Key::GoTo
                 }
+                _ if modifiers == keyboard::Modifiers::COMMAND
+                    && crate::keys::latin(&key, physical_key) == Some('r') =>
+                {
+                    Key::Record
+                }
                 _ if !modifiers.command() && !modifiers.control() && !modifiers.alt() => {
                     match (crate::keys::latin(&key, physical_key)?, modifiers.shift()) {
                         ('k', _) => Key::PlayPause,

@@ -122,6 +122,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             && !note_on_screen(state)
             && v.saved.is_none()
             && v.marks.note.is_none()
+            && v.rec.now().is_none()
         {
             return stage;
         }
@@ -131,6 +132,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 stage,
                 sign.unwrap_or_else(none),
                 volume_note(state, s),
+                super::video_record::pill(state, 1.0),
                 saved_note(v, s),
                 super::video_marks::noted(v, s),
                 menu.unwrap_or_else(none)
@@ -209,6 +211,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
+    layers = layers.push(super::video_record::pill(state, 1.0 - alpha));
     layers = layers.push(volume_note(state, s));
     layers = layers.push(saved_note(v, s));
     layers = layers.push(super::video_marks::noted(v, s));
@@ -292,10 +295,19 @@ fn saved_note<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
         Wrote::Picture => s.p_picture_saved,
         Wrote::Clip => s.cv_clip_saved,
         Wrote::Sound => s.cv_sound_saved,
+        Wrote::Recording { cut: true, .. } => s.rl_cut,
+        Wrote::Recording { .. } => s.rl_saved,
     };
+    let folder = || crate::video::cut::place_words(saved.path.parent().unwrap_or(&saved.path));
     let place = match saved.what {
         Wrote::Picture => format!("{} › Nyra", s.f_pictures),
-        _ => crate::video::cut::place_words(saved.path.parent().unwrap_or(&saved.path)),
+        Wrote::Recording { secs, cut: true } => {
+            i18n::fmt(s.rl_up_to, &[&super::video_record::lasted(secs, s)])
+        }
+        Wrote::Recording { secs, .. } => {
+            format!("{} · {}", folder(), super::video_record::lasted(secs, s))
+        }
+        _ => folder(),
     };
     let note = media::chrome_dark(move || {
         let words = column![
@@ -614,6 +626,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.p_go_to, &["Ctrl", "T"]),
                     shortcut(s.p_mark_here, &["Shift", "B"]),
                     shortcut(s.cv_menu, &["X"]),
+                    shortcut(s.rl_record, &["Ctrl", "R"]),
                     shortcut(s.k_p_step, &["P", "N"]),
                 ],
             );

@@ -10,7 +10,7 @@ use lucidra_media::image::{Rgba, thumb};
 /// One press of fine speed's − or +.
 const FINE_SPEED: f64 = 0.05;
 /// The saved picture on its note (px, its long side).
-const SAVED_SIDE: u32 = 160;
+pub(super) const SAVED_SIDE: u32 = 160;
 
 /// A picture setting (−100..=100).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +135,11 @@ pub enum Wrote {
     Picture,
     Clip,
     Sound,
+    /// A live link's recording, this long (s); `cut`: the link ended it, not the user.
+    Recording {
+        secs: u32,
+        cut: bool,
+    },
 }
 
 /// A file just written from the film, on its note for a moment.
