@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lucidra_core::film::{Equaliser, Look, Preset, Shape, SubColour, SubStyle};
+use lucidra_core::film::{Equaliser, Look, Preset, Shape, Speakers, SubColour, SubStyle};
 use lucidra_player::mpv::video::VideoMpv;
 use lucidra_player::video::{Page, Source, TrackKind};
 use lucidra_player::{VideoEngine, VideoEvent, VideoOptions};
@@ -237,6 +237,11 @@ fn ac_pf_5_the_sounds_settings_never_stop_it() {
         p.engine.set_equaliser(Some(eq.gains()));
         std::thread::sleep(Duration::from_millis(8));
     }
+    for to in Speakers::ALL {
+        p.engine.set_speakers(to);
+        p.engine.set_even_sound(to != Speakers::Left);
+        std::thread::sleep(Duration::from_millis(30));
+    }
     p.engine.set_audio_delay(0.2);
     p.engine.set_subtitle_style(&SubStyle {
         colour: SubColour::Yellow,
@@ -256,6 +261,47 @@ fn ac_pf_5_the_sounds_settings_never_stop_it() {
         _ => None,
     });
     assert!(at < 5.0);
+}
+
+/// AC-PF-19: a sound file is added to the film and plays.
+#[test]
+fn ac_pf_19_a_sound_file_joins_the_film() {
+    if !support::mpv_here() {
+        return;
+    }
+    let _one = support::serial();
+    let dir = support::Dir::new("dub");
+    let Some(film) = with_sound(&dir) else {
+        return;
+    };
+    let dub = dir
+        .0
+        .join("dub, \u{62F}\u{628}\u{644}\u{62C}\u{629} [1].mp3");
+    let made = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=900:duration=8",
+        ])
+        .arg(&dub)
+        .status();
+    if !made.is_ok_and(|s| s.success()) {
+        eprintln!("skipped: no ffmpeg with an mp3 encoder");
+        return;
+    }
+    let p = Play::new();
+    p.open(&film, false);
+    p.engine.add_sound(&dub);
+    let track = p.wait("the file's track, chosen", |e| match e {
+        VideoEvent::Tracks(t) => (t.iter())
+            .find(|t| t.kind == TrackKind::Audio && t.external && t.selected)
+            .cloned(),
+        _ => None,
+    });
+    assert!(track.title.is_some_and(|t| t.contains("dub")));
 }
 
 /// A server of one folder; how many were asked for.

@@ -23,7 +23,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lucidra_core::film::{self, Gains, Look, SubStyle};
+use lucidra_core::film::{self, Gains, Look, Speakers, SubStyle};
 use lucidra_core::settings::Player;
 
 use super::feed::Feeds;
@@ -79,16 +79,9 @@ struct Shared {
     starting: Option<i64>,
     /// The film playing (or loading) was opened without its table of pieces.
     quick: Option<Quick>,
-    eq: Curve,
+    sound: tune::Sound,
     /// Where the picture being saved goes.
     saving: Option<PathBuf>,
-}
-
-/// The equaliser's curve: as it is heard, and as mpv's `af` says it.
-#[derive(Default)]
-struct Curve {
-    now: Option<lucidra_core::film::Gains>,
-    set: Option<lucidra_core::film::Gains>,
 }
 
 struct Core {
@@ -216,7 +209,7 @@ impl VideoMpv {
                 current: None,
                 starting: None,
                 quick: None,
-                eq: Curve::default(),
+                sound: tune::Sound::default(),
                 saving: None,
             }),
             frames: frames.clone(),
@@ -598,6 +591,24 @@ impl VideoEngine for VideoMpv {
             q.subtitle = None;
         }
         self.core.command(&[c"sub-add", &p, c"select"]);
+    }
+
+    fn add_sound(&self, path: &Path) {
+        let p = path_c(path);
+        if let Some(q) = &mut self.core.shared().quick {
+            q.sounds.push(p.clone());
+            q.audio = None;
+        }
+        self.core.equalise_again();
+        self.core.command(&[c"audio-add", &p, c"select"]);
+    }
+
+    fn set_speakers(&self, to: Speakers) {
+        self.core.speakers(to);
+    }
+
+    fn set_even_sound(&self, on: bool) {
+        self.core.even_sound(on);
     }
 
     fn set_hwdec(&self, on: bool) {

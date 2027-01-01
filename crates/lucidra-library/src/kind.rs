@@ -39,11 +39,14 @@ impl Kind {
 /// The video extensions (= `lucidra_player::video::EXTENSIONS`).
 pub const VIDEO: &[&str] = &[
     "mkv", "mp4", "m4v", "mov", "webm", "avi", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg",
-    "ogv", "3gp",
+    "ogv", "3gp", "vob", "asf", "divx", "mxf", "rm", "rmvb", "3g2", "f4v", "m2v", "m1v", "mpe",
+    "ogm", "dv", "mk3d", "qt", "tp", "trp",
 ];
 /// The audio extensions (= `lucidra_player::tags::EXTENSIONS`).
 pub const AUDIO: &[&str] = &[
-    "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "wav", "wave",
+    "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "wav", "wave", "wma", "ac3",
+    "eac3", "dts", "aif", "aiff", "aifc", "mka", "wv", "ape", "mpc", "tta", "tak", "caf", "amr",
+    "mp2", "spx", "dsf", "dff", "au",
 ];
 
 /// The kind `path`'s extension names (case-insensitive); `None`: not media.

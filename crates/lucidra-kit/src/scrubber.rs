@@ -81,6 +81,7 @@ pub struct Scrubber<'a, M> {
     pub bright: bool,
     /// The preview's gap above the rail (more in a card: it clears the card's edge).
     pub lift: f32,
+    start: Option<Element<'a, M>>,
     on_seek: Option<Rc<dyn Fn(f32) -> M + 'a>>,
     on_hover: Option<Rc<dyn Fn(Option<f32>) -> M + 'a>>,
     on_release: Option<Rc<dyn Fn(f32) -> M + 'a>>,
@@ -101,6 +102,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             remaining: false,
             bright: false,
             lift: p::PREVIEW_GAP,
+            start: None,
             on_seek: None,
             on_hover: None,
             on_release: None,
@@ -155,6 +157,11 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
         self.lift = px;
         self
     }
+    /// What stands at the start of [`Self::full`] instead of the elapsed time.
+    pub fn start(mut self, start: impl Into<Element<'a, M>>) -> Self {
+        self.start = Some(start.into());
+        self
+    }
     /// What a click, a drag, the wheel and the arrows send: the time to seek to.
     pub fn on_seek(mut self, f: impl Fn(f32) -> M + 'a) -> Self {
         self.on_seek = Some(Rc::new(f));
@@ -174,7 +181,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
     }
 
     /// The Player's row (32 high): elapsed, the rail, total (or remaining).
-    pub fn full(self) -> Element<'a, M> {
+    pub fn full(mut self) -> Element<'a, M> {
         let _ltr = dir::scope(false);
         let known = self.duration > 0.0;
         let (elapsed, end) = match known {
@@ -191,7 +198,8 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             false => ("--:--".to_string(), "--:--".to_string()),
         };
         let time = |s: String| text::own(Role::TIMECODE, s).color(c().text_sub);
-        row![time(elapsed), self.rail(Look::FULL), time(end)]
+        let start = self.start.take().unwrap_or_else(|| time(elapsed).into());
+        row![start, self.rail(Look::FULL), time(end)]
             .spacing(len(p::TIME_GAP))
             .height(len(p::ROW))
             .align_y(Center)
@@ -275,10 +283,15 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
 /// An arrow key or a wheel notch: 5 s (spec §10.3).
 const STEP: f32 = 5.0;
 
-/// The preview card over the rail: the thumbnail framed in the card (`widget`, the card edge
+/// The preview card over the rail: the thumbnail framed in the card (glass over a film, else `widget`; the card edge
 /// over media, radius `CARD`), the chapter title and the timecode under it.
 fn bubble<'a, M: 'a>(h: &Hover, duration: f32) -> Element<'a, M> {
-    let frame = len(p::PREVIEW_FRAME);
+    // (the glass shows round the picture; the time alone needs less)
+    let frame = len(if h.thumb.is_some() {
+        p::PREVIEW_FRAME
+    } else {
+        p::PREVIEW_PAD
+    });
     let w = len(p::PREVIEW_W);
     let time = text::own(Role::TIMECODE, timecode(h.at, duration)).color(c().text);
     let chapter = h.chapter.as_ref().map(|t| {
@@ -309,18 +322,17 @@ fn bubble<'a, M: 'a>(h: &Hover, duration: f32) -> Element<'a, M> {
         }
         None => container(caption).padding([len(4.0), len(8.0)]).into(),
     };
-    container(body)
-        .padding(frame)
-        .style(|_| container::Style {
-            background: Some(c().widget.into()),
-            border: Border {
-                color: super::media::card_edge(),
-                width: len(1.0),
-                radius: half(radius::CARD).into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    let card = container(body).padding(frame).style(|_| container::Style {
+        // (on glass over a film: the glass is its face)
+        background: (!super::glass::frosting()).then(|| c().widget.into()),
+        border: Border {
+            color: super::media::card_edge(),
+            width: len(1.0),
+            radius: half(radius::CARD).into(),
+        },
+        ..container::Style::default()
+    });
+    super::glass::frosted_preview(half(radius::CARD), card)
 }
 
 /// The rail's sizes for a form.

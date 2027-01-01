@@ -199,3 +199,73 @@ fn ac_pf_9_the_next_one_by_itself_is_never_a_link() {
     send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
     assert!(v.next_card.is_none());
 }
+
+/// AC-PF-19..21: a sound file joins the film; the speakers stay for the next film until Nyra closes;
+/// even volume is a setting. Each is told once.
+#[test]
+fn ac_pf_20_the_speakers_stay_and_even_volume_is_kept() {
+    use lucidra_core::film::Speakers;
+    let (mut v, fake, mut s) = film();
+    asked(&fake);
+    let fx = send(&mut v, Msg::Tune(Tune::Speakers(Speakers::Mono)), &mut s);
+    assert!(!fx.save, "the speakers are not a setting");
+    let fx = send(&mut v, Msg::Tune(Tune::Even(true)), &mut s);
+    assert!(fx.save && s.video.even);
+    send(&mut v, Msg::SoundPicked(Some("/p/b.ac3".into())), &mut s);
+    send(&mut v, Msg::SoundPicked(None), &mut s);
+    assert_eq!(
+        asked(&fake),
+        ["speakers Mono", "even true", "audio-add /p/b.ac3"]
+    );
+    let _ = v.open("/films/next.mkv".into(), &mut s);
+    assert_eq!(v.speakers(), Speakers::Mono);
+    let again = asked(&fake);
+    assert!(
+        !again
+            .iter()
+            .any(|c| c.starts_with("speakers") || c.starts_with("even")),
+        "the engine has both already: {again:?}"
+    );
+}
+
+/// AC-PF-22: the picture turns with its previews, for this film alone.
+#[test]
+fn ac_pf_22_a_turn_is_this_films() {
+    let (mut v, _, mut s) = film();
+    let picture = lucidra_kit::upload::handle(2, 1, vec![1, 1, 1, 255, 2, 2, 2, 255]);
+    v.seek.keep(0, picture, 2.0);
+    let turned = |v: &Video| (v.turn, v.frames.as_ref().unwrap().turns());
+    send(&mut v, Msg::Key(Key::Turn { clockwise: true }), &mut s);
+    assert_eq!(turned(&v), (1, 1));
+    assert!(v.said.as_ref().unwrap().contains("90°"), "{:?}", v.said);
+    let (shown, aspect) = v.seek.nearest(0).unwrap();
+    let Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = shown
+    else {
+        panic!("a preview is pixels");
+    };
+    assert_eq!((width, height, aspect), (1, 2, 0.5));
+    // (a turn to the right: what was at the left is on top)
+    assert_eq!((pixels[0], pixels[4]), (1, 2));
+    send(&mut v, Msg::Tune(Tune::Turn(false)), &mut s);
+    send(&mut v, Msg::Tune(Tune::Turn(false)), &mut s);
+    assert_eq!(turned(&v), (3, 3));
+    let _ = v.open("/films/next.mkv".into(), &mut s);
+    assert_eq!(turned(&v), (0, 0));
+}
+
+/// AC-PF-18: kept on top over the films of a session, and not once the Player is closed.
+#[test]
+fn ac_pf_18_on_top_ends_with_the_player() {
+    let (mut v, _, mut s) = film();
+    send(&mut v, Msg::Key(Key::OnTop), &mut s);
+    assert!(v.on_top && v.said.is_some());
+    let _ = v.open("/films/next.mkv".into(), &mut s);
+    assert!(v.on_top);
+    send(&mut v, Msg::Close, &mut s);
+    assert!(!v.on_top);
+}

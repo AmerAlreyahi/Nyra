@@ -81,6 +81,23 @@ impl Video {
         settings: &mut Settings,
         fx: &mut Effects,
     ) -> Task<Msg> {
+        // (another control was used: the time field is a clock again)
+        if self.goto.is_some()
+            && matches!(
+                msg,
+                Msg::Key(_)
+                    | Msg::PlayPause
+                    | Msg::Seek(_)
+                    | Msg::Volume(_)
+                    | Msg::Mute
+                    | Msg::Menu(_)
+                    | Msg::AbLoop(_)
+                    | Msg::Fullscreen
+            )
+            && !matches!(msg, Msg::Key(Key::GoTo))
+        {
+            let _ = self.go_to(GoTo::Leave);
+        }
         match msg {
             Msg::Started(generation, made) => {
                 if generation != self.generation {
@@ -225,6 +242,18 @@ impl Video {
             }
             Msg::SubtitlePicked(Some(path)) => self.add_subtitle(&path),
             Msg::SubtitlePicked(None) => {}
+            Msg::LoadSound => {
+                self.menu = None;
+                return pick_sound();
+            }
+            Msg::SoundPicked(Some(path)) if self.playable() => {
+                if let Some(e) = &self.engine {
+                    e.add_sound(&path);
+                }
+            }
+            Msg::SoundPicked(_) => {}
+            Msg::GoTo(to) => return self.go_to(to),
+            Msg::OnTop => return self.set_on_top(!self.on_top),
             Msg::Hide => self.toggle_chrome(),
             Msg::SubDelay(later) => {
                 let by = if later {
@@ -250,6 +279,7 @@ impl Video {
             }
             Msg::Collapse => {
                 self.menu = None;
+                self.goto = None;
                 self.hover = None;
                 let _ = self.seek_hover(None);
                 self.scrubbing = false;
@@ -317,6 +347,8 @@ impl Video {
                 }
                 return self.load(at, false, settings);
             }
+            // (a press on the film only leaves the time field, as it only closes a menu)
+            Msg::StagePress if self.goto.is_some() => return self.go_to(GoTo::Leave),
             Msg::StagePress => return self.stage_press(),
             Msg::StageRelease => return self.stage_release(),
             Msg::Frame(now) => self.zoom_tick(now),

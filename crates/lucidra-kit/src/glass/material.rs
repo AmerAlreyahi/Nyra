@@ -281,6 +281,27 @@ impl Style {
             ..base
         }
     }
+
+    /// [`Self::clear_material`] for a card hardly larger than a thumbnail
+    /// ([`super::frosted_preview`]): little frost and tint, no darkening.
+    pub fn preview_material(self, accent: iced::Color, dark: bool) -> Material {
+        let clear = self.clear_material(accent, dark);
+        if self != Style::Tinted {
+            return clear;
+        }
+        let [l, a, b, _] = clear.tint;
+        Material {
+            frost: 7.0,
+            tint: [l, a, b, if dark { 0.16 } else { 0.1 }],
+            dark_tone: Tone {
+                luminance: 0.24,
+                luminance_mix: 0.62,
+                darken: 0.0,
+                ..clear.dark_tone
+            },
+            ..clear
+        }
+    }
 }
 
 /// The a and b of an sRGB colour in OKLab (the shader's `oklab`, on the CPU).

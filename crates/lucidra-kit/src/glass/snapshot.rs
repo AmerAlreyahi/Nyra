@@ -107,7 +107,7 @@ pub fn frosted<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) -> Eleme
         card,
         Frosted {
             radius,
-            clear: false,
+            face: Face::Plain,
         },
     )
 }
@@ -119,7 +119,19 @@ pub fn frosted_clear<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) ->
         card,
         Frosted {
             radius,
-            clear: true,
+            face: Face::Clear,
+        },
+    )
+}
+
+/// [`frosted`] for a small card over a film (the seek preview): clearer still, so that it reads as
+/// glass at its size (docs/specs/player-features.md AC-PF-23).
+pub fn frosted_preview<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(
+        card,
+        Frosted {
+            radius,
+            face: Face::Preview,
         },
     )
 }
@@ -161,7 +173,14 @@ impl<M> wrap::Hook<M> for Veil {
 
 struct Frosted {
     radius: f32,
-    clear: bool,
+    face: Face,
+}
+
+#[derive(Clone, Copy)]
+enum Face {
+    Plain,
+    Clear,
+    Preview,
 }
 
 impl<M> wrap::Hook<M> for Frosted {
@@ -189,9 +208,10 @@ impl<M> wrap::Hook<M> for Frosted {
         let sure = super::available(renderer);
         // (OLED: a menu is plain black, never glass: AC-OLED-4)
         let accent = themes::c().accent;
-        let material = match self.clear {
-            true => super::style().clear_material(accent, dark),
-            false => super::style().material(accent, dark),
+        let material = match self.face {
+            Face::Plain => super::style().material(accent, dark),
+            Face::Clear => super::style().clear_material(accent, dark),
+            Face::Preview => super::style().preview_material(accent, dark),
         };
         let glass = |r: &mut iced::Renderer| {
             super::draw_material(r, theme, style, b, radius, dark, material.rimless())

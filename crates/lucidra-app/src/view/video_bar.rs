@@ -7,8 +7,8 @@
 //! - **Full width** (idea B): no card, the seek bar as wide as the window over the film's foot.
 //!
 //! The transport never mirrors (spec §6.2: the timeline is left to right in every language).
-use iced::widget::{Space, column, container, mouse_area, stack};
-use iced::{Center, Element, Fill, Padding, mouse};
+use iced::widget::{Space, column, container, mouse_area, stack, text_input};
+use iced::{Border, Center, Element, Fill, Padding, mouse};
 use lucidra_core::settings::Player;
 use lucidra_core::settings_v02::BarStyle;
 use lucidra_kit::floating_toolbar::{self as ft, Action};
@@ -22,7 +22,7 @@ use super::video::{PAD, TRANSPORT_H};
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::video::abloop::Action as AbAction;
-use crate::video::{Key, Menu, Msg, Video, region};
+use crate::video::{GoTo, Key, Menu, Msg, Video, region};
 
 /// The card: the window less `SIDE` each side, at most `CARD_MAX`, wider on a very wide window
 /// (`WIDE_SHARE` of it, up to `CARD_WIDEST`: a long film's seek bar gets the pixels).
@@ -35,6 +35,9 @@ const CARD_WIDEST: f32 = 1600.0;
 const WIDE_PAD: f32 = 28.0;
 /// Between the buttons of a cluster, and round play.
 const GAP: f32 = 4.0;
+/// A figure's width in the clock (of its size), and the room at the time field's sides.
+const FIGURE_W: f32 = 0.62;
+const FIELD_PAD: f32 = 7.0;
 /// The volume slider beside its button.
 const VOLUME_W: f32 = 112.0;
 
@@ -71,6 +74,7 @@ pub(super) fn bar<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> El
 fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let mut start = vec![volume(state, s, !v.narrow())];
     start.extend(loop_chips(v, s));
+    start.extend(top_chip(v, s));
     let row = dir::row(vec![
         container(cluster(start))
             .width(Fill)
@@ -85,7 +89,10 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
     .align_y(Center)
     .height(TRANSPORT_H)
     .width(Fill);
-    let seek = scrubber(v, PAD[0] + 14.0).remaining(true).full();
+    let seek = scrubber(v, PAD[0] + 14.0)
+        .remaining(true)
+        .start(go_to(v, s, false))
+        .full();
     chrome::surface(
         container(column![seek, row].width(Fill))
             .padding(Padding {
@@ -106,12 +113,14 @@ fn wide<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
         let mut items = vec![play_plain(v, s), jump(v, s, false), jump(v, s, true)];
         items.push(next(v, s));
         items.push(volume(state, s, !v.narrow()));
-        if !v.narrow() {
-            items.push(clock(v));
+        // (the field Ctrl+T opens has its place in a narrow window too)
+        if !v.narrow() || v.goto.is_some() {
+            items.push(go_to(v, s, true));
         }
         cluster(items)
     };
     let mut right = loop_chips(v, s);
+    right.extend(top_chip(v, s));
     right.push(end(v, state, s));
     let row = {
         let _ltr = dir::scope(false);
@@ -192,15 +201,72 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     cluster(items)
 }
 
-/// "0:41:07 / 1:48:02", the full-width bar's clock.
-fn clock<'a>(v: &Video) -> Element<'a, Message> {
+/// Where the film is: "0:41:07" before the card's seek bar, "0:41:07 / 1:48:02" in the full-width
+/// bar (`total`). A press makes it a field for the time to go to (AC-PF-17).
+fn go_to<'a>(v: &Video, s: &'static Strings, total: bool) -> Element<'a, Message> {
     let d = v.duration.unwrap_or(0.0) as f32;
-    let words = match d > 0.0 {
-        true => format!("{} / {}", timecode(v.position as f32, d), timecode(d, d)),
-        false => "--:-- / --:--".to_string(),
+    let at = |t: f32| match d > 0.0 {
+        true => timecode(t, d),
+        false => "--:--".to_string(),
     };
-    container(text::own(Role::TIMECODE, words).color(c().text))
-        .padding([0.0, 10.0])
+    if let Some(typed) = &v.goto {
+        let field = time_field(typed, &at(d));
+        return match total {
+            true => dir::row(vec![
+                field,
+                text::own(Role::TIMECODE, format!("/ {}", at(d)))
+                    .color(c().text)
+                    .into(),
+            ])
+            .spacing(6)
+            .padding([0.0, 10.0])
+            .align_y(Center)
+            .into(),
+            false => field,
+        };
+    }
+    let (words, colour) = match total {
+        true => (format!("{} / {}", at(v.position as f32), at(d)), c().text),
+        false => (at(v.position as f32), c().text_sub),
+    };
+    let clock = text::own(Role::TIMECODE, words).color(colour);
+    let clock = container(clock).padding([0.0, if total { 10.0 } else { 0.0 }]);
+    if d <= 0.0 {
+        return clock.into();
+    }
+    let face = mouse_area(clock)
+        .on_press(vm(Msg::GoTo(GoTo::Open)))
+        .interaction(mouse::Interaction::Text);
+    tooltip::hint(
+        face,
+        s.p_go_to,
+        tooltip::Why::Keys("Ctrl+T"),
+        iced::widget::tooltip::Position::Top,
+    )
+}
+
+/// The clock while a time is typed: as wide as the film's longest time.
+fn time_field<'a>(typed: &str, longest: &str) -> Element<'a, Message> {
+    let role = Role::TIMECODE;
+    let px = text::size(role);
+    let wide = longest.chars().count().max(4) as f32 * px * FIGURE_W + 2.0 * FIELD_PAD;
+    text_input(longest, typed)
+        .id(crate::video::goto::FIELD)
+        .on_input(|t| vm(Msg::GoTo(GoTo::Typed(t))))
+        .on_submit(vm(Msg::GoTo(GoTo::Go)))
+        .font(text::font(role))
+        .size(px)
+        .line_height(text::LINE)
+        .padding([2.0, FIELD_PAD])
+        .width(wide)
+        .style(|_, _| text_input::Style {
+            background: c().track.into(),
+            border: Border::default().rounded(6).width(1).color(c().accent),
+            icon: c().text_sub,
+            placeholder: c().text_muted,
+            value: c().text,
+            selection: c().accent_soft,
+        })
         .into()
 }
 
@@ -318,6 +384,11 @@ pub(super) fn status_chip<'a>(label: &'a str, tip: &'a str, msg: Msg) -> Element
         .on_press(vm(msg))
         .interaction(mouse::Interaction::Pointer);
     tooltip::tip(face, tip, iced::widget::tooltip::Position::Top)
+}
+
+/// "On top" while the window is kept above the others; a press ends it (AC-PF-18).
+fn top_chip<'a>(v: &Video, s: &'static Strings) -> Option<Element<'a, Message>> {
+    (v.on_top).then(|| status_chip(s.p_on_top_chip, s.p_on_top, Msg::OnTop))
 }
 
 /// The active A-B and file-loop chips for `v` (shared by the controls and the floating player so

@@ -27,7 +27,8 @@ card. Both themes, Arabic (RTL), no network.
 Each criterion: Given / when / then. Numbers are budgets that block the merge (AGENTS.md).
 
 **AC-VIDEO-1 Open.** Given Lucidra is starting or running, when the user opens a video (extensions
-`mkv mp4 m4v mov webm avi wmv flv ts m2ts mts mpg mpeg ogv 3gp`) by a command-line argument (also
+`mkv mp4 m4v mov webm avi wmv flv ts m2ts mts mpg mpeg ogv 3gp
+vob asf divx mxf rm rmvb 3g2 f4v m2v m1v mpe ogm dv mk3d qt tp trp`) by a command-line argument (also
 the OS's "Open with": Inno Setup and MSIX declare the extensions, the `.desktop` file the MIME
 types), Ctrl+O (one dialog for images, music and video) or a drop on the window, then the Player
 covers the window and plays it. Music that was playing is paused. Images still open in the Viewer

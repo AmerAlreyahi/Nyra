@@ -104,6 +104,7 @@ pub enum Menu {
     Picture,
     Equaliser,
     Output,
+    Speakers,
     Second,
     SubStyle,
 }
@@ -114,7 +115,7 @@ impl Menu {
         match self {
             Menu::Subtitles | Menu::More => None,
             Menu::Audio | Menu::VideoSize | Menu::Picture => Some(Menu::More),
-            Menu::Equaliser | Menu::Output => Some(Menu::Audio),
+            Menu::Equaliser | Menu::Output | Menu::Speakers => Some(Menu::Audio),
             Menu::Second | Menu::SubStyle => Some(Menu::Subtitles),
         }
     }
@@ -209,6 +210,14 @@ pub enum Key {
     LoopFile,
     /// Shift+S: the picture on screen as a file.
     SavePicture,
+    /// Ctrl+T: the clock takes a time to go to (AC-PF-17).
+    GoTo,
+    /// T: the window stays above the others (AC-PF-18).
+    OnTop,
+    /// R / Shift+R: the picture a quarter turn (AC-PF-22).
+    Turn {
+        clockwise: bool,
+    },
     /// Enter: the resume card's Resume.
     Enter,
     /// Del (macOS: Cmd+Backspace too): this video to the OS trash (`State::trash_film`).
@@ -270,6 +279,12 @@ pub enum Msg {
     /// "Load file…": the dialog; what it picked.
     LoadSubtitle,
     SubtitlePicked(Option<PathBuf>),
+    /// "Load a sound file…": the dialog; what it picked.
+    LoadSound,
+    SoundPicked(Option<PathBuf>),
+    GoTo(GoTo),
+    /// The window above the others, or among them again.
+    OnTop,
     Fullscreen,
     /// The controls away on purpose, or back (H, the picture's menu).
     Hide,
@@ -423,6 +438,12 @@ pub struct Video {
     tune_sent: Tuned,
     /// The sound outputs there are (mpv's name, the one to show), once a menu asked.
     pub outputs: Vec<(String, String)>,
+    /// Quarter turns clockwise the user gave this film's picture.
+    pub turn: u8,
+    /// The clock is a field, and this is in it.
+    pub goto: Option<String>,
+    /// The window is kept above the others while a film is open.
+    pub on_top: bool,
     /// The note of a picture just saved.
     pub saved: Option<Saved>,
     /// This film's remembered tracks and speed are applied (once, when its tracks arrive).
@@ -522,6 +543,9 @@ impl Default for Video {
             tune: Tuned::default(),
             tune_sent: Tuned::default(),
             outputs: Vec::new(),
+            turn: 0,
+            goto: None,
+            on_top: false,
             saved: None,
             prefs_done: false,
             awake: None,
@@ -587,6 +611,7 @@ pub(crate) fn key(path: &Path) -> String {
 pub mod abloop;
 mod engine;
 mod events;
+pub mod goto;
 mod info;
 mod keys;
 pub mod m3u;
@@ -602,6 +627,7 @@ mod zoom_step;
 
 pub use self::events::on_event;
 use self::events::*;
+pub use self::goto::GoTo;
 pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
 pub use self::tracks::label;
 use self::tracks::*;

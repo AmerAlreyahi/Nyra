@@ -33,6 +33,10 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
   server what you play, so it can count it (off until you turn it on).
 - **Hearts for songs** (`docs/specs/favorites.md`): on the song you play (Ctrl+D), on every row of a list, and a Favorites
   filter in Music. A song of your music server gets its heart there too.
+- **More file types, and the controls that were missing** (`docs/specs/player-features.md`): films like vob, asf, rm and
+  3g2 and songs like wma, ac3, dts, ape and dsf open now. Press the clock (or Ctrl+T) and type a time to go there; keep the
+  window on top (T); add a sound file to a film; pick which speakers play (mono, one side, swapped); even out quiet voices
+  and loud scenes; turn a picture that lies on its side (R).
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

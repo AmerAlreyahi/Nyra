@@ -11,6 +11,32 @@ pub const BANDS: [u16; 10] = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000,
 pub const GAIN_MAX: i8 = 12;
 pub type Gains = [i8; BANDS.len()];
 
+/// Which speakers a film's sound goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Speakers {
+    /// As the film has it.
+    #[default]
+    Auto,
+    /// The same sound, both sides mixed, from every speaker.
+    Mono,
+    /// The left side alone, from every speaker.
+    Left,
+    /// The right side alone, from every speaker.
+    Right,
+    /// Left and right changed over.
+    Swap,
+}
+
+impl Speakers {
+    pub const ALL: [Speakers; 5] = [
+        Speakers::Auto,
+        Speakers::Mono,
+        Speakers::Left,
+        Speakers::Right,
+        Speakers::Swap,
+    ];
+}
+
 /// The picture's shape, whatever the film says of itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Shape {

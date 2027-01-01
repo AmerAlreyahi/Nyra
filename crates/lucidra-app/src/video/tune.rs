@@ -3,7 +3,7 @@
 //! the subtitles' style, fine speed, a picture saved.
 
 use super::*;
-use lucidra_core::film::{Equaliser, Look, Preset, Shape, SubStyle};
+use lucidra_core::film::{Equaliser, Look, Preset, Shape, Speakers, SubStyle};
 use lucidra_core::settings_v02::SubSize;
 use lucidra_media::image::{Rgba, thumb};
 
@@ -34,6 +34,11 @@ pub enum Tune {
     Band(usize, i8),
     /// Where the sound plays (mpv's name; empty: the system's choice).
     Output(String),
+    /// Which sides play (until Nyra closes), and one volume for quiet and loud.
+    Speakers(Speakers),
+    Even(bool),
+    /// The picture a quarter turn, clockwise or back: this film's.
+    Turn(bool),
     Second(Option<i64>),
     Style(SubStyle),
     PlainStyle,
@@ -56,6 +61,8 @@ pub(super) struct Tuned {
     pub equaliser: Equaliser,
     pub delay: f64,
     pub output: String,
+    pub speakers: Speakers,
+    pub even: bool,
     pub style: SubStyle,
 }
 
@@ -68,6 +75,8 @@ impl Default for Tuned {
             equaliser: Equaliser::default(),
             delay: 0.0,
             output: String::new(),
+            speakers: Speakers::Auto,
+            even: false,
             style: SubStyle::default(),
         }
     }
@@ -88,6 +97,7 @@ impl Tuned {
         self.smooth = s.video.smooth;
         self.equaliser = s.video.equaliser;
         self.style = s.video.sub_style;
+        self.even = s.video.even;
         if self.output != s.video.audio_device {
             self.output.clone_from(&s.video.audio_device);
         }
@@ -106,6 +116,12 @@ impl Tuned {
         }
         if self.output != before.output {
             e.set_audio_device(&self.output);
+        }
+        if self.speakers != before.speakers {
+            e.set_speakers(self.speakers);
+        }
+        if self.even != before.even {
+            e.set_even_sound(self.even);
         }
         if self.style != before.style {
             e.set_subtitle_style(&self.style);
@@ -156,6 +172,11 @@ impl Video {
         self.tune.delay
     }
 
+    /// The sides the sound plays on.
+    pub fn speakers(&self) -> Speakers {
+        self.tune.speakers
+    }
+
     /// The second subtitle's name, when there is one.
     pub fn second_label(&self) -> Option<&str> {
         let i = (self.tracks.iter())
@@ -181,6 +202,8 @@ impl Video {
                 | Tune::Shape(_)
                 | Tune::PlainLook
                 | Tune::SoundDelay(_)
+                | Tune::Speakers(_)
+                | Tune::Turn(_)
                 | Tune::Second(_)
                 | Tune::SavePicture
                 | Tune::PictureAt(_)
@@ -223,6 +246,16 @@ impl Video {
             }
             Tune::Band(i, gain) => v.equaliser.set_band(i, gain),
             Tune::Output(name) => v.audio_device = name,
+            Tune::Speakers(to) => self.tune.speakers = to,
+            Tune::Even(on) => v.even = on,
+            Tune::Turn(clockwise) => {
+                let by = if clockwise { 1 } else { 3 };
+                self.turn = (self.turn + by) % 4;
+                if let Some(f) = &self.frames {
+                    f.turn(self.turn);
+                }
+                self.seek.turn(by);
+            }
             Tune::Second(id) => {
                 self.menu = Some(Menu::Subtitles);
                 self.set_second(id);

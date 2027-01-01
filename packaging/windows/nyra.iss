@@ -138,6 +138,23 @@ Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; Valu
 Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".mpeg"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".ogv"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".3gp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".vob"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".asf"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".divx"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".mxf"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".rm"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".rmvb"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".3g2"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".f4v"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".m2v"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".m1v"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".mpe"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".ogm"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".dv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".mk3d"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".qt"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".tp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\nyra.exe\SupportedTypes"; ValueType: string; ValueName: ".trp"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.jpe\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Image"; ValueData: ""; Flags: uninsdeletevalue
@@ -187,6 +204,23 @@ Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.vob\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.asf\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.divx\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mxf\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.rm\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.rmvb\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.3g2\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.f4v\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m2v\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m1v\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mpe\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ogm\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.dv\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mk3d\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.qt\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.tp\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.trp\OpenWithProgids"; ValueType: string; ValueName: "Nyra.Video"; ValueData: ""; Flags: uninsdeletevalue
 
 ; Lucidra's old "Open with" entries (they point at the exe that is gone). ponytail: the extensions' own
 ; OpenWithProgids values for Lucidra.Image stay (Windows ignores a missing ProgID); remove them one by one if one shows up.

@@ -188,6 +188,7 @@ impl Settings {
             sub_style,
             equaliser,
             audio_device,
+            even,
             smooth,
             keep_links,
             links: _,
@@ -201,6 +202,7 @@ impl Settings {
         *sub_style = d.sub_style;
         *equaliser = d.equaliser;
         *audio_device = d.audio_device;
+        *even = d.even;
         *smooth = d.smooth;
         *keep_links = d.keep_links;
         *library = Library::default();

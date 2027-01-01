@@ -69,6 +69,13 @@ impl Video {
                 None => at(),
             }),
             Key::Tenth(_) => Some(at()),
+            Key::OnTop => Some(on(s.p_on_top, self.on_top)),
+            // (left to right in every language, as a signed number)
+            Key::Turn { .. } => Some(format!(
+                "{}: \u{2066}{}°\u{2069}",
+                s.p_turn,
+                u32::from(self.turn) * 90
+            )),
             _ => None,
         }
     }
@@ -177,6 +184,9 @@ impl Video {
             Key::AbLoop => Msg::AbLoop(abloop::Action::CycleAb),
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
             Key::SavePicture => Msg::Tune(Tune::SavePicture),
+            Key::GoTo => Msg::GoTo(GoTo::Open),
+            Key::OnTop => Msg::OnTop,
+            Key::Turn { clockwise } => Msg::Tune(Tune::Turn(clockwise)),
             Key::Step { forward } => Msg::Step(forward),
             // (the app's: `State::video_msg` takes it before it comes here)
             Key::Trash => return Task::none(),

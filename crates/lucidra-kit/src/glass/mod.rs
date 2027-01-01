@@ -24,7 +24,8 @@ pub use warm::warm;
 
 pub use material::Style;
 pub use snapshot::{
-    RETAKE_GAP, SNAPSHOT_MAX, frosted, frosted_clear, frosting, live, snapshot, veil,
+    RETAKE_GAP, SNAPSHOT_MAX, frosted, frosted_clear, frosted_preview, frosting, live, snapshot,
+    veil,
 };
 
 use std::cell::{Cell, RefCell};
