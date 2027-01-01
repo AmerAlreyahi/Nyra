@@ -471,6 +471,52 @@ fn ac_sub_3_a_servers_songs_play_in_a_queue_with_local_ones() {
     mpv.shutdown();
 }
 
+/// A CD's songs: read by the app, one after another, and a scratched one is passed over.
+#[test]
+fn ac_cd_4_a_cds_songs_play_one_after_another() {
+    use lucidra_core::cd;
+    use std::sync::{Arc, OnceLock};
+    static SOUND: OnceLock<Vec<u8>> = OnceLock::new();
+    const DISC: &str = "49HHV7Eb8UKF3aQiNmu1GR8vKTY-";
+    let _serial = serial();
+    let here = support::temp_dir("engine-cd").join("here.wav");
+    support::wav_tone(&here, 0.4, 440.0);
+    let _ = SOUND.set(std::fs::read(&here).unwrap());
+    let Some((mpv, rx)) = engine_with(AudioOptions {
+        audio_out: Some("null".into()),
+        server: Some(|path| match cd::parse(path) {
+            Some((DISC, 1 | 2)) => Ok(Arc::new(support::Held::new(SOUND.get().unwrap()))),
+            _ => Err("cd: unread".into()),
+        }),
+        ..AudioOptions::default()
+    }) else {
+        return;
+    };
+    let song = |n| cd::path(DISC, n);
+    let next = |what: &str, want: &dyn Fn(&Event) -> bool| {
+        let (got, seen) = wait_for(&rx, 10, want);
+        assert!(got.is_some(), "{what} did not come: {seen:?}");
+        got.unwrap()
+    };
+    mpv.load(&song(1), 0.0, false);
+    mpv.set_next(Some(&song(2)));
+    next(
+        "the first",
+        &|e| matches!(e, Event::Started { path, .. } if *path == song(1)),
+    );
+    next(
+        "the second",
+        &|e| matches!(e, Event::Advanced { path, .. } if *path == song(2)),
+    );
+    mpv.load(&song(3), 0.0, false);
+    let failed = next(
+        "the scratch",
+        &|e| matches!(e, Event::Failed { path, .. } if *path == song(3)),
+    );
+    assert!(matches!(failed, Event::Failed { message, .. } if message == "cd: unread"));
+    mpv.shutdown();
+}
+
 /// A "song" that is a list naming another computer, or a file here: nobody is asked, nothing is opened.
 #[test]
 fn ac_sub_3_a_servers_song_leads_to_nothing_else() {
