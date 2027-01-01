@@ -29,8 +29,7 @@ impl Pipeline {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Pipeline {
-            supported: false,
+        let pipes = Pipes {
             glass: pipeline(
                 device,
                 &glass,
@@ -72,6 +71,51 @@ impl Pipeline {
                 &[],
             ),
             sampler,
+        };
+        Pipeline {
+            supported: false,
+            pipes,
+            sheets: Vec::new(),
+            live: 0,
+        }
+    }
+
+    /// The sheet of `epoch`, and whether it has just begun: a layer's first surface this frame
+    /// takes the next free one.
+    pub(super) fn sheet(
+        &mut self,
+        device: &wgpu::Device,
+        epoch: u64,
+    ) -> (&Pipes, &mut Sheet, bool) {
+        let found = self.sheets[..self.live]
+            .iter()
+            .position(|s| s.frame.epoch == epoch);
+        let i = found.unwrap_or(self.live);
+        if found.is_none() {
+            if i == self.sheets.len() {
+                self.sheets.push(Sheet::new(device));
+            }
+            self.live = i + 1;
+        }
+        (&self.pipes, &mut self.sheets[i], found.is_none())
+    }
+
+    /// The frame is on the screen: the next one's layers take the sheets in the same order (the
+    /// one over a still photo finds its blur made), and what this frame left unused is let go.
+    pub(super) fn frame_over(&mut self) {
+        self.sheets.truncate(self.live.max(1));
+        self.live = 0;
+    }
+
+    /// The device runs the effect (storage buffers in fragment shaders, pipelines made).
+    pub fn supported(&self) -> bool {
+        self.supported
+    }
+}
+
+impl Sheet {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        Sheet {
             globals: uniform(device, "glass globals", GLOBALS_BYTES),
             compose_uniform: uniform(device, "glass compose", COMPOSE_BYTES),
             shapes: storage(
@@ -105,13 +149,8 @@ impl Pipeline {
         }
     }
 
-    /// The device runs the effect (storage buffers in fragment shaders, pipelines made).
-    pub fn supported(&self) -> bool {
-        self.supported
-    }
-
     /// Textures for a `size` px target (on a resize: every cached region goes).
-    pub(super) fn ensure_size(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+    pub(super) fn ensure_size(&mut self, p: &Pipes, device: &wgpu::Device, size: (u32, u32)) {
         if self.screen == size && self.content.is_some() {
             return;
         }
@@ -131,12 +170,12 @@ impl Pipeline {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.first_bind = Some(sampled(device, &self.down_first, &self.sampler, &view));
+        self.first_bind = Some(sampled(device, &p.down_first, &p.sampler, &view));
         STATS
             .content_bytes
             .store(u64::from(w) * u64::from(h) * 4, Ordering::Relaxed);
         self.content = Some((texture, view));
-        self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
+        self.pyramid = Some(Pyramid::new(device, &p.down, &p.sampler, size));
         self.screen = size;
         self.composed = None;
         self.valid.clear();
@@ -214,6 +253,7 @@ impl Pipeline {
     /// content texture holds, the compose pass's inputs. `false`: no glass this frame.
     pub(super) fn begin(
         &mut self,
+        p: &Pipes,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         backdrop: &Backdrop,
@@ -283,7 +323,7 @@ impl Pipeline {
             queue.write_buffer(&self.compose_uniform, 0, &bytes);
             self.compose_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("glass compose"),
-                layout: &self.compose.get_bind_group_layout(0),
+                layout: &p.compose.get_bind_group_layout(0),
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -291,7 +331,7 @@ impl Pipeline {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        resource: wgpu::BindingResource::Sampler(&p.sampler),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
@@ -307,7 +347,7 @@ impl Pipeline {
     }
 
     /// Writes the frame's buffers (all of them: a handful of entries) and the globals.
-    pub(super) fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, s: f32) {
+    pub(super) fn upload(&mut self, p: &Pipes, device: &wgpu::Device, queue: &wgpu::Queue, s: f32) {
         let count = self.frame.count;
         if count > self.capacity {
             let cap = count.next_power_of_two();
@@ -321,7 +361,7 @@ impl Pipeline {
         queue.write_buffer(&self.materials, 0, &self.frame.materials);
         queue.write_buffer(&self.groups, 0, &self.frame.groups);
         let (w, h) = (self.screen.0 as f32, self.screen.1 as f32);
-        let levels = self.pyramid.as_ref().map_or(1, |p| p.levels) as f32;
+        let levels = self.pyramid.as_ref().map_or(1, |y| y.levels) as f32;
         let mut globals = Vec::with_capacity(GLOBALS_BYTES as usize);
         push4(&mut globals, [w, h, 1.0 / w, 1.0 / h]);
         // scheme: 1 light, 0 dark (the face follows the theme)
@@ -352,7 +392,7 @@ impl Pipeline {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: wgpu::BindingResource::Sampler(&p.sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -369,14 +409,14 @@ impl Pipeline {
             ];
             self.glass_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("glass"),
-                layout: &self.glass.get_bind_group_layout(0),
+                layout: &p.glass.get_bind_group_layout(0),
                 entries: &entries,
             }));
         }
     }
 
     /// Records the compose and blur passes for the frame's pending regions.
-    pub(super) fn rebuild(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub(super) fn rebuild(&self, p: &Pipes, encoder: &mut wgpu::CommandEncoder) {
         let regions = &self.frame.pending;
         let (Some((_, content)), Some(pyramid), Some(compose), Some(first)) = (
             &self.content,
@@ -397,7 +437,7 @@ impl Pipeline {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.compose);
+            pass.set_pipeline(&p.compose);
             pass.set_bind_group(0, compose, &[]);
             let size = half(self.screen);
             // (level 0 reads the content 2 texels past its own margin)
@@ -408,7 +448,7 @@ impl Pipeline {
                 }
             }
         }
-        pyramid.build(self, encoder, first, regions);
+        pyramid.build(p, encoder, first, regions);
         STATS.rebuilds.fetch_add(1, Ordering::Relaxed);
         let px: f32 = regions
             .iter()

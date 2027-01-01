@@ -408,14 +408,16 @@ pub fn draw_material(
         return true;
     }
     let shift = super::fade::shift();
+    // (2 px round it: the glass's darkened outer hairline sits just outside its shape. Where it is
+    // laid out: the shift is in the renderer's transformation too, which moves this clip, and moved
+    // twice it cut the glass off while its words slid on)
+    let room = bounds.expand(2.0);
     let bounds = shift.map(bounds);
     let radius = radius * shift.scale;
     let epoch = EPOCH.load(Ordering::Relaxed);
     if let Some(sat) = test_sat() {
         material.sat = sat;
     }
-    // (2 px round it: the glass's darkened outer hairline sits just outside its shape)
-    let room = bounds.expand(2.0);
     // iced hands a primitive to the renderer through its shader widget only: draw one, once
     let shader = iced::widget::Shader::<(), _>::new(Once(Cell::new(Some(gpu::Primitive::new(
         epoch, bounds, radius, dark, alpha, backdrop, material,

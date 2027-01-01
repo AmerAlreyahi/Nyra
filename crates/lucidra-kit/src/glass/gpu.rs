@@ -304,7 +304,7 @@ impl Pyramid {
     /// Rebuilds the blur inside `regions` (target px).
     fn build(
         &self,
-        p: &Pipeline,
+        p: &Pipes,
         encoder: &mut wgpu::CommandEncoder,
         first: &wgpu::BindGroup,
         regions: &[Bounds],
@@ -476,14 +476,31 @@ struct Frame {
     changed: bool,
 }
 
-/// What every glass of a frame shares: pipelines, buffers, the content texture, the pyramid.
-pub struct Pipeline {
-    supported: bool,
+/// The render pipelines and the sampler.
+struct Pipes {
     glass: wgpu::RenderPipeline,
     compose: wgpu::RenderPipeline,
     down_first: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
+}
+
+/// What every glass of a renderer shares.
+pub struct Pipeline {
+    supported: bool,
+    pipes: Pipes,
+    /// One per layer with its own backdrop (an epoch) in the frame: the Viewer's chrome over its
+    /// photo, and the Undo toast over the window. iced prepares every layer before it draws the
+    /// first, so with one sheet for them all the later layer took it over and the earlier one's
+    /// surfaces drew nothing (owner 2027-01-01: "ruining the glass for the info and the right
+    /// click bar").
+    sheets: Vec<Sheet>,
+    /// How many of them this frame has taken.
+    live: usize,
+}
+
+/// One layer's glass: its surfaces, and its backdrop composed and blurred.
+struct Sheet {
     globals: wgpu::Buffer,
     compose_uniform: wgpu::Buffer,
     shapes: wgpu::Buffer,
@@ -506,7 +523,7 @@ pub struct Pipeline {
     glass_bind: Option<wgpu::BindGroup>,
     last_globals: Vec<u8>,
     frame: Frame,
-    /// The epoch whose compose / blur passes are recorded (the first glass of a frame does it).
+    /// The epoch whose compose / blur passes are recorded (the layer's first glass does it).
     built: AtomicU64,
 }
 
@@ -603,6 +620,13 @@ impl shader::Pipeline for Shared {
         shared.take(Pipeline::new(device, format));
         shared
     }
+
+    fn trim(&mut self) {
+        // (a snapshot taken in the middle of a frame is not that frame's end)
+        if let Some(p) = self.made.as_mut().filter(|_| !super::capturing()) {
+            p.frame_over();
+        }
+    }
 }
 
 impl Shared {
@@ -682,11 +706,11 @@ impl shader::Primitive for Primitive {
         }
         let size = (viewport.physical_width(), viewport.physical_height());
         if size.0 == 0 || size.1 == 0 {
-            p.frame.ok = false;
             return;
         }
         let s = viewport.scale_factor();
-        if self.epoch != p.frame.epoch {
+        let (pipes, p, begins) = p.sheet(device, self.epoch);
+        if begins {
             p.frame.epoch = self.epoch;
             p.frame.count = 0;
             p.frame.shapes.clear();
@@ -695,8 +719,8 @@ impl shader::Primitive for Primitive {
             p.frame.pending.clear();
             p.frame.changed = false;
             p.frame.dark = self.dark;
-            p.ensure_size(device, size);
-            p.frame.ok = p.begin(device, queue, &self.backdrop, s);
+            p.ensure_size(pipes, device, size);
+            p.frame.ok = p.begin(pipes, device, queue, &self.backdrop, s);
         }
         if !p.frame.ok {
             return;
@@ -752,7 +776,7 @@ impl shader::Primitive for Primitive {
             p.valid.push(screen);
         }
         self.index.store(index, Ordering::Relaxed);
-        p.upload(device, queue, s);
+        p.upload(pipes, device, queue, s);
     }
 
     fn render(
@@ -762,12 +786,15 @@ impl shader::Primitive for Primitive {
         target: &wgpu::TextureView,
         clip: &Rectangle<u32>,
     ) {
-        let Some(p) = &shared.made else {
+        let Some(made) = shared.made.as_ref().filter(|p| p.supported) else {
             return;
         };
-        if !p.supported || !p.frame.ok || self.epoch != p.frame.epoch || super::capturing() {
+        let Some(p) = (made.sheets.iter())
+            .find(|s| s.frame.epoch == self.epoch && s.frame.ok)
+            .filter(|_| !super::capturing())
+        else {
             return;
-        }
+        };
         let index = self.index.load(Ordering::Relaxed);
         let Some(bind) = &p.glass_bind else {
             return;
@@ -776,7 +803,7 @@ impl shader::Primitive for Primitive {
             return;
         }
         if p.built.swap(self.epoch, Ordering::Relaxed) != self.epoch {
-            p.rebuild(encoder);
+            p.rebuild(&made.pipes, encoder);
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("glass"),
@@ -789,7 +816,7 @@ impl shader::Primitive for Primitive {
             return;
         }
         pass.set_scissor_rect(clip.x, clip.y, clip.width, clip.height);
-        pass.set_pipeline(&p.glass);
+        pass.set_pipeline(&made.pipes.glass);
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..4, index..index + 1);
         STATS.draws.fetch_add(1, Ordering::Relaxed);

@@ -142,7 +142,12 @@ impl State {
 
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
-        self.fades.moving()
+        self.fades.undo.moving() || self.moving_behind()
+    }
+
+    /// Something other than the Undo stack moves: what its glass frosts may have changed.
+    pub(crate) fn moving_behind(&self) -> bool {
+        self.fades.moving_behind()
             || lucidra_kit::glass::coming()
             // (levels held during the motion are let go a frame at a time)
             || self.viewer.holding()

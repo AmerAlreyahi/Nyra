@@ -74,6 +74,34 @@ pub fn peek<'a, M: 'a>(w: f32, h: f32) -> Element<'a, M> {
     wrap::wrap(iced::widget::Space::new().width(w).height(h), Peek)
 }
 
+/// `content` in a layer of its own, over everything its neighbours have drawn so far: cards that
+/// slide over one another (the Undo stack fanning out). Without it iced draws the words of a card
+/// below through the glass of the one above.
+pub fn above<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(content, Above)
+}
+
+struct Above;
+
+impl<M> wrap::Hook<M> for Above {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        renderer.with_layer(*viewport, |r| {
+            (content.as_widget()).draw(tree, r, theme, style, layout, cursor, viewport)
+        });
+    }
+}
+
 struct Peek;
 
 impl<M> wrap::Hook<M> for Peek {

@@ -13,6 +13,7 @@ fn off() -> Targets {
         modal: Modal::None,
         zoom: false,
         close: false,
+        undo: false,
     }
 }
 

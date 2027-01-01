@@ -402,8 +402,16 @@ pub(crate) fn frosted_foot<'a>(
     backdrop_stamp(state).hash(&mut h);
     (state.select.rev(), state.trash.sel.rev()).hash(&mut h);
     (state.viewer.shown, state.card.is_some()).hash(&mut h);
-    // (tall enough for the Undo list open over the Viewer's toolbar; a snapshot is cropped to it)
-    let tall = if state.undo.open { 480.0 } else { 200.0 };
+    if state.viewer.shown {
+        state.viewer.look().hash(&mut h);
+        (state.settings.viewer.info, state.viewer.chrome).hash(&mut h);
+    }
+    // (tall enough for the Undo list open over the Viewer's toolbar; a snapshot is cropped to it.
+    // As tall while the stack is folded: unfolding it then needs no other snapshot, which the
+    // retake gap would hold back while the toasts already slide out over the old band)
+    let stacked = state.undo.len() > 1;
+    stacked.hash(&mut h);
+    let tall = if stacked { 480.0 } else { 200.0 };
     let band = f32::min(tall, state.window_size.height);
     let region = iced::Rectangle::new(
         iced::Point::new(0.0, state.window_size.height - band),
@@ -419,7 +427,7 @@ pub(crate) fn backdrop_stamp(state: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     page_stamp(state).hash(&mut h);
-    if state.animating() {
+    if state.moving_behind() {
         state.now.hash(&mut h);
     }
     h.finish()
