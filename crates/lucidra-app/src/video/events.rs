@@ -48,6 +48,11 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 {
                     Key::Trash
                 }
+                _ if modifiers == keyboard::Modifiers::COMMAND
+                    && crate::keys::latin(&key, physical_key) == Some('t') =>
+                {
+                    Key::GoTo
+                }
                 _ if !modifiers.command() && !modifiers.control() && !modifiers.alt() => {
                     match (crate::keys::latin(&key, physical_key)?, modifiers.shift()) {
                         ('k', _) => Key::PlayPause,
@@ -73,6 +78,8 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ('f', _) => Key::Fullscreen,
                         ('h', _) => Key::Hide,
                         ('i', false) => Key::Mini,
+                        ('t', false) => Key::OnTop,
+                        ('r', shift) => Key::Turn { clockwise: !shift },
                         (n @ '0'..='9', false) => Key::Tenth(n as u8 - b'0'),
                         _ => return None,
                     }
@@ -134,6 +141,18 @@ pub(super) fn pick_subtitle() -> Task<Msg> {
     Task::perform(
         async move { dialog.pick_file().await.map(|h| h.path().to_path_buf()) },
         Msg::SubtitlePicked,
+    )
+}
+
+/// The system's open dialog for a sound file to play with the film (Load a sound file…).
+pub(super) fn pick_sound() -> Task<Msg> {
+    let s = crate::i18n::s();
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(s.p_load_sound)
+        .add_filter(s.p_sound_files, lucidra_player::tags::EXTENSIONS);
+    Task::perform(
+        async move { dialog.pick_file().await.map(|h| h.path().to_path_buf()) },
+        Msg::SoundPicked,
     )
 }
 

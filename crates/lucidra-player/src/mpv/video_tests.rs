@@ -159,3 +159,17 @@ fn ac_pf_9_nothing_but_what_was_asked_for_is_looked_at() {
     assert!(refused(Some(asked), c"https://a.org/2") && refused(None, page));
     assert!(refused(None, c"https://a.org/2") && refused(Some(file), c"https://a.org/2"));
 }
+
+/// AC-PF-20, AC-PF-21: what mpv is given for the speakers and for even volume, beside the equaliser.
+#[test]
+fn ac_pf_20_the_sound_goes_through_what_was_asked_for() {
+    use lucidra_core::film::Speakers;
+    assert_eq!(
+        tune::Sound::default().filters(),
+        "",
+        "no filter as it starts"
+    );
+    assert_eq!(tune::speakers(Speakers::Auto), None);
+    let all: std::collections::HashSet<_> = Speakers::ALL.map(tune::speakers).into();
+    assert_eq!(all.len(), 5, "each its own");
+}

@@ -397,6 +397,26 @@ fn ac_pf_11_the_pages_of_the_subtitles() {
     });
 }
 
+/// AC-PF-17, 18, 20: a time typed in the clock with the place it names, the window kept on top, the speakers.
+#[test]
+fn ac_pf_17_the_clock_as_a_field() {
+    use lucidra_app::video::{GoTo, Msg};
+    check("go-to", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        let _ = s.update(Message::Video(Msg::GoTo(GoTo::Open)));
+        let _ = s.update(Message::Video(Msg::GoTo(GoTo::Typed("1:02:00".into()))));
+    });
+    check("on-top", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        let _ = s.update(Message::Video(Msg::OnTop));
+        s.video.said = None;
+    });
+    check("page-speakers", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Speakers);
+    });
+}
+
 /// AC-PF-7, AC-PF-8, AC-PF-9: louder than the film, a picture saved, a link asked for.
 #[test]
 fn ac_pf_11_the_notes_and_the_link() {

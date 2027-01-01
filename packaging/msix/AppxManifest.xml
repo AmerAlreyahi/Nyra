@@ -96,6 +96,23 @@
               <uap:FileType>.mpeg</uap:FileType>
               <uap:FileType>.ogv</uap:FileType>
               <uap:FileType>.3gp</uap:FileType>
+              <uap:FileType>.vob</uap:FileType>
+              <uap:FileType>.asf</uap:FileType>
+              <uap:FileType>.divx</uap:FileType>
+              <uap:FileType>.mxf</uap:FileType>
+              <uap:FileType>.rm</uap:FileType>
+              <uap:FileType>.rmvb</uap:FileType>
+              <uap:FileType>.3g2</uap:FileType>
+              <uap:FileType>.f4v</uap:FileType>
+              <uap:FileType>.m2v</uap:FileType>
+              <uap:FileType>.m1v</uap:FileType>
+              <uap:FileType>.mpe</uap:FileType>
+              <uap:FileType>.ogm</uap:FileType>
+              <uap:FileType>.dv</uap:FileType>
+              <uap:FileType>.mk3d</uap:FileType>
+              <uap:FileType>.qt</uap:FileType>
+              <uap:FileType>.tp</uap:FileType>
+              <uap:FileType>.trp</uap:FileType>
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>

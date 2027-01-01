@@ -6,30 +6,38 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use lucidra_core::film::{Gains, Look, SubStyle};
+use lucidra_core::film::{Gains, Look, Speakers, SubStyle};
 
 /// Video file extensions (lower case) the Player opens (AC-VIDEO-1). The installers and the
 /// `.desktop` file declare the same list (a test keeps them equal).
 pub const EXTENSIONS: &[&str] = &[
     "mkv", "mp4", "m4v", "mov", "webm", "avi", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg",
-    "ogv", "3gp",
+    "ogv", "3gp", "vob", "asf", "divx", "mxf", "rm", "rmvb", "3g2", "f4v", "m2v", "m1v", "mpe",
+    "ogm", "dv", "mk3d", "qt", "tp", "trp",
 ];
 
 /// The MIME type of a video extension in [`EXTENSIONS`] (the `.desktop` file's list).
 pub fn mime(ext: &str) -> &'static str {
     match ext {
         "mkv" => "video/x-matroska",
-        "mp4" => "video/mp4",
+        "mk3d" => "video/x-matroska-3d",
+        "mp4" | "f4v" => "video/mp4",
         "m4v" => "video/x-m4v",
-        "mov" => "video/quicktime",
+        "mov" | "qt" => "video/quicktime",
         "webm" => "video/webm",
-        "avi" => "video/x-msvideo",
+        "avi" | "divx" => "video/x-msvideo",
         "wmv" => "video/x-ms-wmv",
+        "asf" => "video/x-ms-asf",
         "flv" => "video/x-flv",
-        "ts" | "m2ts" | "mts" => "video/mp2t",
-        "mpg" | "mpeg" => "video/mpeg",
+        "ts" | "m2ts" | "mts" | "tp" | "trp" => "video/mp2t",
+        "mpg" | "mpeg" | "mpe" | "vob" | "m2v" | "m1v" => "video/mpeg",
         "ogv" => "video/ogg",
+        "ogm" => "video/x-ogm+ogg",
         "3gp" => "video/3gpp",
+        "3g2" => "video/3gpp2",
+        "mxf" => "application/mxf",
+        "rm" | "rmvb" => "application/vnd.rn-realmedia",
+        "dv" => "video/dv",
         _ => "application/octet-stream",
     }
 }
@@ -221,6 +229,12 @@ pub trait VideoEngine: Send + Sync {
     fn set_subtitle(&self, id: Option<i64>);
     /// Adds a subtitle file and selects it.
     fn add_subtitle(&self, path: &Path);
+    /// Adds a sound file (a dub, a commentary) to the film and plays it.
+    fn add_sound(&self, path: &Path);
+    /// Which speakers the sound goes to.
+    fn set_speakers(&self, to: Speakers);
+    /// Quiet parts made louder, loud ones not.
+    fn set_even_sound(&self, on: bool);
     fn set_hwdec(&self, on: bool);
     /// The subtitles' place, % of the picture's height from its top (mpv `sub-pos`; 100 = its
     /// default, at the bottom): raised over the controls card while it shows.
@@ -434,6 +448,8 @@ pub struct Frames {
     /// The film's rotation flag in quarter turns clockwise (0..=3), from mpv's
     /// `video-dec-params/rotate`: an iPhone's portrait film is stored sideways and flagged 90.
     turns: AtomicU8,
+    /// What the user turned the film by, on top of its flag ([`Frames::turn`]).
+    extra: AtomicU8,
     /// A [`VideoEvent::Frame`] is out and no frame was taken since (one wake-up at a time).
     pending: AtomicBool,
     /// Published frames, ever (`--self-test-video`, the perf numbers).
@@ -460,6 +476,7 @@ impl Default for Frames {
             video: AtomicU64::default(),
             full: AtomicBool::default(),
             turns: AtomicU8::default(),
+            extra: AtomicU8::default(),
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
             gap_us: AtomicU64::default(),
@@ -556,9 +573,17 @@ impl Frames {
         }
     }
 
+    /// Turns the picture `quarters` clockwise on top of the film's own flag, until told otherwise (a new
+    /// film does not change it).
+    pub fn turn(&self, quarters: u8) {
+        if self.extra.swap(quarters % 4, Ordering::Relaxed) != quarters % 4 {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
     /// Quarter turns clockwise the picture is shown with (0..=3).
     pub fn turns(&self) -> u8 {
-        self.turns.load(Ordering::Relaxed)
+        (self.turns.load(Ordering::Relaxed) + self.extra.load(Ordering::Relaxed)) % 4
     }
 
     /// The size the picture is shown at: the video's, width and height swapped for a quarter turn

@@ -5,7 +5,7 @@
 //! an old one does not know only leaves that one setting as it was.
 
 use super::*;
-use lucidra_core::film::{BANDS, Gains, Look, SubStyle};
+use lucidra_core::film::{BANDS, Gains, Look, Speakers, SubStyle};
 
 /// The reply id of a picture being saved (loads count up from 1).
 pub(super) const SAVED: u64 = 1 << 63;
@@ -40,6 +40,43 @@ fn equaliser(gains: &Gains) -> String {
     format!("@eq:lavfi=[firequalizer=delay=0.025:gain_entry='{curve}']")
 }
 
+/// The speakers as FFmpeg's `pan`, from two sides whatever the film has (`None`: as it has them).
+pub(super) fn speakers(s: Speakers) -> Option<&'static str> {
+    Some(match s {
+        Speakers::Auto => return None,
+        Speakers::Mono => "c0=.5*c0+.5*c1|c1=.5*c0+.5*c1",
+        Speakers::Left => "c0=c0|c1=c0",
+        Speakers::Right => "c0=c1|c1=c1",
+        Speakers::Swap => "c0=c1|c1=c0",
+    })
+}
+
+/// What a film's sound goes through.
+#[derive(Default)]
+pub(super) struct Sound {
+    /// The equaliser's curve as it is heard, and as mpv's `af` says it.
+    now: Option<Gains>,
+    set: Option<Gains>,
+    speakers: Speakers,
+    even: bool,
+}
+
+impl Sound {
+    /// mpv's `af`: quiet made louder first, then the sides, then the curve (the one filter that moves
+    /// while it runs). Empty: no filter at all.
+    pub(super) fn filters(&self) -> String {
+        let even = self.even.then(|| {
+            // (loud scenes come down to 70 %, quiet ones up to 8 times louder: speech comes up, silence stays)
+            "@even:lavfi=[dynaudnorm=framelen=250:gausssize=15:peak=0.7:maxgain=8]".to_string()
+        });
+        let sides = speakers(self.speakers)
+            .map(|pan| format!("@sides:lavfi=[aformat=channel_layouts=stereo,pan=stereo|{pan}]"));
+        let curve = self.set.as_ref().map(equaliser);
+        let all: Vec<String> = [even, sides, curve].into_iter().flatten().collect();
+        all.join(",")
+    }
+}
+
 impl Core {
     pub(super) fn look(&self, look: &Look, smooth: bool) {
         self.set_string(c"video-aspect-override", &cstring(look.shape.ratio()));
@@ -69,25 +106,38 @@ impl Core {
     /// in the sound at every step of a drag).
     pub(super) fn equalise(&self, gains: Option<Gains>) {
         let mut s = self.shared();
-        let moved = s.eq.now.is_some() && gains.is_some();
-        s.eq.now = gains;
+        let moved = s.sound.now.is_some() && gains.is_some();
+        s.sound.now = gains;
         if let (true, Some(g)) = (moved, &gains) {
             self.command(&[c"af-command", c"eq", c"gain_entry", &cstring(&curve(g))]);
         } else {
-            s.eq.set = gains;
-            let filter = gains.map(|g| equaliser(&g)).unwrap_or_default();
-            self.set_string(c"af", &cstring(&filter));
+            self.filter_sound(&mut s.sound);
         }
+    }
+
+    pub(super) fn speakers(&self, to: Speakers) {
+        let mut s = self.shared();
+        s.sound.speakers = to;
+        self.filter_sound(&mut s.sound);
+    }
+
+    pub(super) fn even_sound(&self, on: bool) {
+        let mut s = self.shared();
+        s.sound.even = on;
+        self.filter_sound(&mut s.sound);
+    }
+
+    /// mpv's `af` from all of it, the curve as it is heard now.
+    fn filter_sound(&self, sound: &mut Sound) {
+        sound.set = sound.now;
+        self.set_string(c"af", &cstring(&sound.filters()));
     }
 
     /// mpv is about to make its sound filters again (a film, a track): from the curve as it is now.
     pub(super) fn equalise_again(&self) {
         let mut s = self.shared();
-        if s.eq.now != s.eq.set
-            && let Some(g) = s.eq.now
-        {
-            s.eq.set = Some(g);
-            self.set_string(c"af", &cstring(&equaliser(&g)));
+        if s.sound.now != s.sound.set {
+            self.filter_sound(&mut s.sound);
         }
     }
 

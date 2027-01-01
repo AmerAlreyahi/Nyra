@@ -65,8 +65,13 @@ impl Video {
             tune_sent: self.tune_sent.clone(),
             outputs: std::mem::take(&mut self.outputs),
             second: self.second,
+            on_top: self.on_top,
             ..Video::default()
         };
+        // (a turn is the film's it was made for)
+        if let Some(f) = &self.frames {
+            f.turn(0);
+        }
         self.tune.follow(settings);
         self.set_second(None);
         if let Some(p) = &self.path {
@@ -163,7 +168,9 @@ impl Video {
         film: Option<Asked>,
         settings: &Settings,
     ) {
-        self.frames = Some(engine.frames());
+        let frames = engine.frames();
+        frames.turn(self.turn);
+        self.frames = Some(frames);
         self.engine = Some(engine);
         self.starting = false;
         let ready = match self.finding {
@@ -224,6 +231,7 @@ impl Video {
                 true => self.set_fullscreen(false),
                 false => Task::none(),
             },
+            self.set_on_top(false),
             self.window_min(false),
         ]);
         if let Some(e) = &self.engine {
@@ -263,6 +271,8 @@ impl Video {
         // (a zoomed picture first, AC-VZ-1)
         if self.zoomed() {
             self.exit_zoom();
+        } else if self.goto.is_some() {
+            return self.update(Msg::GoTo(GoTo::Leave), settings);
         } else if self.menu.is_some() {
             self.menu = None;
         } else if self.resume_shown() {
@@ -281,6 +291,7 @@ impl Video {
     /// screen): the app closes the Up next panel only after these.
     pub fn escape_inside(&self) -> bool {
         self.zoomed()
+            || self.goto.is_some()
             || self.menu.is_some()
             || self.resume_shown()
             || self.next_card.is_some()
@@ -299,6 +310,22 @@ impl Video {
         match self.window {
             Some(id) => window::set_min_size(id, Some(min)),
             None => window::oldest().and_then(move |id| window::set_min_size(id, Some(min))),
+        }
+    }
+
+    /// The window above the others (`on`), or among them. Wayland has no such thing: nothing
+    /// happens there.
+    pub(super) fn set_on_top(&mut self, on: bool) -> Task<Msg> {
+        if std::mem::replace(&mut self.on_top, on) == on {
+            return Task::none();
+        }
+        let level = match on {
+            true => window::Level::AlwaysOnTop,
+            false => window::Level::Normal,
+        };
+        match self.window {
+            Some(id) => window::set_level(id, level),
+            None => window::oldest().and_then(move |id| window::set_level(id, level)),
         }
     }
 

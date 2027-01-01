@@ -533,6 +533,9 @@ impl State {
             Message::Escape | Message::EscapeCaptured if self.modal == Modal::Search => {
                 return self.search_escape();
             }
+            Message::EscapeCaptured if self.video.goto.is_some() => {
+                return self.video_msg(video::Msg::GoTo(video::GoTo::Leave));
+            }
             // (its field has the keyboard, so the captured Esc counts)
             Message::Escape | Message::EscapeCaptured if self.modal == Modal::OpenLink => {
                 return self.close_modal();

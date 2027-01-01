@@ -5,10 +5,15 @@ use super::*;
 fn ac_video_1_video_and_subtitle_files_by_extension() {
     assert!(is_video(Path::new("/m/Film.MKV")));
     assert!(is_video(Path::new("a.mp4")));
+    assert!(is_video(Path::new("VTS_01_1.VOB")));
+    assert!(is_video(Path::new("old.rmvb")));
     assert!(!is_video(Path::new("a.mp3")));
     assert!(!is_video(Path::new("mkv")));
     assert!(is_subtitle(Path::new("a.en.srt")));
     assert!(!is_subtitle(Path::new("a.mkv")));
+    for e in EXTENSIONS {
+        assert_ne!(mime(e), "application/octet-stream", "{e}");
+    }
 }
 
 #[test]
@@ -211,6 +216,21 @@ fn ac_rot_1_a_new_rotation_wakes_the_render_thread() {
     f.set_rotate(90);
     f.stop();
     assert_eq!(f.wait(), None, "the same turn again wakes nothing");
+}
+
+/// AC-PF-22: the user's turn is on top of the film's own, and a new film's flag does not undo it.
+#[test]
+fn ac_pf_22_a_turn_is_added_to_the_films_own() {
+    let f = Frames::new();
+    f.set_rotate(90);
+    f.turn(1);
+    assert_eq!(f.turns(), 2);
+    f.turn(3);
+    assert_eq!(f.turns(), 0);
+    f.begin_load();
+    assert_eq!(f.turns(), 3);
+    f.turn(0);
+    assert_eq!(f.turns(), 0);
 }
 
 /// AC-ROT-1: the CPU renderer's copy turns the picture like the shader does: a 2 x 3 frame whose

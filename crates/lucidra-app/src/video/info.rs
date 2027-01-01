@@ -102,6 +102,7 @@ impl Video {
             && !self.over.any()
             && !self.held
             && self.menu.is_none()
+            && self.goto.is_none()
             && self.resume.is_none()
             && !self.scrubbing
             && !self.dialog

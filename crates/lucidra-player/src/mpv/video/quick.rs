@@ -23,6 +23,8 @@ pub(super) struct Quick {
     pub length: f64,
     /// Subtitle files added since: mpv forgets them when the film is opened again.
     pub subtitles: Vec<CString>,
+    /// Sound files added since: the same.
+    pub sounds: Vec<CString>,
     /// The tracks chosen since (`aid`, `sid`): the same.
     pub audio: Option<CString>,
     pub subtitle: Option<CString>,
@@ -99,6 +101,7 @@ pub(super) fn on_load(core: &Core, api: &ffi::VideoApi, path: &Path) {
             core.shared().quick = Some(Quick {
                 length,
                 subtitles: Vec::new(),
+                sounds: Vec::new(),
                 audio: None,
                 subtitle: None,
                 _ahead: ahead,
@@ -128,6 +131,9 @@ impl Quick {
     pub fn restore(self, core: &Core) {
         for sub in &self.subtitles {
             core.command(&[c"sub-add", sub, c"select"]);
+        }
+        for sound in &self.sounds {
+            core.command(&[c"audio-add", sound, c"select"]);
         }
         for (name, chosen) in [(c"aid", self.audio), (c"sid", self.subtitle)] {
             if let Some(id) = chosen {

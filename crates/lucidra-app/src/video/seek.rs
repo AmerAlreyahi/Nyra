@@ -80,6 +80,8 @@ pub struct SeekThumbs {
     dead: bool,
     /// The pointer is on the scrubber.
     hovering: bool,
+    /// Quarter turns clockwise the previews are shown with, as the film's picture.
+    turns: u8,
 }
 
 struct Ready {
@@ -106,6 +108,7 @@ impl Default for SeekThumbs {
             strikes: 0,
             dead: false,
             hovering: false,
+            turns: 0,
         }
     }
 }
@@ -129,6 +132,14 @@ impl SeekThumbs {
     pub fn nearest(&self, slot: u32) -> Option<(Handle, f32)> {
         let best = self.ready.iter().min_by_key(|r| r.slot.abs_diff(slot))?;
         Some((best.handle.clone(), best.aspect))
+    }
+
+    /// The film's picture was turned `by` quarters clockwise: the previews with it.
+    pub fn turn(&mut self, by: u8) {
+        self.turns = (self.turns + by) % 4;
+        for r in &mut self.ready {
+            (r.handle, r.aspect) = turned(r.handle.clone(), r.aspect, by);
+        }
     }
 
     /// How many previews are held.
@@ -158,6 +169,39 @@ impl SeekThumbs {
             used,
         });
     }
+}
+
+/// A preview `by` quarters clockwise.
+fn turned(picture: Handle, aspect: f32, by: u8) -> (Handle, f32) {
+    let Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = &picture
+    else {
+        return (picture, aspect);
+    };
+    let (w, h) = (*width as usize, *height as usize);
+    if by.is_multiple_of(4) || pixels.len() != w * h * 4 {
+        return (picture, aspect);
+    }
+    let (out_w, out_h) = if by % 2 == 1 { (h, w) } else { (w, h) };
+    let mut out = Vec::with_capacity(pixels.len());
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let (sx, sy) = match by % 4 {
+                1 => (y, h - 1 - x),
+                2 => (w - 1 - x, h - 1 - y),
+                _ => (w - 1 - y, x),
+            };
+            let at = (sy * w + sx) * 4;
+            out.extend_from_slice(&pixels[at..at + 4]);
+        }
+    }
+    let aspect = out_w as f32 / out_h.max(1) as f32;
+    let handle = lucidra_kit::upload::handle(out_w as u32, out_h as u32, out);
+    (handle, aspect)
 }
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -259,6 +303,7 @@ impl Video {
         match made.outcome {
             Outcome::Ready(handle, aspect) => {
                 s.strikes = 0;
+                let (handle, aspect) = turned(handle, aspect, s.turns);
                 s.keep(made.slot, handle, aspect);
             }
             Outcome::Later => {}

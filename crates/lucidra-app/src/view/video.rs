@@ -594,6 +594,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_percent, &["0", "9"]),
                     shortcut(s.k_p_chapter, &["Ctrl", "←", "→"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
+                    shortcut(s.p_go_to, &["Ctrl", "T"]),
                     shortcut(s.k_p_step, &["P", "N"]),
                 ],
             );
@@ -608,6 +609,8 @@ pub fn shortcuts<'a>(
                     shortcut(s.p_fullscreen, &["F"]),
                     shortcut(s.m_hide_controls, &["H"]),
                     shortcut(s.k_p_mini, &["I"]),
+                    shortcut(s.p_on_top, &["T"]),
+                    shortcut(s.p_turn, &["R"]),
                     shortcut(s.p_save_picture, &["Shift", "S"]),
                     shortcut(s.p_link, &["Ctrl", "N"]),
                     shortcut(s.k_p_zoom, &["Ctrl", "Wheel"]),

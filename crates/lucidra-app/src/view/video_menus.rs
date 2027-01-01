@@ -5,7 +5,7 @@
 //! `State`.
 use iced::widget::{Space, button as raw, container, mouse_area};
 use iced::{Border, Center, Element, Fill, Padding};
-use lucidra_core::film::{BANDS, GAIN_MAX, Preset, Shape, SubColour, SubStyle};
+use lucidra_core::film::{BANDS, GAIN_MAX, Preset, Shape, Speakers, SubColour, SubStyle};
 use lucidra_core::settings_v02::SubSize;
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::icon::Icon;
@@ -110,6 +110,20 @@ fn caption<'a>(words: &'a str) -> Row<'a> {
         .height(28)
         .width(Fill)
         .align_x(dir::start())
+        .into()
+}
+
+/// A line of small words under a row.
+fn note<'a>(words: &'a str) -> Row<'a> {
+    container(text::sub(Role::META, words))
+        .width(Fill)
+        .align_x(dir::start())
+        .padding(Padding {
+            bottom: 8.0,
+            left: 10.0,
+            right: 10.0,
+            top: 0.0,
+        })
         .into()
 }
 
@@ -315,6 +329,7 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
         Some("Shift+L".into()),
         Msg::AbLoop(AbAction::ToggleLoop),
     ));
+    rows.push(item(s.p_on_top, v.on_top, Some("T".into()), Msg::OnTop));
     rows.push(option_list::floating_separator());
     rows.push(item(
         s.p_save_picture,
@@ -338,6 +353,7 @@ fn sound<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>
     for (t, label) in tracks(v, TrackKind::Audio) {
         rows.push(item(label, t.selected, None, Msg::Audio(Some(t.id))));
     }
+    rows.push(item(s.p_load_sound, false, None, Msg::LoadSound));
     rows.push(option_list::floating_separator());
     let later = |on| Msg::Tune(Tune::SoundDelay(on));
     rows.push(step_row(s.p_delay, seconds(v.sound_delay()), later));
@@ -347,9 +363,38 @@ fn sound<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>
         false => s.off,
     };
     rows.push(page_row(s.p_equaliser, now, Menu::Equaliser));
+    let sides = speakers_name(v.speakers(), s);
+    rows.push(page_row(s.p_speakers, sides, Menu::Speakers));
     let out = v.output_label(&state.settings.video.audio_device);
     let out = if out.is_empty() { s.p_auto } else { out };
     rows.push(page_row(s.p_play_on, out, Menu::Output));
+    rows.push(option_list::floating_separator());
+    rows.push(switch_row(
+        s.p_even,
+        s,
+        state.settings.video.even,
+        Tune::Even,
+    ));
+    rows.push(note(s.p_even_d));
+    rows
+}
+
+fn speakers_name(x: Speakers, s: &'static Strings) -> &'static str {
+    match x {
+        Speakers::Auto => s.p_auto,
+        Speakers::Mono => s.p_spk_mono,
+        Speakers::Left => s.p_spk_left,
+        Speakers::Right => s.p_spk_right,
+        Speakers::Swap => s.p_spk_swap,
+    }
+}
+
+fn speakers<'a>(v: &Video, s: &'static Strings) -> Vec<Row<'a>> {
+    let mut rows = vec![head(Menu::Speakers, s.p_speakers, None)];
+    rows.extend(Speakers::ALL.map(|x| {
+        let to = Msg::Tune(Tune::Speakers(x));
+        item(speakers_name(x, s), v.speakers() == x, None, to)
+    }));
     rows
 }
 
@@ -409,16 +454,7 @@ fn picture<'a>(v: &Video, state: &State, s: &'static Strings) -> Vec<Row<'a>> {
         knob(s.p_gamma, Knob::Gamma, look.gamma),
         option_list::floating_separator(),
         switch_row(s.p_smooth, s, state.settings.video.smooth, Tune::Smooth),
-        container(text::sub(Role::META, s.p_smooth_d))
-            .width(Fill)
-            .align_x(dir::start())
-            .padding(Padding {
-                bottom: 8.0,
-                left: 10.0,
-                right: 10.0,
-                top: 0.0,
-            })
-            .into(),
+        note(s.p_smooth_d),
     ]
 }
 
@@ -445,7 +481,29 @@ fn size<'a>(v: &Video, s: &'static Strings) -> Vec<Row<'a>> {
     rows.push(across(ACROSS, &shapes, v.look().shape, |x| {
         tune(Tune::Shape(x))
     }));
+    rows.push(option_list::floating_separator());
+    rows.push(turn_row(v, s));
+    rows.push(note(s.p_turn_d));
     rows
+}
+
+/// The picture a quarter turn back or on, and how far it is turned.
+fn turn_row<'a>(v: &Video, s: &'static Strings) -> Row<'a> {
+    let control = {
+        let _ltr = dir::scope(false);
+        let to = |icon, clockwise| {
+            let turn = tune(Tune::Turn(clockwise));
+            ft::bare(Action::new(icon, "", "", Some(turn)))
+        };
+        let now = format!("{}°", u32::from(v.turn) * 90);
+        dir::row(vec![
+            to(Icon::RotateCcw, false),
+            container(text::own(Role::FIGURE, now)).center_x(56).into(),
+            to(Icon::RotateCw, true),
+        ])
+        .align_y(Center)
+    };
+    control_row(s.p_turn, control.into())
 }
 
 /// The open menu, upward from its button, its end edge on the button's end edge.
@@ -463,6 +521,7 @@ pub(super) fn menu_layer<'a>(
         Menu::More => more(v, state, s),
         Menu::Audio => sound(v, state, s),
         Menu::Output => output(v, state, s),
+        Menu::Speakers => speakers(v, s),
         Menu::Equaliser => equaliser(state, s),
         Menu::Picture => picture(v, state, s),
         Menu::VideoSize => size(v, s),

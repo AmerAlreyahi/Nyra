@@ -676,6 +676,9 @@ pub struct Video {
     pub equaliser: crate::film::Equaliser,
     #[serde(deserialize_with = "lenient")]
     pub audio_device: String,
+    /// Quiet voices lifted and loud scenes softened (AC-PF-21).
+    #[serde(deserialize_with = "lenient")]
+    pub even: bool,
     #[serde(deserialize_with = "lenient_true")]
     pub smooth: bool,
     /// Settings › Player › Remember links (docs/specs/links.md).
@@ -700,6 +703,7 @@ impl Default for Video {
             sub_style: Default::default(),
             equaliser: Default::default(),
             audio_device: String::new(),
+            even: false,
             smooth: true,
             keep_links: true,
             links: Vec::new(),

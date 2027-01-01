@@ -10,7 +10,9 @@ use lofty::tag::ItemKey;
 
 /// The file extensions Lucidra opens as audio (AC-AUDIO-1); mpv decides whether it plays.
 pub const EXTENSIONS: &[&str] = &[
-    "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "wav", "wave",
+    "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "wav", "wave", "wma", "ac3",
+    "eac3", "dts", "aif", "aiff", "aifc", "mka", "wv", "ape", "mpc", "tta", "tak", "caf", "amr",
+    "mp2", "spx", "dsf", "dff", "au",
 ];
 
 /// `path` looks like audio Lucidra opens (by its extension, any case).

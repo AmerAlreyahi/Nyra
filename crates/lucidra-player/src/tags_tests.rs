@@ -11,6 +11,9 @@ fn ac_audio_1_audio_is_known_by_its_extension() {
         "e.m4a",
         "f.aac",
         "g.wav",
+        "h.wma",
+        "i.AIFF",
+        "j.mka",
         "سهر.mp3",
     ] {
         assert!(is_audio(Path::new(ok)), "{ok}");

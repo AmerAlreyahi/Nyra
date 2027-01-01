@@ -104,6 +104,15 @@ impl VideoEngine for Fake {
     fn set_audio_device(&self, name: &str) {
         self.log(format!("audio-device {name}"));
     }
+    fn add_sound(&self, path: &Path) {
+        self.log(format!("audio-add {}", path.display()));
+    }
+    fn set_speakers(&self, speakers: lucidra_core::film::Speakers) {
+        self.log(format!("speakers {speakers:?}"));
+    }
+    fn set_even_sound(&self, on: bool) {
+        self.log(format!("even {on}"));
+    }
     fn watch_devices(&self) {
         self.log("devices".into());
     }

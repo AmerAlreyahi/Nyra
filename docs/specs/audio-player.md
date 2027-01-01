@@ -20,7 +20,8 @@ Each criterion: Given / when / then. Numbers are budgets that block the merge (A
 
 **AC-AUDIO-1 Open.** Given the app is running, when the user presses Ctrl+O (files) or
 Ctrl+Shift+O (a folder) and picks audio, or drops audio files / folders on the window, then the
-supported files (mp3, flac, ogg, opus, m4a, aac, alac in m4a, wav; by extension) are added to the
+supported files (mp3, flac, ogg, opus, m4a, aac, alac in m4a, wav, wma, ac3,
+eac3, dts, aiff, mka, wv, ape, mpc, tta, tak, caf, amr, mp2, spx, dsf, dff, au; by extension) are added to the
 queue in name order (a folder: its files and sub-folders, depth ≤ 8, at most 10 000 files), playback
 starts at the first opened file, and the Music page is shown. Non-audio files are ignored; a drop or
 pick with no audio changes nothing. The dialog and the folder walk never run on the UI thread.

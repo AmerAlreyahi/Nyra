@@ -57,7 +57,8 @@ fn review_the_players_letters_work_on_an_arabic_layout() {
     assert_eq!(video(press("a", Code::KeyQ, none)), Some(V::AudioMenu));
     assert_eq!(video(press("m", Code::Semicolon, none)), Some(V::Mute));
     assert_eq!(video(press("k", Code::KeyV, none)), Some(V::PlayPause));
-    assert_eq!(video(press("t", Code::KeyK, none)), None);
+    assert_eq!(video(press("t", Code::KeyK, none)), Some(V::OnTop));
+    assert_eq!(video(press("e", Code::KeyK, none)), None);
 }
 
 #[test]

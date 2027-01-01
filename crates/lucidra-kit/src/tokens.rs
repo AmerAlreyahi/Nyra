@@ -450,7 +450,9 @@ pub mod player {
     /// and corner, the gap above the rail and the least room kept from the window's edges.
     pub const PREVIEW_W: f32 = 160.0;
     pub const PREVIEW_H: (f32, f32) = (68.0, 120.0);
-    pub const PREVIEW_FRAME: f32 = 3.0;
+    pub const PREVIEW_FRAME: f32 = 9.0;
+    /// The frame of a preview that is a time alone.
+    pub const PREVIEW_PAD: f32 = 3.0;
     pub const PREVIEW_GAP: f32 = 10.0;
     /// The mini player's thin scrubber: 3 px at rest, 6 under the pointer.
     pub const THIN: f32 = 3.0;
