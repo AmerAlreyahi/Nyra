@@ -15,6 +15,7 @@ pub mod natural;
 pub mod orient;
 pub mod pool;
 pub mod probe;
+pub mod quality;
 pub mod raw;
 pub mod raw_helper;
 pub mod resample;

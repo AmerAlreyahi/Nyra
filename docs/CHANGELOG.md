@@ -10,6 +10,9 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 - **Sort your photos and videos** (`docs/specs/sorting.md`): a button on Timeline, Videos and in Folders sorts by date
   taken, date modified, name, length, size, dimensions, quality, type or folder, either way, with headings that follow
   ("1 to 16 MB", "1080p"). Each page remembers its own, and an opened photo steps through the same order.
+- **Quality looks at the picture itself** (`docs/specs/sorting.md`, AC-SO-11): a 4K picture that was enlarged or saved too
+  hard now stands below a good smaller one. Nyra measures your photos quietly in the background once you first sort by
+  Quality, and keeps the answers.
 - **Choose where it comes from** (`docs/specs/source-filter.md`): with a server connected, Timeline, Videos, Favorites and
   Music have a button that shows everything, only this computer, or only that server, with how many each has.
 - **Films and series have a page of their own** (`docs/specs/films.md`): by their posters, with what you left half way,

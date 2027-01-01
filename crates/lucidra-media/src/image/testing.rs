@@ -182,6 +182,63 @@ pub fn solid_jpeg(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     encode(&px, w, h, image::ImageFormat::Jpeg)
 }
 
+/// An RGBA picture (`w × h`) with the detail of a sharp photo: thousands of round leaves, few
+/// large and many small, one over the other (which is how edges of every size are spread in a real
+/// scene). The same one each time for a `seed`.
+pub fn leaves(w: u32, h: u32, seed: u64) -> Vec<u8> {
+    let mut state = seed | 1;
+    let mut next = move || {
+        // xorshift64*
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        (state.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 40) as f32 / (1u32 << 24) as f32
+    };
+    let mut px = vec![90u8; (w * h * 4) as usize];
+    let count = w * h / 20;
+    for _ in 0..count {
+        // (large and small ones cover about as much of the picture)
+        let r = (1.5 / (1.0 - next() * 0.9998).sqrt()).min(h as f32 / 5.0);
+        let (x, y) = (next() * w as f32, next() * h as f32);
+        let light = 30.0 + next() * 190.0;
+        let color = [0, 1, 2].map(|_| (light + next() * 50.0 - 25.0).clamp(0.0, 255.0) as u8);
+        let span = |at: f32, end: u32| (at - r).max(0.0) as u32..((at + r + 1.0) as u32).min(end);
+        for py in span(y, h) {
+            for px_at in span(x, w) {
+                let (dx, dy) = (px_at as f32 - x, py as f32 - y);
+                // (an edge as a lens draws it: about two pixels wide)
+                let part = ((r - (dx * dx + dy * dy).sqrt()) / 2.0 + 0.5).clamp(0.0, 1.0);
+                let at = ((py * w + px_at) * 4) as usize;
+                for (old, new) in px[at..at + 3].iter_mut().zip(color) {
+                    *old = (f32::from(*old) * (1.0 - part) + f32::from(new) * part) as u8;
+                }
+            }
+        }
+    }
+    px.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p[3] = 255);
+    px
+}
+
+/// `rgba` (`w × h`) enlarged or made smaller to `to`, as a picture program does it.
+pub fn resized(rgba: &[u8], (w, h): (u32, u32), to: (u32, u32)) -> Vec<u8> {
+    let img = image::RgbaImage::from_raw(w, h, rgba.to_vec()).expect("size");
+    image::imageops::resize(&img, to.0, to.1, image::imageops::FilterType::CatmullRom).into_raw()
+}
+
+/// `rgba` (`w × h`) as a JPEG of `quality` (1 to 100).
+pub fn jpeg_at(rgba: &[u8], w: u32, h: u32, quality: u8) -> Vec<u8> {
+    let img = image::RgbaImage::from_raw(w, h, rgba.to_vec()).expect("size");
+    let img = image::DynamicImage::ImageRgba8(img).into_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+        .encode_image(&img)
+        .expect("encode");
+    out
+}
+
 /// One EXIF / TIFF field to write.
 #[derive(Debug, Clone, Copy)]
 pub enum ExifEntry<'a> {
