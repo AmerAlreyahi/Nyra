@@ -88,7 +88,8 @@ impl Video {
             VideoEvent::Speed(s) => self.speed = s,
             VideoEvent::Devices(list) => self.outputs = list,
             // (`step` takes it: it starts a job)
-            VideoEvent::PictureSaved(_) => {}
+            VideoEvent::PictureSaved(_) | VideoEvent::Recorded(_) => {}
+            VideoEvent::Live => self.rec.live = true,
             VideoEvent::Tracks(t) => {
                 self.tracks = t;
                 self.relabel();
@@ -96,6 +97,7 @@ impl Video {
                 self.apply_prefs(settings);
             }
             VideoEvent::Ended => {
+                self.record_ends();
                 // With file loop on, playback wraps and the end state / card never shows (AC-AB-3).
                 if self.abloop.loop_file {
                     return;
@@ -121,6 +123,7 @@ impl Video {
             VideoEvent::Failed { path, message } => {
                 page::forget(&path);
                 if self.path.as_deref() == Some(path.as_path()) {
+                    self.record_ends();
                     self.loaded = false;
                     self.failure = Some(Failure::Unplayable(message));
                     self.resume = None;
@@ -319,6 +322,8 @@ impl Video {
             return;
         }
         let to = match self.duration {
+            // (a live link's end is where it is now, and mpv does not go there)
+            Some(d) if self.rec.live => to.clamp(0.0, (d - LIVE_EDGE).max(0.0)),
             Some(d) => to.clamp(0.0, d),
             None => to.max(0.0),
         };

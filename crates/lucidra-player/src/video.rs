@@ -194,6 +194,10 @@ pub enum VideoEvent {
     /// A picture was saved: where, and the quarter turns clockwise it is shown with (the file has it as
     /// the film stores it); or why not.
     PictureSaved(Result<(PathBuf, u8), String>),
+    /// What plays is a live link: it has no end, and [`VideoEvent::Duration`] is how far it came.
+    Live,
+    /// A recording ended and its file is whole as far as it goes; or what mpv said against it.
+    Recorded(Result<(), String>),
     /// The film waits for its data: a seek is under way, or a slow source has not kept up.
     Waiting(bool),
     /// The file played to its end (the last frame stays, paused).
@@ -261,6 +265,10 @@ pub trait VideoEngine: Send + Sync {
     /// The film's frame on screen, whole, as the PNG file `to` ([`VideoEvent::PictureSaved`] says how it
     /// went). `to` is written over: give a name nothing has.
     fn save_picture(&self, to: &Path);
+    /// Writes the live link that plays into `to`, from the picture on screen until [`VideoEngine::record_stop`] or
+    /// its end ([`VideoEvent::Recorded`] says it is whole). The ending of `to` is the kind of file.
+    fn record(&self, to: &Path);
+    fn record_stop(&self);
     /// The film's size preset, zoom and pan (docs/specs/video-zoom.md). Anything but Fit at 100 %
     /// makes the engine render at the stage's size, so the stage is filled by mpv itself.
     fn set_view(&self, view: crate::video_view::View);

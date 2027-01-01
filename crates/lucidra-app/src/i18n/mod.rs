@@ -150,6 +150,7 @@ strings! {
     p_go_to, p_on_top, p_on_top_chip, p_load_sound, p_sound_files, p_speakers, p_spk_mono, p_spk_left, p_spk_right, p_spk_swap, p_even, p_even_d, p_turn, p_turn_d,
     p_marks, p_mark, p_mark_here, p_mark_added, p_mark_removed, p_mark_name, p_marks_none, p_marks_link, p_marks_failed,
     cv_menu, cv_part, cv_whole, cv_start, cv_end, cv_copy, cv_same, cv_smaller, cv_smallest, cv_small, cv_about, cv_early, cv_subs, cv_everywhere, cv_small_file, cv_gif_line, cv_no_sound, cv_gif_long, cv_change, cv_saving, cv_stop, cv_clip_saved, cv_sound_saved, cv_failed, cv_disk, cv_busy, cv_local, cv_seconds, cv_min_s, cv_start_here, cv_end_here,
+    rl_record, rl_stop, rl_saved, rl_cut, rl_up_to, rl_failed,
     p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
     // OS media keys and now-playing panel (docs/specs/media-keys.md)
     media_keys, media_keys_d, kw_media_keys,

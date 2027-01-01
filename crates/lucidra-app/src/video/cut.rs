@@ -688,6 +688,9 @@ pub fn place_words(dir: &Path) -> String {
     if usual().as_deref() == Some(dir) {
         return format!("{} › Nyra", crate::i18n::s().f_videos);
     }
+    if lucidra_core::paths::music_dir().is_some_and(|m| m.join("Nyra") == dir) {
+        return format!("{} › Nyra", crate::i18n::s().f_music);
+    }
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
     match (dir.parent().and_then(name), name(dir)) {
         (Some(parent), Some(own)) => format!("{parent} › {own}"),

@@ -467,6 +467,45 @@ fn ac_cv_the_cutting_bar_and_its_page() {
     });
 }
 
+/// A live link 41 minutes in, recorded since 12 min 40 s ago when `recording`.
+fn live(s: &mut State, recording: bool) {
+    s.video.over.set(0, true);
+    s.video.path = Some("https://example.com/live/Coast camera.ts".into());
+    (s.video.position, s.video.duration) = (2467.0, Some(2470.0));
+    (s.video.chapters, s.video.list) = (Vec::new(), Default::default());
+    s.video
+        .test_live(recording.then_some((2470.0 - 760.0, 310 << 20)));
+}
+
+/// AC-RL-1, AC-RL-2, AC-RL-3, AC-RL-4, AC-RL-8: the button, what it says while it records, the pill without the
+/// controls, the two notes, the full-width bar and a small window.
+#[test]
+fn ac_rl_8_recording_a_live_link() {
+    let narrow = Size::new(700.0, 520.0);
+    check("live", REVIEW, |s, _| live(s, false));
+    check_all("recording", REVIEW, |s, _| live(s, true));
+    check("recording-wide", REVIEW, |s, _| {
+        s.settings.player.bar = lucidra_core::settings_v02::BarStyle::Wide;
+        live(s, true);
+    });
+    check("recording-hidden", REVIEW, |s, _| {
+        live(s, true);
+        s.video.chrome = false;
+    });
+    check("recording-narrow", narrow, |s, _| live(s, true));
+    check("recording-menu", narrow, |s, _| {
+        live(s, false);
+        s.video.menu = Some(Menu::More);
+    });
+    for (name, cut) in [("recording-saved", false), ("recording-cut", true)] {
+        check(name, REVIEW, move |s, _| {
+            live(s, false);
+            let still = s.video.still.clone().unwrap();
+            s.video.test_recorded(2460, cut, still);
+        });
+    }
+}
+
 /// AC-BM-4 to AC-BM-7: the page with its moments, one being named, none yet, the two notes, and the flags with the
 /// preview's name.
 #[test]

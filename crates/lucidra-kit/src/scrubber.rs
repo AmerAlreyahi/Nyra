@@ -79,6 +79,8 @@ pub struct Scrubber<'a, M> {
     pub focused: bool,
     /// The end timecode shows the time left (`−1:35:21`) instead of the total.
     pub remaining: bool,
+    /// The end says this instead of a time (a live link: "Live").
+    pub end: Option<&'a str>,
     /// The part not played yet is bright (over a film, where the quiet rail is lost).
     pub bright: bool,
     /// The preview's gap above the rail (more in a card: it clears the card's edge).
@@ -103,6 +105,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             dragging: false,
             focused: false,
             remaining: false,
+            end: None,
             bright: false,
             lift: p::PREVIEW_GAP,
             start: None,
@@ -152,6 +155,10 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
     }
     pub fn remaining(mut self, remaining: bool) -> Self {
         self.remaining = remaining;
+        self
+    }
+    pub fn end(mut self, words: Option<&'a str>) -> Self {
+        self.end = words;
         self
     }
     pub fn bright(mut self) -> Self {
@@ -206,7 +213,11 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
         };
         let time = |s: String| text::own(Role::TIMECODE, s).color(c().text_sub);
         let start = self.start.take().unwrap_or_else(|| time(elapsed).into());
-        row![start, self.rail(Look::FULL), time(end)]
+        let end: Element<'a, M> = match self.end {
+            Some(words) => text::text(Role::CARD_TITLE, words).color(c().text).into(),
+            None => time(end).into(),
+        };
+        row![start, self.rail(Look::FULL), end]
             .spacing(len(p::TIME_GAP))
             .height(len(p::ROW))
             .align_y(Center)

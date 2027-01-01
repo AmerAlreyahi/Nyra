@@ -22,6 +22,8 @@ impl Video {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
         abloop::reset(&mut self.abloop, self.engine.as_ref());
+        // (a link that was recorded: kept by itself, and said over the next film)
+        let recording = (self.record_left()).map(|(wrote, path)| Saved::new(wrote, path, None));
         let saved = (settings.video)
             .resume_at(&key(&path))
             .filter(|r| *r >= RESUME_FROM)
@@ -68,6 +70,7 @@ impl Video {
             on_top: self.on_top,
             marks: self.marks.next(),
             cut: self.cut.next(),
+            saved: recording,
             ..Video::default()
         };
         // (a turn is the film's it was made for)
@@ -232,6 +235,7 @@ impl Video {
     pub fn close(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
+        fx.wrote = self.record_left().map(Ok);
         abloop::reset(&mut self.abloop, self.engine.as_ref());
         let task = Task::batch([
             match self.fullscreen {
@@ -270,6 +274,11 @@ impl Video {
     pub fn remember(&mut self, settings: &mut Settings) -> bool {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
+        // (a recording gets its last part while its engine is freed: not cut off by the process's end)
+        if self.record_left().is_some() {
+            self.engine = None;
+            mpv::video::wait_freed(Duration::from_secs(1));
+        }
         fx.save
     }
 

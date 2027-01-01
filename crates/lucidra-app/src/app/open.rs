@@ -193,6 +193,9 @@ impl State {
                 Ok((video::tune::Wrote::Sound, path)) => {
                     (s.cv_sound_saved, current::Stopped::Wrote(path))
                 }
+                Ok((video::tune::Wrote::Recording { .. }, path)) => {
+                    (s.rl_saved, current::Stopped::Wrote(path))
+                }
                 Ok((_, path)) => (s.cv_clip_saved, current::Stopped::Wrote(path)),
                 Err(words) => (words, current::Stopped::Nothing),
             };

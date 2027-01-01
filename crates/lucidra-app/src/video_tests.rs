@@ -119,6 +119,13 @@ impl VideoEngine for Fake {
     fn save_picture(&self, to: &Path) {
         self.log(format!("save {}", to.display()));
     }
+    fn record(&self, to: &Path) {
+        let name = to.file_name().unwrap_or_default();
+        self.log(format!("record {}", name.to_string_lossy()));
+    }
+    fn record_stop(&self) {
+        self.log("record-stop".into());
+    }
     fn want_position(&self, wanted: bool) {
         self.wanted
             .store(wanted, std::sync::atomic::Ordering::Relaxed);
@@ -458,6 +465,11 @@ fn ac_video_4_the_keys_map_and_ignore_what_a_widget_took() {
     assert_eq!(
         map(ev(K::Named(Named::Space), none), free),
         Some(Key::PlayPause)
+    );
+    let ctrl = keyboard::Modifiers::COMMAND;
+    assert_eq!(
+        map(ev(K::Character("r".into()), ctrl), free),
+        Some(Key::Record)
     );
     assert_eq!(
         map(

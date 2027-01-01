@@ -156,7 +156,7 @@ fn picture<'a>(state: &'a State, it: &Item, (w, h): (f32, f32)) -> Element<'a, M
 }
 
 /// How long, as "1 h 52 min".
-fn length(ms: u32, s: &Strings) -> Option<String> {
+pub(super) fn length(ms: u32, s: &Strings) -> Option<String> {
     let min = (ms + 30_000) / 60_000;
     match (min / 60, min % 60) {
         (0, 0) => None,

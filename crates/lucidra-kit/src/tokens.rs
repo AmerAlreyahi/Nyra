@@ -442,6 +442,12 @@ pub mod trim {
 /// Lucidra's Player parts (`docs/design/components/{scrubber,mini_player,now_playing}.md`):
 /// the scrubber, the mini player and the audio now-playing view.
 pub mod player {
+    use iced::Color;
+
+    /// What is being recorded: the dot, the stop square, and their ground (at `RECORD_GROUND_A`).
+    pub const RECORD: Color = Color::from_rgb8(0xf0, 0x50, 0x50);
+    pub const RECORD_GROUND_A: f32 = 0.24;
+
     /// Scrubber: the rail (4 px, the hovered chapter segment 6), the 2 px gaps cut between
     /// chapters, the hit height (24; the full row is 32 with the timecodes).
     pub const RAIL: f32 = 4.0;
