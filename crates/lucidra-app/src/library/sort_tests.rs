@@ -548,3 +548,82 @@ fn ac_so_9_the_button_leaves_the_title_its_room() {
         }
     }
 }
+
+/// AC-SO-6: thousands of steps in any order (sorts, filters, pages, windows, hearts, a library that
+/// grows and shrinks meanwhile): every page shows each of its items once, under headings that add
+/// up, and draws.
+#[test]
+fn ac_so_6_any_steps_in_any_order() {
+    let mut n = 0x2545_f491_4f6c_dd1d_u64;
+    let mut roll = move |of: usize| {
+        n ^= n << 13;
+        n ^= n >> 7;
+        n ^= n << 17;
+        (n % of as u64) as usize
+    };
+    let pages = [SortPage::Timeline, SortPage::Videos, SortPage::Folders];
+    let routes = [Route::Timeline, Route::Videos, Route::Folders];
+    let libraries = [
+        catalog(&FILES),
+        catalog(&FILES[..4]),
+        catalog(&FILES[4..]),
+        catalog(&[]),
+    ];
+    let mut s = state();
+    for step in 0..1_000 {
+        let page = pages[roll(3)];
+        match roll(9) {
+            0 | 1 => {
+                let key = page.keys()[roll(page.keys().len())];
+                sort(&mut s, page, key, roll(2) == 0);
+            }
+            2 => {
+                let to = [Filter::All, Filter::Photos, Filter::Videos][roll(3)];
+                let _ = s.update(Message::Library(Msg::Filter(to)));
+            }
+            3 => {
+                let _ = s.update(Message::Go(routes[roll(3)]));
+            }
+            4 => s.library.show(libraries[roll(4)].clone()),
+            5 => {
+                let dirs = s.library.catalog.as_ref().unwrap().dirs.len();
+                let _ = s.update(Message::Library(Msg::Select(roll(dirs + 1) as u32)));
+            }
+            6 => {
+                let (w, h) = (720 + roll(1500), 480 + roll(900));
+                s.window_size = iced::Size::new(w as f32, h as f32);
+            }
+            7 => {
+                let at = Point::new(roll(1300) as f32, roll(800) as f32);
+                let open = context::Msg::Open(Place::Sort(page), at, roll(2) == 0);
+                let _ = s.update(Message::Ctx(open));
+                let _ = crate::view::view(&s);
+                let _ = s.update(Message::Ctx(context::Msg::Pick(roll(12))));
+            }
+            _ => {
+                let cat = s.library.catalog.as_ref().unwrap();
+                if !cat.items.is_empty() {
+                    let id = cat.items[roll(cat.items.len())].id;
+                    let _ = s.update(Message::Library(Msg::Favorite(id, roll(2) == 0)));
+                }
+            }
+        }
+        let _ = crate::view::view(&s);
+        let cat = s.library.catalog.clone().unwrap();
+        let video = |i: &u32| cat.items[*i as usize].kind == Kind::Video;
+        let all: Vec<u32> = (0..cat.items.len() as u32).collect();
+        for which in [Which::Timeline, Which::Videos] {
+            let mut want = all.clone();
+            match (which, s.library.filter) {
+                (Which::Videos, _) | (_, Filter::Videos) => want.retain(video),
+                (_, Filter::Photos) => want.retain(|i| !video(i)),
+                _ => {}
+            }
+            let mut got = s.library.items_of(which).to_vec();
+            let heads: u32 = s.library.sections_of(which).0.iter().map(|x| x.len).sum();
+            assert_eq!(heads as usize, got.len(), "step {step}, {which:?}");
+            got.sort_unstable();
+            assert_eq!(got, want, "step {step}, {which:?}");
+        }
+    }
+}
