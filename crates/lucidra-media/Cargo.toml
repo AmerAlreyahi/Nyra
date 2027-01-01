@@ -64,7 +64,7 @@ symphonia = { version = "0.5", default-features = false, features = ["flac", "mp
 # silently drop the SIMD paths: runtime-detected SSE/AVX2 (x86) and NEON (arm) matrix-shaper and LUT
 # kernels, fixed-point. Not enabled: `in_place` (matrix profiles only; the chunked copy below needs no
 # full-size buffer either), `options`, `extended_range`, `any_to_any`.
-moxcms = { version = "0.8", default-features = false, features = [
+moxcms = { version = "0.9", default-features = false, features = [
     "lut",
     "sse_shaper_paths",
     "sse_shaper_fixed_point_paths",
