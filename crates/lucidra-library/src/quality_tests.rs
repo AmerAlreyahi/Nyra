@@ -101,7 +101,13 @@ fn ac_so_11_measured_when_asked_and_kept_for_the_next_time() {
 
     // without the file, a page that opens sorted by Quality has them measured again: no scan
     // and no command comes first
-    std::fs::remove_file(data.join(FILE)).unwrap();
+    // (the measuring thread closes the file a moment after the events end, and Windows deletes no
+    // open file)
+    let end = Instant::now() + Duration::from_secs(60);
+    while let Err(e) = std::fs::remove_file(data.join(FILE)) {
+        assert!(Instant::now() < end, "{e}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let (lib, rx) = start(&data, true);
     let cat = until(&rx, "the answers again", both);
     assert_eq!(held(&cat, "sharp.jpg"), sharp);
