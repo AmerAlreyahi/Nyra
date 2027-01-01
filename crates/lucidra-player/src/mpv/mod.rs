@@ -145,6 +145,8 @@ struct Asked {
     replied: bool,
     /// Where to start (loads only).
     start: f64,
+    /// Which part, should it be a disc.
+    pick: crate::disc::Pick,
     /// The film already playing, opened again with its table (`video::quick`): the app is not told.
     again: bool,
 }
@@ -674,6 +676,7 @@ impl PlaybackEngine for Mpv {
             let mut s = self.core.shared();
             s.replies += 1;
             s.load = Some(Asked {
+                pick: Default::default(),
                 reply: s.replies,
                 again: false,
                 path: p.clone(),
@@ -704,6 +707,7 @@ impl PlaybackEngine for Mpv {
             s.replies += 1;
             let reply = s.replies;
             s.next = next.clone().map(|c| Asked {
+                pick: Default::default(),
                 reply,
                 again: false,
                 path: c,

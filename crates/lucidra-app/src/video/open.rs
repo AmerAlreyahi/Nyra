@@ -104,7 +104,7 @@ impl Video {
         }
         match (&self.engine, &self.path) {
             (Some(e), Some(p)) => {
-                e.load(p, start, paused);
+                e.load_part(p, self.pick(), start, paused);
                 Task::none()
             }
             (None, Some(_)) => {
@@ -193,7 +193,7 @@ impl Video {
             };
             match film == Some(wanted) {
                 true => e.set_paused(paused),
-                false => e.load(p, start, paused),
+                false => e.load_part(p, self.pick(), start, paused),
             }
         }
         let _ = settings;
@@ -210,6 +210,13 @@ impl Video {
         // (a link is not kept: it can carry a name and a password, and a live one has no place)
         if self.online() {
             return;
+        }
+        // (a disc's place is its main film's alone)
+        if self.disc.disc.is_some() {
+            let film = self.disc.title.is_some_and(|at| self.disc.is_film(at));
+            if self.disc.in_menu || !film || disc::is_drive(path) {
+                return;
+            }
         }
         if !self.loaded && self.resume.is_none() {
             return; // never played (an error, or closed before it loaded): keep what was there
@@ -303,6 +310,8 @@ impl Video {
             return self.update(Msg::Resume, settings);
         } else if self.next_card.is_some() {
             self.next_card = None; // Esc stops the countdown (AC-NV-2)
+        } else if self.in_disc_menu() {
+            self.disc_back();
         } else if self.fullscreen {
             return (self.set_fullscreen(false), Effects::default());
         } else {
@@ -320,6 +329,7 @@ impl Video {
             || self.cutting()
             || self.resume_shown()
             || self.next_card.is_some()
+            || self.in_disc_menu()
             || self.fullscreen
     }
 

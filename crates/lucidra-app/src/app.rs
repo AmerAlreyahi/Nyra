@@ -276,6 +276,8 @@ pub enum Message {
     SortMenuAt(lucidra_core::sorting::SortPage, Option<iced::Rectangle>),
     /// A link and playlist files (`app/links.rs`).
     Link(links::LinkMsg),
+    /// The discs in the drives (`app/drive.rs`).
+    Drive(drive::DriveMsg),
     /// The user's own servers (docs/specs/immich.md).
     Servers(crate::servers::Msg),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
@@ -472,6 +474,7 @@ pub struct State {
     /// What the thumbnail requests were last made for (they are made again only when it changes).
     /// The links the user opened (docs/specs/links.md): their pictures, what plays.
     pub links: opened::Links,
+    pub drives: drive::Drives,
     wanted: Option<Wanted>,
     /// The OS's scale factor of the window's monitor (1 until it is known).
     pub os_scale: f32,
@@ -582,6 +585,7 @@ mod background;
 mod boot;
 mod context_menu;
 mod current_item;
+pub mod drive;
 mod events;
 mod guide;
 mod helpers;

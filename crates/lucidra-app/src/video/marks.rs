@@ -112,7 +112,7 @@ impl Marking {
 impl Video {
     /// Moments can be kept in what plays: a film on a disk or a server, not a link.
     pub fn markable(&self) -> bool {
-        self.path.is_some() && !self.online()
+        self.path.is_some() && !self.online() && self.disc.disc.is_none()
     }
 
     /// The film's moments, from the file.

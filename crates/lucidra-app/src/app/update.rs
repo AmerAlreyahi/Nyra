@@ -952,6 +952,7 @@ impl State {
             }
             Message::Open => return pick_media(),
             Message::Link(m) => return self.link_msg(m),
+            Message::Drive(m) => return self.drive_msg(m),
             Message::Servers(m) => return self.servers_msg(m),
             Message::Sample(m) => return self.sample_msg(m),
             Message::OpenMenu => {
@@ -1006,28 +1007,17 @@ impl State {
                     self.video.add_subtitle(&path);
                     return Task::none();
                 }
-                if lucidra_player::video::is_video(&path) {
+                if video::disc::opens(&path) {
                     return self.open_video(path);
                 }
                 if lucidra_media::image::format::is_image(&path) {
                     return self.open_paths(vec![path], false, false);
                 }
-                // on a library page, a folder (anything that is not media) becomes a library
-                // folder (AC-LIB-1; the library checks it is one, off this thread)
-                if matches!(self.route(), Route::Timeline | Route::Folders)
-                    && !self.expanded()
-                    && !self.viewer.shown
-                    && !lucidra_player::tags::is_audio(&path)
-                {
-                    return self.library_msg(library::Msg::Add(path));
+                // (a folder may be a disc's: looked into first)
+                if !lucidra_player::tags::is_audio(&path) {
+                    return self.look_for_disc(path, drive::Came::Dropped);
                 }
-                // music dropped on a film: the Player closes first (breaker 3: no double audio)
-                let mut tasks = Vec::new();
-                if self.video.shown && lucidra_player::tags::is_audio(&path) {
-                    tasks.push(self.video_msg(video::Msg::Close));
-                }
-                tasks.push(self.player_msg(player::Msg::Dropped(path)));
-                return Task::batch(tasks);
+                return self.dropped(path);
             }
             Message::LookShot(ticket, shot, at) => {
                 if self.look_fade.arrive(ticket, shot, at) {

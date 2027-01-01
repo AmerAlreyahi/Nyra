@@ -2037,6 +2037,9 @@ fn ac_si_9_forwarded_paths_open_as_the_command_line_opens_them() {
         fwd("/p/Wadi Rum", true),
         fwd("/p/other.jpg", false),
     ]));
+    // (first it is looked into: a disc's folder is a film, AC-DI-14)
+    let (folder, came) = ("/p/Wadi Rum".into(), drive::Came::Launch);
+    let _ = s.update(Message::Drive(drive::DriveMsg::Looked(folder, came, None)));
     assert!(s.viewer.shown, "the folder in the Viewer");
 }
 

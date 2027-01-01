@@ -59,6 +59,7 @@ impl State {
             real: false,
             library_paths: None,
             links: Default::default(),
+            drives: Default::default(),
             wanted: None,
             os_scale: 1.0,
             screen: None,

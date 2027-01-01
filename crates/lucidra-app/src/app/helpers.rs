@@ -24,9 +24,12 @@ pub(super) fn pick_media() -> Task<Message> {
     let s = i18n::s();
     let images = lucidra_media::image::format::extensions();
     let music = lucidra_player::tags::EXTENSIONS;
-    let videos = lucidra_player::video::EXTENSIONS;
+    let videos: Vec<&str> = (lucidra_player::video::EXTENSIONS.iter())
+        .chain(&["iso"])
+        .copied()
+        .collect();
     let lists = crate::video::m3u::EXTENSIONS;
-    let all: Vec<&str> = (images.iter().chain(music).chain(videos).chain(lists))
+    let all: Vec<&str> = (images.iter().chain(music).chain(&videos).chain(lists))
         .copied()
         .collect();
     let dialog = rfd::AsyncFileDialog::new()
@@ -34,7 +37,7 @@ pub(super) fn pick_media() -> Task<Message> {
         .add_filter(s.dialog_media, &all)
         .add_filter(s.dialog_images, &images)
         .add_filter(s.dialog_filter, music)
-        .add_filter(s.dialog_videos, videos)
+        .add_filter(s.dialog_videos, &videos)
         .add_filter(s.p_list_files, crate::video::m3u::EXTENSIONS);
     Task::perform(
         async move {

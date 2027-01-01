@@ -17,6 +17,7 @@ pub(crate) fn film_list_near() -> usize {
 }
 mod categories;
 mod category;
+pub(crate) mod drive;
 mod drop;
 mod favorites;
 mod films;
@@ -1111,7 +1112,7 @@ fn card<'a>(
         Route::Timeline | Route::Folders => {
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
-        Route::Videos => !lib.videos.order.is_empty() || lib.links > 0,
+        Route::Videos => !lib.videos.order.is_empty() || lib.links + lib.discs > 0,
         Route::Films => lib.catalog.as_ref().is_some_and(|c| !c.films.is_empty()),
         Route::Favorites => !lib.favorites.order.is_empty(),
         Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),

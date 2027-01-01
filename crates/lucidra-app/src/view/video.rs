@@ -29,6 +29,7 @@ use crate::i18n::{self, Strings};
 use crate::video::tune::Wrote;
 use crate::video::{Failure, Msg, Tune, Video, region};
 use lucidra_kit::anim::Edge;
+use lucidra_player::disc::Kind;
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
@@ -516,9 +517,16 @@ fn resume<'a>(state: &'a State, s: &'static Strings, at: f64) -> Element<'a, Mes
 /// The error card in the stage (design `player/error`): the cause in words, mpv's message under
 /// Show details, Retry.
 fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message> {
+    let mut headline = s.p_cant_play;
     let (hint, detail) = match f {
         Failure::Missing(tried) => (s.p_missing_hint, tried.clone()),
         Failure::Start(why) => (s.p_start_hint, why.clone()),
+        Failure::Locked(kind, why) | Failure::NoDiscs(kind, why) => {
+            let locked = matches!(f, Failure::Locked(..));
+            let (name, hint) = disc_words(*kind, locked, cfg!(target_os = "macos"), s);
+            headline = name;
+            (hint, format!("{} · {why}", v.title()))
+        }
         Failure::Unplayable(why) if crate::video::page::hint(why, s).is_some() => (
             crate::video::page::hint(why, s).unwrap_or_default(),
             why.clone(),
@@ -533,11 +541,18 @@ fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message
             format!("{} · {why}", v.title()),
         ),
     };
+    // (trying a locked disc again changes nothing)
+    let disc = matches!(f, Failure::Locked(..) | Failure::NoDiscs(..));
+    let (mark, press, name) = match disc {
+        true => (Icon::Disc, Msg::Close, s.close),
+        false => (Icon::Alert, Msg::Retry, s.p_retry),
+    };
     let open = v.details;
     media::chrome_dark(move || {
         chrome::surface(
             container(error_card(ErrorCard {
-                headline: s.p_cant_play.into(),
+                mark,
+                headline: headline.into(),
                 hint: hint.into(),
                 detail,
                 width: ERROR_W,
@@ -546,17 +561,32 @@ fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message
                 // ponytail: "Open with system player" waits for a per-OS Open-with chooser (out of
                 // scope 7: the default player may be Lucidra itself)
                 fix: None,
-                retry: Some(vm(Msg::Retry)),
+                retry: Some(vm(press)),
                 words: Words {
                     show: s.show_details,
                     hide: s.hide_details,
-                    retry: s.p_retry,
+                    retry: name,
                 },
             }))
             .padding(6)
             .width(ERROR_W + 12.0),
         )
     })
+}
+
+/// Why a disc does not play, and what does.
+pub(crate) fn disc_words(
+    kind: Kind,
+    locked: bool,
+    mac: bool,
+    s: &'static Strings,
+) -> (&'static str, &'static str) {
+    match (kind, locked) {
+        (Kind::BluRay, true) => (s.d_bd_locked, s.d_bd_locked_d),
+        (Kind::Dvd, true) => (s.d_dvd_locked, s.d_dvd_locked_d),
+        (Kind::Dvd, false) if mac => (s.d_mac, s.d_mac_d),
+        _ => (s.d_none, s.d_none_d),
+    }
 }
 
 /// One shortcut row: what it does, then its keys as keycaps (never mirrored, never translated).
@@ -627,6 +657,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.p_mark_here, &["Shift", "B"]),
                     shortcut(s.cv_menu, &["X"]),
                     shortcut(s.rl_record, &["Ctrl", "R"]),
+                    shortcut(s.d_menu, &["G"]),
                     shortcut(s.k_p_step, &["P", "N"]),
                 ],
             );

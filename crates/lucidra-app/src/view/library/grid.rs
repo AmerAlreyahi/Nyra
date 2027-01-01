@@ -97,9 +97,19 @@ pub(super) fn virtual_rows<'a>(
         bottom = r.y + r.h;
     }
     out = out.push(Space::new().height((grid.height - bottom).max(0.0)));
-    // (the Videos page's links, in the room the grid leaves them; not built once they are scrolled away)
+    // (the Videos page's discs and links, in the room the grid leaves them; not built once they are scrolled away)
     match lib.links_room(which, grid.width) {
-        room if room > y => stack![out, crate::view::opened::view(state, s, grid.width)].into(),
+        room if room > y => {
+            let mut top = column![].width(grid.width);
+            if lib.discs > 0 {
+                let discs = crate::view::drive::view(state, s, grid.width);
+                top = top.push(container(discs).height(crate::view::drive::height(lib.discs)));
+            }
+            if lib.links > 0 {
+                top = top.push(crate::view::opened::view(state, s, grid.width));
+            }
+            stack![out, top].into()
+        }
         _ => out.into(),
     }
 }

@@ -170,6 +170,7 @@ impl Core {
                 id: None,
                 replied: false,
                 start: secs,
+                pick: Pick::Film,
             });
             (path, s.replies)
         };

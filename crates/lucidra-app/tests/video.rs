@@ -506,6 +506,52 @@ fn ac_rl_8_recording_a_live_link() {
     }
 }
 
+/// The disc "The Coast Road" in place of the film, with its menu when `menu`.
+fn disc(s: &mut State, kind: lucidra_player::disc::Kind, menu: bool) {
+    use lucidra_player::disc::{Disc, Pick, Title};
+    use lucidra_player::video::VideoEvent;
+    let title = |number, secs| Title { number, secs };
+    let disc = Disc {
+        kind,
+        name: "The Coast Road".into(),
+        titles: vec![title(1, 6482.0), title(2, 760.0), title(3, 130.0)],
+        locked: true,
+        root: "/media/amer/COAST_ROAD".into(),
+    };
+    let pick = Pick::Film;
+    let _ = s.update(Message::Video(VMsg::Engine(VideoEvent::Disc {
+        disc,
+        pick,
+        menu,
+    })));
+    s.video.over.set(0, true);
+}
+
+/// AC-DI-8, AC-DI-9, AC-DI-13: the button and the name, the row in the menu, the titles, and a locked disc.
+#[test]
+fn ac_di_8_a_disc_in_the_player() {
+    use lucidra_app::video::Failure;
+    use lucidra_player::disc::Kind;
+    check_all("disc", REVIEW, |s, _| disc(s, Kind::Dvd, true));
+    check("disc-menu", REVIEW, |s, _| {
+        disc(s, Kind::Dvd, true);
+        s.video.menu = Some(Menu::More);
+    });
+    check("disc-titles", REVIEW, |s, _| {
+        disc(s, Kind::Dvd, true);
+        s.video.menu = Some(Menu::Disc);
+    });
+    check("disc-narrow", Size::new(700.0, 520.0), |s, _| {
+        disc(s, Kind::BluRay, false);
+        s.video.menu = Some(Menu::Disc);
+    });
+    // (a DVD's card says something else on a Mac, AC-DI-13 in video/disc_tests.rs)
+    check("disc-locked", REVIEW, |s, _| {
+        disc(s, Kind::BluRay, false);
+        s.video.failure = Some(Failure::Locked(Kind::BluRay, "aacs: no key".into()));
+    });
+}
+
 /// AC-BM-4 to AC-BM-7: the page with its moments, one being named, none yet, the two notes, and the flags with the
 /// preview's name.
 #[test]

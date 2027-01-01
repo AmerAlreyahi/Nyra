@@ -27,6 +27,8 @@ pub const LINES: usize = 2;
 
 /// What the card says and offers.
 pub struct ErrorCard<M> {
+    /// The red sign at its start.
+    pub mark: Icon,
     pub headline: String,
     /// What to do about it (F12): shown whole under the headline. With a hint
     /// the card is the one failure card: `detail` (the system's own text) is
@@ -154,8 +156,7 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
             }),
         );
     }
-    let mark =
-        container(icon(Icon::Alert, size::ICON).color(fixed::DANGER)).padding([len(1.0), 0.0]);
+    let mark = container(icon(card.mark, size::ICON).color(fixed::DANGER)).padding([len(1.0), 0.0]);
     container(crate::dir_row![mark, body].spacing(len(ICON_GAP)))
         .padding(len(PAD))
         .width(Fill)

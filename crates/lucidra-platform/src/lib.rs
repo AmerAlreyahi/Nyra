@@ -10,6 +10,7 @@
 //! - [`snap`]: Windows 11's snap-layout flyout on Lucidra's own maximise button (ADR 0009).
 //! - [`reveal`]: "Show in folder" and "Open with…" (the Viewer's error card, the right-click
 //!   menus).
+//! - [`drive`]: the discs this computer has open (the Videos page's card).
 //! - [`folder_order`]: the order the file manager shows a folder in (the Viewer's ← / →).
 //! - [`awake`]: no sleep while a video plays (AC-VIDEO-11).
 //! - [`autostart`]: the OS's "open when you log in" entry (Settings › General).
@@ -26,6 +27,7 @@ pub mod awake;
 pub mod clipboard;
 pub mod console;
 pub mod disk;
+pub mod drive;
 pub mod dropped;
 pub mod fileop;
 pub mod folder_order;

@@ -176,6 +176,7 @@ pub(super) fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> El
         _ => s.err_audio,
     };
     let card = error_card::error_card(ErrorCard {
+        mark: lucidra_kit::icon::Icon::Alert,
         headline: headline.to_string(),
         hint: hint.to_string(),
         detail: detail.to_string(),

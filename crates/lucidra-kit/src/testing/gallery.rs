@@ -452,6 +452,7 @@ fn error_card_sheet() {
                 false => ("Retry", ()),
             };
             error_card(ErrorCard {
+                mark: crate::icon::Icon::Alert,
                 headline: headline.into(),
                 hint: String::new(),
                 detail: detail.into(),

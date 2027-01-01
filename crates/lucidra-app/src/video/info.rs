@@ -8,6 +8,20 @@ impl Video {
     // ponytail: the file's name; mpv's `media-title` (the container's title tag) once the
     // library reads video metadata
     pub fn title(&self) -> String {
+        match &self.disc.disc {
+            Some(d) if !d.name.is_empty() => return d.name.clone(),
+            // (a bare drive, or the folder every DVD has)
+            Some(d)
+                if !d
+                    .root
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("iso")) =>
+            {
+                return d.kind.name().to_string();
+            }
+            None if !self.disc.called.is_empty() => return self.disc.called.clone(),
+            _ => {}
+        }
         self.path
             .as_deref()
             .map(playlist::title_of)
@@ -40,11 +54,12 @@ impl Video {
             .is_some_and(lucidra_core::film::is_link)
     }
 
-    /// The file that plays, when it is one of this computer's: not a link, not a server's.
+    /// The file that plays, when it is one of this computer's: not a link, not a server's, not a disc.
     pub fn local(&self) -> Option<&Path> {
         self.path
             .as_deref()
             .filter(|p| !self.online() && !lucidra_core::remote::is_remote(p))
+            .filter(|_| self.disc.disc.is_none())
     }
 
     /// The narrow layout (`⋯`).

@@ -6,6 +6,10 @@ use crate::view::video::speed_label;
 
 impl Video {
     pub(super) fn key(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
+        if self.menu_key(key) {
+            self.show_chrome();
+            return Task::none();
+        }
         // the volume keys say what they did, as the wheel does (in the expanded Player)
         if matches!(key, Key::VolumeUp | Key::VolumeDown | Key::Mute) && self.covers() {
             self.volume_note = Some(Instant::now());
@@ -176,6 +180,7 @@ impl Video {
             Key::Mini if self.cutting() => Msg::Cut(Cut::Here(cut::End::Start)),
             Key::CutEnd if self.cutting() => Msg::Cut(Cut::Here(cut::End::Stop)),
             Key::CutEnd => return Task::none(),
+            Key::DiscMenu => Msg::Disc(disc::Act::Menu),
             Key::Cut => Msg::Cut(Cut::Toggle),
             // (these belong to the controls the cutting bar stands in for)
             Key::AudioMenu | Key::GoTo if self.cutting() => return Task::none(),

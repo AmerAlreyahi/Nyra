@@ -735,6 +735,7 @@ fn error<'a>(e: &Error, s: &'static Strings, vw: &Viewer) -> Element<'a, Message
         _ => None,
     };
     let card = error_card::error_card(ErrorCard {
+        mark: lucidra_kit::icon::Icon::Alert,
         headline,
         hint,
         // the design's card: the cause in words, no "Show details" (the decoder's words go to

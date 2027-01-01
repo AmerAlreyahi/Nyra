@@ -13,6 +13,7 @@ fn a_long_detail_shows_two_lines_until_opened() {
     // its card: the cut detail and Show details, then (opened) the whole one
     let card = |open| {
         let card = error_card(ErrorCard {
+            mark: crate::icon::Icon::Alert,
             headline: "This model isn't available".into(),
             hint: String::new(),
             detail: long.into(),

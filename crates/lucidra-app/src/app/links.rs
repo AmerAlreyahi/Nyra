@@ -217,7 +217,7 @@ impl State {
 
     /// A playlist's films from the first; one of music alone goes to the music player.
     fn play_list_of(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
-        let plays = |p: &PathBuf| film::is_link(p) || lucidra_player::video::is_video(p);
+        let plays = |p: &PathBuf| film::is_link(p) || crate::video::disc::opens(p);
         if !paths.iter().any(plays) && !paths.is_empty() {
             return self.open_paths(paths, true, false);
         }

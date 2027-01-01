@@ -130,10 +130,10 @@ impl Body {
 
     /// The Videos page's: by whether the library has a video.
     pub fn of_videos(lib: &library::Library) -> Body {
-        // (the links alone are a page too)
+        // (the links or a disc alone are a page too)
         match Body::of_list(lib, &lib.videos.order) {
             Body::Empty
-                if lib.links > 0
+                if lib.links + lib.discs > 0
                     && lib.origin(crate::origin::Shelf::Media) == crate::origin::Origin::All =>
             {
                 Body::Grid

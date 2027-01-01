@@ -141,6 +141,7 @@ impl Video {
                 return self.weigh();
             }
             Msg::Rec(m) => return self.record(m, fx, settings),
+            Msg::Disc(act) => return self.disc_act(act, settings),
             Msg::Engine(e) => {
                 let opened = matches!(e, VideoEvent::Loaded { .. });
                 self.engine_event(e, settings, fx);
@@ -339,6 +340,9 @@ impl Video {
             Msg::Moved(at) => {
                 self.drag_to(at);
                 self.moved(at);
+                if !self.over.any() {
+                    self.menu_mouse(at, false);
+                }
             }
             Msg::Over(region, over) => self.over.set(region, over),
             Msg::Beat(now) => {
@@ -365,7 +369,7 @@ impl Video {
                 let at = self.position;
                 self.details = false;
                 // (libmpv missing or mpv not starting: make it again; a file: load it again)
-                if !matches!(self.failure, Some(Failure::Unplayable(_))) {
+                if matches!(self.failure, Some(Failure::Missing(_) | Failure::Start(_))) {
                     self.engine = None;
                     self.frames = None;
                     self.generation += 1;
@@ -374,6 +378,9 @@ impl Video {
             }
             // (a press on the film only leaves the time field, as it only closes a menu)
             Msg::StagePress if self.goto.is_some() => return self.go_to(GoTo::Leave),
+            Msg::StagePress
+                if self.menu.is_none()
+                    && (self.last_at).is_some_and(|at| self.menu_mouse(at, true)) => {}
             Msg::StagePress => return self.stage_press(),
             Msg::StageRelease => return self.stage_release(),
             Msg::Frame(now) => self.zoom_tick(now),

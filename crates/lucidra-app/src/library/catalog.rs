@@ -393,11 +393,14 @@ impl Library {
         made
     }
 
-    /// What the links take of the top of `which`, `width` wide: none on another page, or while the page shows
+    /// What the discs and the links take of the top of `which`, `width` wide: none on another page, or while the page shows
     /// one server's or this computer's.
     pub fn links_room(&self, which: Which, width: f32) -> f32 {
         match which == Which::Videos && self.origin == Origin::All {
-            true => crate::view::opened::height(width, self.links, self.all_links),
+            true => {
+                crate::view::drive::height(self.discs)
+                    + crate::view::opened::height(width, self.links, self.all_links)
+            }
             false => 0.0,
         }
     }
