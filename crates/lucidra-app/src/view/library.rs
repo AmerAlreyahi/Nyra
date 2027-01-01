@@ -71,7 +71,8 @@ pub fn page<'a>(
 /// window too narrow for even the smallest button beside the title, the title gives its place up
 /// (the sidebar's lit row still says it): `false`.
 fn head_room(state: &State, title: &str, others: f32) -> (bool, f32) {
-    let title = text::width(title, text::size(Role::PAGE), text::font(Role::PAGE));
+    // (`text::line` cuts a title in whole px of its room: one more than it is wide is enough)
+    let title = text::width(title, text::size(Role::PAGE), text::font(Role::PAGE)) + 1.0;
     let room = state.content_width() - 2.0 * PAD_X - 16.0 - others;
     match room - title >= super::sort::least() {
         true => (true, room - title),

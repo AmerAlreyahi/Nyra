@@ -196,7 +196,10 @@ fn placed_line<'a, M: 'a>(
 ) -> iced::Element<'a, M> {
     let full = based(s.into(), role.mono).into_owned();
     let (px, font) = (size(role), font(role));
+    let rtl = super::dir::rtl();
     iced::widget::responsive(move |room| {
+        // (laid out after the view is built: measured in the view's own direction)
+        let _dir = super::dir::scope(rtl);
         let shown = cut_cached(&full, px, font, room.width);
         iced::widget::container(
             iced::widget::text(shown)

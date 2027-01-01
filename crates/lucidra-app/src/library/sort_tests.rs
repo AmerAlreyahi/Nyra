@@ -549,6 +549,29 @@ fn ac_so_9_the_button_leaves_the_title_its_room() {
     }
 }
 
+/// AC-SO-9: at no width between is the title cut: where the button's words only just fit, the
+/// title keeps its last part of a pixel too.
+#[test]
+fn ac_so_9_no_width_cuts_the_title() {
+    use lucidra_kit::testing::shot;
+    for lang in crate::i18n::CHOICES {
+        let mut settings = Settings::default();
+        settings.appearance.language = lang.code().into();
+        let mut s = State::new(settings);
+        s.library.show(catalog(&FILES));
+        sort(&mut s, SortPage::Timeline, SortKey::Modified, true);
+        for width in 760..1100 {
+            let size = iced::Size::new(width as f32, 700.0);
+            s.window_size = size;
+            let drawn = shot::texts_at(crate::view::view(&s), size);
+            let cut: Vec<_> = (drawn.iter())
+                .filter(|(b, t)| t.contains('…') && (80.0..130.0).contains(&b.y))
+                .collect();
+            assert!(cut.is_empty(), "{} {width}: {cut:?}", lang.code());
+        }
+    }
+}
+
 /// AC-SO-6: thousands of steps in any order (sorts, filters, pages, windows, hearts, a library that
 /// grows and shrinks meanwhile): every page shows each of its items once, under headings that add
 /// up, and draws.
