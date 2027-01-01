@@ -93,6 +93,8 @@ fn failure(e: &::trash::Error) -> Failure {
         E::Os { code, description } => match (cfg!(windows), *code) {
             // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
             (true, 32 | 33) => Failure::InUse,
+            // COPYENGINE_E_SHARING_VIOLATION_SRC: what the shell says of a file that is open
+            (true, c) if c as u32 == 0x8027_0027 => Failure::InUse,
             _ => Failure::Failed(description.clone()),
         },
         // freedesktop: no trash directory could be made on the file's drive
