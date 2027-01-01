@@ -19,23 +19,22 @@ use super::wrap::{Hook, wrap};
 thread_local! {
     /// A view's own direction (`scope`); none = the app's (`set_default`).
     static RTL: Cell<Option<bool>> = const { Cell::new(None) };
+    /// The app language's direction (Lucidra: the app sets it when its language changes; OpenCircle
+    /// read its `app_language` here). The UI thread's, as its theme and language are (tests draw
+    /// several apps side by side, one per thread: an Arabic one must not turn the others).
+    static DEFAULT_RTL: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The app language's direction (Lucidra: the app sets it when its language changes; OpenCircle
-/// read its `app_language` here).
-static DEFAULT_RTL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Sets the direction views use outside any `scope` (the app language's).
+/// Sets the direction this thread's views use outside any `scope` (the app language's).
 pub fn set_default(rtl: bool) {
-    DEFAULT_RTL.store(rtl, std::sync::atomic::Ordering::Relaxed);
+    DEFAULT_RTL.set(rtl);
 }
 
 /// Right to left now: what a view set for its build (`scope`), else the app
 /// direction (`set_default`, so a bar or a card measured outside any view agrees
 /// with the one drawn).
 pub fn rtl() -> bool {
-    RTL.get()
-        .unwrap_or_else(|| DEFAULT_RTL.load(std::sync::atomic::Ordering::Relaxed))
+    RTL.get().unwrap_or_else(|| DEFAULT_RTL.get())
 }
 
 /// The direction for as long as the guard lives (a view's whole build): the

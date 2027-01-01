@@ -33,3 +33,19 @@ fn a_text_has_the_direction_of_its_first_strong_letter() {
     assert_eq!(content_start("שלום"), Horizontal::Right);
     assert_eq!(content_start("Hello"), Horizontal::Left);
 }
+
+/// The app language's direction is its own thread's, as the theme and the language are: an Arabic
+/// app drawn on another thread turns nothing here.
+#[test]
+fn another_threads_direction_is_its_own() {
+    set_default(false);
+    std::thread::spawn(|| {
+        set_default(true);
+        assert!(rtl());
+    })
+    .join()
+    .unwrap();
+    assert!(!rtl());
+    set_default(true);
+    assert!(rtl() && !std::thread::spawn(rtl).join().unwrap());
+}
