@@ -643,3 +643,51 @@ fn owner_2026_12_23_events_between_frames_do_not_move_a_motion() {
     let _ = s.update(film());
     assert!(s.now > frame);
 }
+
+/// The Undo list, folded and unfolded as fast as a hand can click: it turns round where it is and
+/// never jumps, ends where the last click left it, and stops the clock. Reduced motion and the CPU
+/// renderer: at once, each time.
+#[test]
+fn the_undo_list_clicked_fast_never_jumps() {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    motion::set_reduced(false);
+    let at = |open| Targets {
+        undo: open,
+        ..off()
+    };
+    let t0 = Instant::now();
+    let ms = |n| t0 + Duration::from_millis(n);
+    let mut f = Fades::new(at(false), t0);
+    let (mut open, mut now, mut last) = (false, 0, 0.0f32);
+    // (uneven clicks, 8 to 70 ms apart, a frame every 4 ms)
+    for click in 0..40u64 {
+        f.follow(at(open), at(!open), None, ms(now));
+        open = !open;
+        for _ in 0..2 + click * 7 % 16 {
+            now += 4;
+            f.tick(ms(now));
+            let a = Fades::alpha(&f.undo, open);
+            assert!((0.0..=1.0).contains(&a), "{a}");
+            assert!((a - last).abs() < 0.12, "{last} to {a} in 4 ms ({now} ms)");
+            last = a;
+        }
+    }
+    f.tick(ms(now + 1000));
+    assert!(!f.moving());
+    assert_eq!(Fades::alpha(&f.undo, open), f32::from(u8::from(open)));
+    // at once
+    for (reduced, cpu) in [(true, false), (false, true)] {
+        motion::set_reduced(reduced);
+        lucidra_kit::fade::set_cpu(cpu);
+        for _ in 0..3 {
+            now += 2000;
+            f.follow(at(open), at(!open), None, ms(now));
+            open = !open;
+            assert!(!f.moving(), "reduced {reduced}, cpu {cpu}");
+            assert_eq!(Fades::alpha(&f.undo, open), f32::from(u8::from(open)));
+        }
+    }
+    motion::set_reduced(false);
+    lucidra_kit::fade::set_cpu(false);
+}
