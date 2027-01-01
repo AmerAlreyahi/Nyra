@@ -69,6 +69,8 @@ pub struct Scrubber<'a, M> {
     pub chapters: Vec<f32>,
     /// An A-B loop, seconds (`(a, None)` while waiting for B; `(a, Some(b))` once both are set).
     pub ab: Option<(f32, Option<f32>)>,
+    /// Bookmarks, seconds: a small flag over the rail at each. The pointer near one is on it.
+    pub flags: Vec<f32>,
     pub hover: Option<Hover>,
     /// The pointer is over the controls card: the handle shows.
     pub handle: bool,
@@ -95,6 +97,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             buffered: None,
             chapters: Vec::new(),
             ab: None,
+            flags: Vec::new(),
             hover: None,
             handle: false,
             dragging: false,
@@ -125,6 +128,10 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             Some(b) => (a.min(b), Some(a.max(b))),
             None => (a, None),
         });
+        self
+    }
+    pub fn flags(mut self, at: impl IntoIterator<Item = f32>) -> Self {
+        self.flags = at.into_iter().collect();
         self
     }
     pub fn hover(mut self, hover: Hover) -> Self {
@@ -384,6 +391,14 @@ impl<M> Rail<'_, M> {
         let (x0, w) = self.span(b);
         ((x - x0) / w).clamp(0.0, 1.0) * self.s.duration.max(0.0)
     }
+    /// The flag's moment when `t` is near one, else `t`.
+    fn flag_near(&self, b: Rectangle, t: f32) -> f32 {
+        let away = |f: f32| (self.x(b, f) - self.x(b, t)).abs();
+        (self.s.flags.iter().copied())
+            .filter(|f| away(*f) <= len(p::FLAG_NEAR))
+            .min_by(|f, g| away(*f).total_cmp(&away(*g)))
+            .unwrap_or(t)
+    }
     /// The rail's vertical centre.
     fn mid(&self, b: Rectangle) -> f32 {
         b.center_y()
@@ -421,6 +436,23 @@ fn quad(r: &mut R, bounds: Rectangle, fill: Color, radius: f32, edge: Option<Col
         },
         fill,
     );
+}
+
+/// A bookmark's flag standing on `foot`: a ribbon with a notch cut into its foot.
+fn flag(r: &mut R, x: f32, foot: f32, fill: Color) {
+    let [w, h] = p::FLAG.map(len);
+    let (left, notch) = (x - w / 2.0, w / 2.0);
+    let body = Rectangle::new(Point::new(left, foot - h), Size::new(w, h - notch));
+    quad(r, body, fill, 0.0, None);
+    let (steps, top) = (3, foot - notch);
+    for i in 0..steps {
+        let (i, n) = (i as f32, steps as f32);
+        let leg = Size::new(w / 2.0 * (1.0 - (i + 0.5) / n), notch / n);
+        let y = top + i * notch / n;
+        quad(r, Rectangle::new(Point::new(left, y), leg), fill, 0.0, None);
+        let right = Point::new(left + w - leg.width, y);
+        quad(r, Rectangle::new(right, leg), fill, 0.0, None);
+    }
 }
 
 /// A horizontal bar from `x0` to `x1`, `h` tall, centred on `cy`, fully round.
@@ -537,6 +569,12 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 quad(r, mark, c().accent, half(1.0), None);
             }
         }
+        // the bookmarks' flags, the one under the pointer lit
+        for t in s.flags.iter().filter(|t| known && **t <= s.duration) {
+            let on = (s.hover.as_ref()).is_some_and(|h| (h.at - t).abs() < 0.01);
+            let fill = if on { c().accent } else { c().text };
+            flag(r, self.x(b, *t), cy - hot / 2.0 - len(p::FLAG_GAP), fill);
+        }
         // the hover line
         if let (true, Some(h)) = (known, &s.hover) {
             let x = self.x(b, h.at);
@@ -589,6 +627,8 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
         }
         let state = tree.state.downcast_mut::<State>();
         let at = cursor.position().map(|p| self.time(b, p.x));
+        // (near a flag: its moment, unless a drag goes past it)
+        let near = at.map(|t| self.flag_near(b, t));
         let over = cursor.is_over(b);
         let seek = |shell: &mut Shell<'_, M>, t: f32| {
             if let Some(f) = &self.s.on_seek {
@@ -613,6 +653,7 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 let shown = over || state.dragging;
                 if shown || state.over {
                     if let Some(f) = &self.s.on_hover {
+                        let at = if state.dragging { at } else { near };
                         shell.publish(f(at.filter(|_| shown)));
                     }
                     state.over = shown;
@@ -623,7 +664,7 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 if over =>
             {
                 state.dragging = true;
-                if let Some(t) = at {
+                if let Some(t) = near {
                     state.last = t;
                     seek(shell, t);
                 }
@@ -633,6 +674,8 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
             | Event::Touch(touch::Event::FingerLifted { .. }) => {
                 // (released outside the window: no position, the drag ends where it was)
                 if std::mem::replace(&mut state.dragging, false) {
+                    // (let go on the flag that was pressed: its moment)
+                    let at = near.filter(|t| *t == state.last).or(at);
                     release(shell, at.unwrap_or(state.last));
                     // (the preview a drag kept goes when the pointer is no longer over the rail)
                     if !over && state.over {

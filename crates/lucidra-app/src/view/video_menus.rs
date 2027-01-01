@@ -114,7 +114,7 @@ fn caption<'a>(words: &'a str) -> Row<'a> {
 }
 
 /// A line of small words under a row.
-fn note<'a>(words: &'a str) -> Row<'a> {
+pub(super) fn note<'a>(words: &'a str) -> Row<'a> {
     container(text::sub(Role::META, words))
         .width(Fill)
         .align_x(dir::start())
@@ -128,7 +128,7 @@ fn note<'a>(words: &'a str) -> Row<'a> {
 }
 
 /// A page's top: back to the page before it, its name, and what stands at the end.
-fn head<'a>(page: Menu, name: &'a str, end: Option<Row<'a>>) -> Row<'a> {
+pub(super) fn head<'a>(page: Menu, name: &'a str, end: Option<Row<'a>>) -> Row<'a> {
     let back = page.parent().map(|p| vm(Msg::Menu(p)));
     let mut items = vec![
         ft::bare(Action::new(Icon::ChevronLeft.directed(), "", "", back)),
@@ -316,6 +316,13 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
         shape => format!("{} · {}", size_label(v.size, s), shape.ratio()),
     };
     rows.push(page_row(s.p_video_size, &size, Menu::VideoSize));
+    if v.markable() {
+        let kept = match v.marks.list.len() {
+            0 => String::new(),
+            n => n.to_string(),
+        };
+        rows.push(page_row(s.p_marks, &kept, Menu::Marks));
+    }
     rows.push(option_list::floating_separator());
     rows.push(item(
         s.p_ab_loop,
@@ -517,6 +524,7 @@ pub(super) fn menu_layer<'a>(
     let rows = move || match menu {
         Menu::Subtitles => subtitles(v, state, s),
         Menu::Second => second(v, s),
+        Menu::Marks => super::video_marks::page(v, s),
         Menu::SubStyle => sub_style(state, s),
         Menu::More => more(v, state, s),
         Menu::Audio => sound(v, state, s),

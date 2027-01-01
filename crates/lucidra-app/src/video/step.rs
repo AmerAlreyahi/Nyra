@@ -253,6 +253,7 @@ impl Video {
             }
             Msg::SoundPicked(_) => {}
             Msg::GoTo(to) => return self.go_to(to),
+            Msg::Marks(m) => return self.mark(m),
             Msg::OnTop => return self.set_on_top(!self.on_top),
             Msg::Hide => self.toggle_chrome(),
             Msg::SubDelay(later) => {

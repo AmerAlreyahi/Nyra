@@ -436,6 +436,11 @@ pub mod player {
     /// A-B loop: the `accent_soft` band's height and the two `accent` marks (2 × 10).
     pub const AB_BAND: f32 = 10.0;
     pub const AB_MARK: [f32; 2] = [2.0, 10.0];
+    /// A bookmark's flag over the rail (its width and height), its gap above the rail, and how near
+    /// the pointer finds it.
+    pub const FLAG: [f32; 2] = [6.0, 8.0];
+    pub const FLAG_GAP: f32 = 1.0;
+    pub const FLAG_NEAR: f32 = 7.0;
     /// The bar over a film (approved 2026-12-23): its round buttons and their glyph.
     pub const BUTTON: f32 = 40.0;
     pub const GLYPH: f32 = 20.0;

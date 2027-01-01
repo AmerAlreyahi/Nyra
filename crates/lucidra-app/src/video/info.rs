@@ -103,6 +103,7 @@ impl Video {
             && !self.held
             && self.menu.is_none()
             && self.goto.is_none()
+            && self.marks.naming.is_none()
             && self.resume.is_none()
             && !self.scrubbing
             && !self.dialog
@@ -160,7 +161,10 @@ impl Video {
         self.may_hide()
             || self.wait().is_some()
             || self.next_card.is_some()
-            || (self.covers() && (self.volume_note.is_some() || self.saved.is_some()))
+            || (self.covers()
+                && (self.volume_note.is_some()
+                    || self.saved.is_some()
+                    || self.marks.note.is_some()))
             || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
     }
 

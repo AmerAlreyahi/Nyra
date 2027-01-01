@@ -80,6 +80,8 @@ pub struct SeekThumbs {
     dead: bool,
     /// The pointer is on the scrubber.
     hovering: bool,
+    /// The moments whose pictures a page shows (docs/specs/bookmarks.md).
+    page: Vec<f32>,
     /// Quarter turns clockwise the previews are shown with, as the film's picture.
     turns: u8,
 }
@@ -108,6 +110,7 @@ impl Default for SeekThumbs {
             strikes: 0,
             dead: false,
             hovering: false,
+            page: Vec::new(),
             turns: 0,
         }
     }
@@ -220,7 +223,7 @@ impl Video {
         let Some(at) = at else {
             s.hovering = false;
             s.stop();
-            return Task::none();
+            return self.seek_page_next();
         };
         s.hovering = true;
         // (looked up once, at the first hover; no cache dir: no previews)
@@ -256,6 +259,45 @@ impl Video {
             .into_iter()
             .filter(|n| s.flying.as_ref().is_none_or(|f| f.0 != *n))
             .collect();
+        self.seek_next()
+    }
+
+    /// A page shows the pictures at these places (none: it closed): they are made one by one.
+    pub(super) fn seek_page(&mut self, at: Vec<f32>) -> Task<Msg> {
+        if self.seek.page == at {
+            return Task::none();
+        }
+        self.seek.page = at;
+        if self.seek.hovering {
+            return Task::none(); // (the pointer's place first: these when it leaves)
+        }
+        self.seek.stop();
+        self.seek_page_next()
+    }
+
+    fn seek_page_next(&mut self) -> Task<Msg> {
+        let Some(duration) = self.duration.filter(|d| *d > 0.0) else {
+            return Task::none();
+        };
+        let s = &mut self.seek;
+        if s.page.is_empty() {
+            return Task::none();
+        }
+        if s.cache.is_none() {
+            s.cache = lucidra_core::paths::cache_dir();
+            s.dead |= s.cache.is_none();
+        }
+        let mut slots: Vec<u32> = (s.page.iter())
+            .map(|at| seek::slot_at(f64::from(*at), duration))
+            .collect();
+        slots.dedup();
+        // (no more than are kept: a longer page would make the same ones over and over)
+        slots.truncate(KEPT);
+        slots.retain(|n| !s.failed.contains(n) && !s.ready.iter().any(|r| r.slot == *n));
+        s.queue = slots.into();
+        if s.dead || self.failure.is_some() || self.online() {
+            return Task::none();
+        }
         self.seek_next()
     }
 
@@ -300,6 +342,7 @@ impl Video {
         }
         s.flying = None;
         s.id = s.id.or(made.id);
+        let later = matches!(made.outcome, Outcome::Later);
         match made.outcome {
             Outcome::Ready(handle, aspect) => {
                 s.strikes = 0;
@@ -321,10 +364,19 @@ impl Video {
             }
             Outcome::NoLibrary => s.dead = true,
         }
-        match s.hovering {
-            true => self.seek_next(),
-            false => Task::none(),
+        match (s.hovering, s.page.is_empty()) {
+            (false, true) => Task::none(),
+            // (one that has to wait is asked for after the others, not again at once)
+            (false, false) if !later => self.seek_page_next(),
+            _ => self.seek_next(),
         }
+    }
+
+    /// The picture of the place `at` s itself, when it is made.
+    pub fn seek_picture(&self, at: f32) -> Option<Handle> {
+        let d = self.duration.filter(|d| *d > 0.0)?;
+        let slot = seek::slot_at(f64::from(at), d);
+        (self.seek.ready.iter().find(|r| r.slot == slot)).map(|r| r.handle.clone())
     }
 
     /// The preview for the card at `at` s: that slot's, else the nearest made, else none.

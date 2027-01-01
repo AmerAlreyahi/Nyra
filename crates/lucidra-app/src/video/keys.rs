@@ -185,6 +185,7 @@ impl Video {
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
             Key::SavePicture => Msg::Tune(Tune::SavePicture),
             Key::GoTo => Msg::GoTo(GoTo::Open),
+            Key::Bookmark => Msg::Marks(Marks::Here),
             Key::OnTop => Msg::OnTop,
             Key::Turn { clockwise } => Msg::Tune(Tune::Turn(clockwise)),
             Key::Step { forward } => Msg::Step(forward),
@@ -283,6 +284,7 @@ impl Video {
             self.hover = None;
         }
         self.saved_beat(now);
+        self.marks_beat(now);
         // the Up next card is gone when the film is played on again (the step opens the next
         // film when its 5 s are up)
         if self.next_card.is_some() && !self.ended {
