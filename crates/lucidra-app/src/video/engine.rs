@@ -54,11 +54,14 @@ impl Video {
                 }
             }
             VideoEvent::Waiting(on) => {
+                // (a disc's menu stands still)
+                let on = on && !self.disc.in_menu;
                 self.waiting = on.then(|| self.waiting.unwrap_or_else(Instant::now));
             }
             VideoEvent::Position(t) => {
                 // (a playing film whose place is the same a second later is not getting its data)
                 let stuck = self.playing()
+                    && !self.disc.in_menu
                     && !self.scrubbing
                     && (t - self.position).abs() < 0.01
                     && (self.position_at)
@@ -90,6 +93,9 @@ impl Video {
             // (`step` takes it: it starts a job)
             VideoEvent::PictureSaved(_) | VideoEvent::Recorded(_) => {}
             VideoEvent::Live => self.rec.live = true,
+            e @ (VideoEvent::Disc { .. } | VideoEvent::DiscMenu(_) | VideoEvent::DiscTitle(_)) => {
+                self.disc_event(e);
+            }
             VideoEvent::Tracks(t) => {
                 self.tracks = t;
                 self.relabel();
@@ -125,7 +131,7 @@ impl Video {
                 if self.path.as_deref() == Some(path.as_path()) {
                     self.record_ends();
                     self.loaded = false;
-                    self.failure = Some(Failure::Unplayable(message));
+                    self.failure = Some(self.why_not(message));
                     self.resume = None;
                     self.menu = None;
                     self.show_chrome();
@@ -148,6 +154,7 @@ impl Video {
         // (a radio is a link with sound alone)
         let audio_only = self.loaded
             && !self.online()
+            && self.disc.disc.is_none()
             && self.failure.is_none()
             && !self.tracks.is_empty()
             && !self.tracks.iter().any(|t| t.kind == TrackKind::Video);

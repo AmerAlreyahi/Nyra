@@ -759,7 +759,13 @@ fn ac_lib_1_a_folder_dropped_on_a_library_page_goes_to_the_library() {
     let mut s = State::new(Settings::default());
     with_library(&mut s);
     // (no library thread in this test: the command goes nowhere, nothing else opens)
-    let _ = s.update(Message::Dropped(PathBuf::from("/home/amer/Pictures/new")));
+    use lucidra_app::app::drive::{Came, DriveMsg};
+    let new = PathBuf::from("/home/amer/Pictures/new");
+    let _ = s.update(Message::Dropped(new.clone()));
+    // (looked into off this thread: it holds no disc)
+    let looked = DriveMsg::Looked(new, Came::Dropped, None);
+    let _ = s.update(Message::Drive(looked));
+    assert!(!s.video.shown);
     assert!(!s.viewer.shown && s.player.queue.is_empty());
 }
 
@@ -2188,6 +2194,41 @@ fn ac_lk_1_links_on_the_videos_page() {
         s.library.show(music_catalog());
         s.library.today = today();
         links(s);
+    });
+}
+
+/// AC-DI-15: the discs in the drives at the top of the Videos page; and alone.
+#[test]
+fn ac_di_15_discs_on_the_videos_page() {
+    use lucidra_app::app::drive::DriveMsg;
+    use lucidra_player::disc::{Disc, Kind, Title};
+    let discs = |s: &mut State, n: usize| {
+        let title = |number, secs| Title { number, secs };
+        let disc = |kind, name: &str, titles| Disc {
+            kind,
+            name: name.into(),
+            titles,
+            locked: false,
+            root: "/media/amer/disc".into(),
+        };
+        let road = vec![title(1, 6482.0), title(2, 760.0), title(3, 130.0)];
+        let mut all = vec![
+            disc(Kind::Dvd, "The Coast Road", road),
+            disc(Kind::BluRay, "", vec![title(800, 9120.0)]),
+        ];
+        all.truncate(n);
+        let _ = s.update(Message::Go(Route::Videos));
+        let _ = s.update(Message::Drive(DriveMsg::Found(all)));
+        settle(s);
+    };
+    check("videos-disc", |s| {
+        with_library(s);
+        discs(s, 1);
+    });
+    check("videos-disc-alone", |s| {
+        s.library.show(music_catalog());
+        s.library.today = today();
+        discs(s, 2);
     });
 }
 

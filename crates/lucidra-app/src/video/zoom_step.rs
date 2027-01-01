@@ -68,6 +68,16 @@ impl Video {
         )
     }
 
+    /// Where the window's `at` is in the picture (0 to 1 each way); `None`: beside it, or the picture is turned.
+    pub(super) fn in_picture(&self, at: Point) -> Option<(f32, f32)> {
+        let (pic, pose) = (self.picture(), self.zoom.target());
+        let (x, y) = self.centre_offset(at);
+        let part = |off: f32, pan: f32, side: f32| (off - pan) / (side * pose.z).max(1.0) + 0.5;
+        let (x, y) = (part(x, pose.x, pic.width), part(y, pose.y, pic.height));
+        let inside = (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y);
+        (inside && self.turn == 0).then_some((x, y))
+    }
+
     /// Zooms to `to` about `at` (the pointer; `None`: the stage's centre).
     fn zoom_to(&mut self, to: f32, at: Option<Point>) {
         let at = at.map_or((0.0, 0.0), |p| self.centre_offset(p));

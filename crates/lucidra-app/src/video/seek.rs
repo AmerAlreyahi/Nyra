@@ -215,8 +215,8 @@ impl Video {
         let (Some(duration), Some(_)) = (self.duration.filter(|d| *d > 0.0), &self.path) else {
             return Task::none();
         };
-        // (previews would open the link again, many times)
-        if self.online() {
+        // (previews would open the link again, many times; a drive reads one place at a time)
+        if self.online() || self.disc.disc.is_some() {
             return Task::none();
         }
         let s = &mut self.seek;

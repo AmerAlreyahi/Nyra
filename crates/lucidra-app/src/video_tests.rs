@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use lucidra_player::disc::Pick;
 use std::sync::Mutex as StdMutex;
 
 /// A recording engine (no mpv): what the Player asked of it.
@@ -21,11 +22,18 @@ impl Fake {
 }
 
 impl VideoEngine for Fake {
-    fn load(&self, path: &Path, start: f64, paused: bool) {
+    fn load_part(&self, path: &Path, pick: Pick, start: f64, paused: bool) {
+        let part = match pick {
+            Pick::Film => String::new(),
+            other => format!(" {other:?}"),
+        };
         self.log(format!(
-            "load {} {start} {paused}",
+            "load {}{part} {start} {paused}",
             path.file_name().unwrap().to_string_lossy()
         ));
+    }
+    fn disc_key(&self, key: lucidra_player::disc::Key) {
+        self.log(format!("disc {key:?}"));
     }
     fn set_paused(&self, paused: bool) {
         self.log(format!("pause {paused}"));

@@ -27,7 +27,9 @@ pub(super) fn read(files: &mut dyn Files, label: &str, root: &Path) -> Option<Di
 
 /// Some pack in `b` (whole sectors, one to each) has its content scrambled, which it says of itself.
 fn scrambled(b: &[u8]) -> bool {
-    b.chunks_exact(SECTOR)
+    b.as_chunks::<SECTOR>()
+        .0
+        .iter()
         .any(|p| p.starts_with(&[0, 0, 1, 0xBA]) && p[0x0D] & 7 == 0 && p[0x14] & 0x30 != 0)
 }
 

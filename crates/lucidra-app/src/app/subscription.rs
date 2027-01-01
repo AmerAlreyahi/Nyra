@@ -26,6 +26,10 @@ impl State {
             subs.push(Subscription::run(snap::hover));
             subs.push(Subscription::run(drops::stream));
         }
+        // (the drives are asked only while the Videos page shows what is in them)
+        if self.watches_drives() {
+            subs.push(Subscription::run(drive::watch));
+        }
         // (a server's sync says how far it is; nothing without a server)
         if !self.settings.servers.is_empty() {
             subs.push(Subscription::run(crate::servers::steps));

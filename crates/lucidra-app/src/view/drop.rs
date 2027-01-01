@@ -44,7 +44,7 @@ pub fn target<'a>(state: &State, held: &Held, s: &'static Strings) -> Element<'a
     let link = matches!(held, Held::Link(_));
     let plays = match held {
         Held::Link(_) => true,
-        Held::Files(path, _) => lucidra_player::video::is_video(path),
+        Held::Files(path, _) => crate::video::disc::opens(path),
     };
     let glyph = |size: f32| {
         icon(

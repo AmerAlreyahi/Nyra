@@ -27,6 +27,16 @@ pub enum Kind {
     BluRay,
 }
 
+impl Kind {
+    /// What it is called in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Dvd => "DVD",
+            Kind::BluRay => "Blu-ray",
+        }
+    }
+}
+
 /// One of a disc's films.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Title {
@@ -235,7 +245,7 @@ fn folder(at: &Path) -> Option<Disc> {
 }
 
 /// A disc's label as words: `COAST_ROAD` is "Coast Road"; a label every disc has is none.
-fn words(label: &str) -> String {
+pub fn words(label: &str) -> String {
     let label = label.trim();
     let plain = label.replace(['_', '.'], " ");
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");

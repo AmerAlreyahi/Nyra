@@ -110,6 +110,8 @@ pub enum Menu {
     Second,
     /// The moments kept in the film (docs/specs/bookmarks.md).
     Marks,
+    /// The titles of the disc that plays (docs/specs/discs.md).
+    Disc,
     /// "Save a copy", over the cutting bar.
     Copy,
     SubStyle,
@@ -120,7 +122,9 @@ impl Menu {
     pub fn parent(self) -> Option<Menu> {
         match self {
             Menu::Subtitles | Menu::More | Menu::Copy => None,
-            Menu::Audio | Menu::VideoSize | Menu::Picture | Menu::Marks => Some(Menu::More),
+            Menu::Audio | Menu::VideoSize | Menu::Picture | Menu::Marks | Menu::Disc => {
+                Some(Menu::More)
+            }
             Menu::Equaliser | Menu::Output | Menu::Speakers => Some(Menu::Audio),
             Menu::Second | Menu::SubStyle => Some(Menu::Subtitles),
         }
@@ -139,6 +143,9 @@ pub enum Failure {
     Missing(String),
     /// mpv would not start (its message).
     Start(String),
+    /// A disc whose copy protection nothing here opens, or one of a kind the engine here cannot read.
+    Locked(lucidra_player::disc::Kind, String),
+    NoDiscs(lucidra_player::disc::Kind, String),
     /// The file cannot be played (mpv's message).
     Unplayable(String),
 }
@@ -210,6 +217,8 @@ pub enum Key {
     CutEnd,
     /// Ctrl+R: record the live link, or stop (docs/specs/record-live.md).
     Record,
+    /// G: the disc's own menu (docs/specs/discs.md).
+    DiscMenu,
     NextSubtitle,
     AudioMenu,
     Fullscreen,
@@ -352,6 +361,7 @@ pub enum Msg {
     Tune(Tune),
     /// Recording a live link.
     Rec(Rec),
+    Disc(disc::Act),
 }
 
 /// What an update asks of the app beyond its task.
@@ -467,6 +477,8 @@ pub struct Video {
     pub cut: Cutting,
     /// A live link, and its recording.
     pub rec: Recorder,
+    /// The DVD or Blu-ray that plays.
+    pub disc: disc::Playing,
     /// The window is kept above the others while a film is open.
     pub on_top: bool,
     /// The note of a picture just saved.
@@ -573,6 +585,7 @@ impl Default for Video {
             marks: Marking::default(),
             cut: Cutting::default(),
             rec: Recorder::default(),
+            disc: disc::Playing::default(),
             on_top: false,
             saved: None,
             prefs_done: false,
@@ -638,6 +651,7 @@ pub(crate) fn key(path: &Path) -> String {
 // One part of the video Player per file (ADR 0019); the children see this file's items and imports.
 pub mod abloop;
 pub mod cut;
+pub mod disc;
 mod engine;
 mod events;
 pub mod goto;

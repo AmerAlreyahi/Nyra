@@ -21,6 +21,7 @@ use super::video_zoom::size_label;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::video::abloop::Action as AbAction;
+use crate::video::disc::Act;
 use crate::video::{Cut, Knob, Menu, Msg, Rec, SPEEDS, Tune, Video, region};
 
 /// The menus' width (the equaliser's ten bands need more); their distance from the window's edge where they
@@ -300,6 +301,17 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
         ));
     }
     rows.push(option_list::floating_separator());
+    if let Some(d) = &v.disc.disc {
+        let now = match v.disc.title {
+            _ if v.disc.in_menu => s.d_menu.to_string(),
+            Some(at) => (s.d_title_of)
+                .replacen("{}", &(at + 1).to_string(), 1)
+                .replacen("{}", &d.titles.len().to_string(), 1),
+            None => String::new(),
+        };
+        rows.push(page_row(s.d_disc, &now, Menu::Disc));
+        rows.push(option_list::floating_separator());
+    }
     let track = tracks(v, TrackKind::Audio).find(|(t, _)| t.selected);
     rows.push(page_row(
         s.p_sound,
@@ -534,6 +546,33 @@ fn turn_row<'a>(v: &Video, s: &'static Strings) -> Row<'a> {
     control_row(s.p_turn, control.into())
 }
 
+/// "Disc": its own menu, and its titles (docs/specs/discs.md).
+fn disc<'a>(v: &'a Video, s: &'static Strings) -> Vec<Row<'a>> {
+    let mut rows = vec![head(Menu::Disc, s.d_disc, None)];
+    if v.disc.menu {
+        rows.push(item(
+            s.d_open_menu,
+            false,
+            Some("G".into()),
+            Msg::Disc(Act::Menu),
+        ));
+    }
+    if !v.disc.rows.is_empty() {
+        rows.push(option_list::floating_separator());
+        rows.push(caption(s.d_titles));
+    }
+    for (at, row) in v.disc.rows.iter().enumerate() {
+        let now = v.disc.title == Some(at) && !v.disc.in_menu;
+        let film = v.disc.is_film(at).then(|| s.d_film.to_string());
+        rows.push(item(row, now, film, Msg::Disc(Act::Title(at))));
+    }
+    if !v.chapters.is_empty() {
+        rows.push(option_list::floating_separator());
+        rows.push(note(s.d_chapters));
+    }
+    rows
+}
+
 /// The open menu, upward from its button, its end edge on the button's end edge.
 pub(super) fn menu_layer<'a>(
     menu: Menu,
@@ -549,6 +588,7 @@ pub(super) fn menu_layer<'a>(
         Menu::Copy => super::video_cut::sheet(v, state, s),
         Menu::SubStyle => sub_style(state, s),
         Menu::More => more(v, state, s),
+        Menu::Disc => disc(v, s),
         Menu::Audio => sound(v, state, s),
         Menu::Output => output(v, state, s),
         Menu::Speakers => speakers(v, s),

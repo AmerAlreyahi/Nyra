@@ -7,6 +7,7 @@ use super::*;
 fn f12_the_system_text_is_folded_behind_show_details() {
     let card = |open| {
         let card = error_card(ErrorCard {
+            mark: crate::icon::Icon::Alert,
             headline: "Download could not finish".into(),
             hint: "Try again in a minute.".into(),
             detail: "response 1 (cancelled)".into(),

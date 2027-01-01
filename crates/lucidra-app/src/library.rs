@@ -400,6 +400,8 @@ pub struct Library {
     pub films: films_page::FilmsView,
     /// How many links the Videos page has at its top, and whether all of them show (`view::opened`).
     pub links: usize,
+    /// How many discs the page has above them (`view::drive`).
+    pub discs: usize,
     pub all_links: bool,
     /// The Favorites page's: the favourite photos and videos, newest first, by day.
     pub favorites: Ordered,
@@ -514,6 +516,7 @@ impl Default for Library {
             videos: Ordered::default(),
             films: Default::default(),
             links: 0,
+            discs: 0,
             all_links: false,
             favorites: Ordered::default(),
             categories: Default::default(),

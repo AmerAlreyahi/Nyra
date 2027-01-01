@@ -22,6 +22,7 @@ use super::video::{PAD, TRANSPORT_H};
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::video::abloop::Action as AbAction;
+use crate::video::disc::Act;
 use crate::video::{GoTo, Key, Menu, Msg, Video, region};
 
 /// The card: the window less `SIDE` each side, at most `CARD_MAX`, wider on a very wide window
@@ -346,6 +347,10 @@ fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Mess
         && let Some(record) = super::video_record::button(v, s)
     {
         items.insert(0, record);
+    }
+    if !v.narrow() && v.disc.menu {
+        let menu = act(Icon::Disc, s.d_menu, "G", Some(Msg::Disc(Act::Menu)));
+        items.insert(0, ft::large(menu.on(v.disc.in_menu)));
     }
     if !v.narrow() {
         items.push(ft::large(

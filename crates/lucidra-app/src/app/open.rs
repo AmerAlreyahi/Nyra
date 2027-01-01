@@ -18,7 +18,7 @@ impl State {
         // ponytail: a pick of films with images or music opens the first film alone (the
         // Player covers the window; music queued behind it would play over the film); open
         // the rest as the Viewer's list / the queue once the Player has a playlist.
-        if let Some(film) = paths.iter().find(|p| lucidra_player::video::is_video(p)) {
+        if let Some(film) = paths.iter().find(|p| video::disc::opens(p)) {
             return self.open_video(film.clone());
         }
         if let Some(list) = paths.iter().find(|p| video::m3u::is_playlist(p)) {
@@ -70,15 +70,7 @@ impl State {
             tasks.push(self.step(Message::CloseModal));
         }
         if first.folder {
-            if self.video.covers() {
-                tasks.push(self.video_msg(video::Msg::Collapse));
-            }
-            let size = self.window_size;
-            tasks.push(
-                self.viewer
-                    .open_folder(first.path.clone(), size)
-                    .map(Message::Viewer),
-            );
+            tasks.push(self.look_for_disc(first.path.clone(), drive::Came::Launch));
         } else {
             // ponytail: folders after the first file are left (the command line's rule: one
             // folder opens); open them as the Viewer's list when "Open with" on many needs it.
@@ -92,6 +84,37 @@ impl State {
                 None => tasks.push(self.open_paths(files, true, true)),
             }
         }
+        Task::batch(tasks)
+    }
+
+    /// A folder that holds no disc, in the Viewer (its first image).
+    pub(super) fn open_folder(&mut self, folder: std::path::PathBuf) -> Task<Message> {
+        let collapse = match self.video.covers() {
+            true => self.video_msg(video::Msg::Collapse),
+            false => Task::none(),
+        };
+        let size = self.window_size;
+        let open = self.viewer.open_folder(folder, size).map(Message::Viewer);
+        Task::batch([collapse, open])
+    }
+
+    /// Music, or a folder that holds no disc, dropped on the window.
+    pub(super) fn dropped(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        // on a library page, a folder (anything that is not media) becomes a library
+        // folder (AC-LIB-1; the library checks it is one, off this thread)
+        if matches!(self.route(), Route::Timeline | Route::Folders)
+            && !self.expanded()
+            && !self.viewer.shown
+            && !lucidra_player::tags::is_audio(&path)
+        {
+            return self.library_msg(library::Msg::Add(path));
+        }
+        // music dropped on a film: the Player closes first (breaker 3: no double audio)
+        let mut tasks = Vec::new();
+        if self.video.shown && lucidra_player::tags::is_audio(&path) {
+            tasks.push(self.video_msg(video::Msg::Close));
+        }
+        tasks.push(self.player_msg(player::Msg::Dropped(path)));
         Task::batch(tasks)
     }
 
