@@ -172,10 +172,10 @@ fn step_back() {
     #[cfg(windows)]
     // SAFETY: a pseudo handle to this process, which needs no closing.
     unsafe {
-        use windows_sys::Win32::System::Threading::{
+        use windows::Win32::System::Threading::{
             BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
         };
-        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+        let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
     }
 }
 

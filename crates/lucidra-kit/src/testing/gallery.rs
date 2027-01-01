@@ -2358,6 +2358,28 @@ fn scrubber_sheet() {
     sheet("scrubber", Size::new(420.0, 40.0), &rows);
 }
 
+/// The player's cutting strip (`trim`): a part with its two ends and the thin line under it, a part at the strip's
+/// edges, and the whole film (nothing to drag); never mirrored.
+#[test]
+fn trim_sheet() {
+    use super::super::trim::{Touch, Trim};
+    fn strip(at: f32) -> Trim<'static, ()> {
+        Trim::new((2340.0, 2640.0), 6482.0, at, |_: Touch| ())
+    }
+    let rows = vec![
+        row("part", Act::Rest, |_| {
+            strip(2500.0).part(2467.0, 2551.0).into()
+        }),
+        row("edges", Act::Rest, |_| {
+            strip(2340.0).part(2340.0, 2640.0).into()
+        }),
+        row("whole", Act::Rest, |_| {
+            Trim::new((0.0, 6482.0), 6482.0, 2500.0, |_: Touch| ()).into()
+        }),
+    ];
+    sheet("trim", Size::new(420.0, 90.0), &rows);
+}
+
 /// The scrubber's hover preview: thumbnail, chapter, timecode; without a cached thumbnail the
 /// timecode alone; at the rail's start the card stays inside.
 #[test]
