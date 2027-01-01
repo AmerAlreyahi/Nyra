@@ -238,7 +238,7 @@ fn a_card_on_its_way_keeps_all_its_glass() {
     use lucidra_kit::{chrome, fade, glass};
     gpu_test(|r| {
         let (w, h) = (SIZE.width as u32, SIZE.height as u32);
-        let page = image::Handle::from_rgba(w, h, rgba(Scene::Mountains, w, h, 1));
+        let page = lucidra_kit::upload::handle(w, h, rgba(Scene::Mountains, w, h, 1));
         // the card laid out at `at`, drawn moved by `by`
         let view = |at: Vector, by: Vector| -> Element<'static, ()> {
             let card = chrome::card(space().width(260).height(44), f32::INFINITY);
