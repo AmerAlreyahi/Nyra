@@ -100,31 +100,22 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::cmp::Ordering;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::PROPERTYKEY;
-    use windows::Win32::System::Com::StructuredStorage::{
-        PROPVARIANT, PVCF_DEFAULT, PVCU_DEFAULT, PropVariantCompareEx,
-    };
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
         CoUninitialize, IServiceProvider,
     };
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-    use windows::Win32::UI::Shell::PropertiesSystem::{
-        IPropertyDescription, PDGR_DISCRETE, PDGR_ENUMERATED, PSGetPropertyDescription,
-    };
     use windows::Win32::UI::Shell::{
-        GPFIDL_DEFAULT, IFolderView, IFolderView2, ILCombine, IPersistFolder2, IShellBrowser,
-        IShellItem2, IShellWindows, SHGetPathFromIDListEx, SID_STopLevelBrowser, SVGIO_ALLVIEW,
-        ShellWindows,
+        GPFIDL_DEFAULT, IFolderView, ILCombine, IPersistFolder2, IShellBrowser, IShellWindows,
+        SHGetPathFromIDListEx, SID_STopLevelBrowser, SVGIO_ALLVIEW, ShellWindows,
     };
-    use windows_core::{BOOL, Interface};
+    use windows_core::Interface;
 
     /// Explorer answers each file in some 50 µs; one that hangs is not waited for.
     const DEADLINE: Duration = Duration::from_secs(5);
@@ -170,7 +161,8 @@ mod imp {
         names.map(Order::Shown)
     }
 
-    /// The names of the folder's window, in its order.
+    /// The names of the folder's window, in its order: Explorer numbers its files as it draws
+    /// them, groups included (measured against its accessibility tree, 2027-01-01).
     fn listed(dir: &Path, opened: Option<&Path>) -> Option<Vec<OsString>> {
         let end = Instant::now() + DEADLINE;
         let mut room = vec![0u16; 32_768];
@@ -199,84 +191,18 @@ mod imp {
             }
         }
         let (view, folder) = found?;
-        let groups = Groups::of(&view);
         // SAFETY: plain flags on a live object.
         let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.ok()?;
-        let mut files = Vec::with_capacity(usize::try_from(count).ok()?);
+        let mut names = Vec::with_capacity(usize::try_from(count).ok()?);
         for i in 0..count {
             if Instant::now() > end {
                 return None;
             }
-            // SAFETY: a live object; the list is ours to free (`Id`).
-            let Ok(child) = (unsafe { view.Item(i) }).map(Id) else {
-                continue;
-            };
-            if let Some(path) = path(&folder, &child, &mut room) {
-                let group = groups.as_ref().and_then(|g| g.value(i));
-                files.push((group.unwrap_or_default(), path.file_name()?.to_owned()));
+            if let Some(path) = item(&view, &folder, i, &mut room) {
+                names.push(path.file_name()?.to_owned());
             }
         }
-        if let Some(groups) = groups {
-            files.sort_by(|(a, _), (b, _)| groups.cmp(a, b));
-        }
-        (!files.is_empty()).then(|| files.into_iter().map(|(_, name)| name).collect())
-    }
-
-    /// The groups a window shows its files in, one per value of a property (the type, the
-    /// camera, the rating). Explorer numbers its files by the sort alone, never by the group, and
-    /// neither their places (`GetItemPosition`: not implemented) nor `SVGIO_FLAG_VIEWORDER` tell
-    /// (measured on Windows Server 2025, 2027-01-01): the groups are made again here.
-    struct Groups {
-        view: IFolderView2,
-        key: PROPERTYKEY,
-        ascending: bool,
-    }
-
-    impl Groups {
-        /// `None`: no groups, or groups of a range of values (A to H, last week, 1 to 128 MB).
-        /// Those follow the sort where both are by the same property, as Downloads is; where they
-        /// are not, the files keep the sort's order.
-        fn of(view: &IFolderView) -> Option<Groups> {
-            let view: IFolderView2 = view.cast().ok()?;
-            let (mut key, mut ascending) = (PROPERTYKEY::default(), BOOL::default());
-            let mut told = std::ptr::null_mut();
-            // SAFETY: a live object, and places that outlive each call; the description is ours
-            // to release, which its wrapper does.
-            let range = unsafe {
-                view.GetGroupBy(&raw mut key, Some(&raw mut ascending))
-                    .ok()?;
-                if key == PROPERTYKEY::default() {
-                    return None;
-                }
-                PSGetPropertyDescription(&raw const key, &IPropertyDescription::IID, &raw mut told)
-                    .ok()?;
-                IPropertyDescription::from_raw(told)
-                    .GetGroupingRange()
-                    .ok()?
-            };
-            [PDGR_DISCRETE, PDGR_ENUMERATED]
-                .contains(&range)
-                .then_some(Groups {
-                    view,
-                    key,
-                    ascending: ascending.as_bool(),
-                })
-        }
-
-        /// What file `i` has for the property.
-        fn value(&self, i: i32) -> Option<PROPVARIANT> {
-            // SAFETY: live objects and a key that outlives the call.
-            unsafe {
-                let file: IShellItem2 = self.view.GetItem(i).ok()?;
-                file.GetProperty(&raw const self.key).ok()
-            }
-        }
-
-        fn cmp(&self, a: &PROPVARIANT, b: &PROPVARIANT) -> Ordering {
-            // SAFETY: two live values.
-            let by = unsafe { PropVariantCompareEx(a, b, PVCU_DEFAULT, PVCF_DEFAULT).cmp(&0) };
-            if self.ascending { by } else { by.reverse() }
-        }
+        (!names.is_empty()).then_some(names)
     }
 
     /// The view of Explorer's window `i` and the folder it is on.
@@ -295,15 +221,17 @@ mod imp {
     }
 
     fn focused(view: &IFolderView, folder: &Id, room: &mut [u16]) -> Option<PathBuf> {
-        // SAFETY: a live object; the list is ours to free (`Id`).
-        let child = unsafe { Id(view.Item(view.GetFocusedItem().ok()?).ok()?) };
-        path(folder, &child, room)
+        // SAFETY: a call without arguments on a live object.
+        item(view, folder, unsafe { view.GetFocusedItem() }.ok()?, room)
     }
 
-    /// The path of the view's item `child`.
-    fn path(folder: &Id, child: &Id, room: &mut [u16]) -> Option<PathBuf> {
-        // SAFETY: two live lists; the new one is ours to free (`Id`), and a null one is no list.
-        let whole = Id(unsafe { ILCombine(Some(folder.0), Some(child.0)) });
+    /// The path of the view's item `i`.
+    fn item(view: &IFolderView, folder: &Id, i: i32, room: &mut [u16]) -> Option<PathBuf> {
+        // SAFETY: a live object; both lists are ours to free (`Id`), and a null one is no list.
+        let whole = unsafe {
+            let child = Id(view.Item(i).ok()?);
+            Id(ILCombine(Some(folder.0), Some(child.0)))
+        };
         match whole.0.is_null() {
             true => None,
             false => whole.path(room),

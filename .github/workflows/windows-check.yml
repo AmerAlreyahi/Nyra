@@ -37,5 +37,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: echo "LUCIDRA_REQUIRE_EXPLORER=1" >> "$GITHUB_ENV"
-      - name: probe
-        run: cargo test -p lucidra-platform --test probe -- --nocapture
+      - name: the Explorer test, eight times
+        shell: bash
+        run: |
+          bad=0
+          for i in 1 2 3 4 5 6 7 8; do cargo test -p lucidra-platform --test folder_order_windows 2>&1 | grep -v Compiling | sed 's/^/PROBE /' | tee out; grep -q "1 passed" out || bad=1; done
+          exit $bad
