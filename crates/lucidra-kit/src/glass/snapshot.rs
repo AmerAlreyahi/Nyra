@@ -103,7 +103,25 @@ struct Live {
 /// `card` (a floating card with corner `radius`) on Liquid Glass when something lies behind it
 /// (a media stage, a [`snapshot`]), else as it is.
 pub fn frosted<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    wrap::wrap(card, Frosted { radius })
+    wrap::wrap(
+        card,
+        Frosted {
+            radius,
+            clear: false,
+        },
+    )
+}
+
+/// [`frosted`] with less tint, so that what lies behind shows through (the sort menu, owner
+/// 2027-01-01: docs/specs/sorting.md).
+pub fn frosted_clear<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(
+        card,
+        Frosted {
+            radius,
+            clear: true,
+        },
+    )
 }
 
 /// The whole window behind a dialog, frosted (Settings: the focus is on the dialog): glass with
@@ -143,6 +161,7 @@ impl<M> wrap::Hook<M> for Veil {
 
 struct Frosted {
     radius: f32,
+    clear: bool,
 }
 
 impl<M> wrap::Hook<M> for Frosted {
@@ -169,7 +188,15 @@ impl<M> wrap::Hook<M> for Frosted {
         // (the card leaves out its fill only where the glass is sure to cover it)
         let sure = super::available(renderer);
         // (OLED: a menu is plain black, never glass: AC-OLED-4)
-        if themes::oled() || !super::draw(renderer, theme, style, b, radius, dark, false) {
+        let accent = themes::c().accent;
+        let material = match self.clear {
+            true => super::style().clear_material(accent, dark),
+            false => super::style().material(accent, dark),
+        };
+        let glass = |r: &mut iced::Renderer| {
+            super::draw_material(r, theme, style, b, radius, dark, material.rimless())
+        };
+        if themes::oled() || !glass(renderer) {
             return draw(renderer);
         }
         struct Restore(bool);

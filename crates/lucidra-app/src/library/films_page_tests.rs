@@ -18,6 +18,7 @@ fn catalog() -> Catalog {
         width: 0,
         height: 0,
         date: i64::from(n),
+        modified: i64::from(n),
         duration_ms: 3_600_000,
         favorite: n == 3,
         file: u64::from(n),

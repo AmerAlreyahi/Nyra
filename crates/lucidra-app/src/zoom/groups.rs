@@ -21,14 +21,20 @@ impl Ordered {
                 Grouping::Year => y,
             }
         };
-        let mut out = Ordered::default();
+        // (sorted by something else, each heading is its own group at every level)
+        let dated = self.heads.is_empty();
+        let mut out = Ordered {
+            heads: self.heads.clone(),
+            ..Ordered::default()
+        };
         let mut last = None;
         for (si, sec) in self.sections.iter().enumerate() {
             let day = self.days[si];
-            if last != Some(key(day)) {
-                last = Some(key(day));
+            let group = if dated { key(day) } else { si as i64 };
+            if last != Some(group) {
+                last = Some(group);
                 let year = civil(day).0;
-                if out.years.last().is_none_or(|y| y.0 != year) {
+                if dated && out.years.last().is_none_or(|y| y.0 != year) {
                     out.years.push((year, out.days.len() as u32));
                 }
                 out.days.push(day);

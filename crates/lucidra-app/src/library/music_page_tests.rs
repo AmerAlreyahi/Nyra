@@ -51,6 +51,7 @@ fn catalog(dir: &Path, albums: usize, per: usize) -> Catalog {
             width: 0,
             height: 0,
             date: 1000 + a as i64,
+            modified: 1000 + a as i64,
             // (descending: the Time sort is the reverse of the catalog's order)
             duration_ms: (n - i) as u32 * 1000,
             favorite: false,

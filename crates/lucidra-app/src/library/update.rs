@@ -137,6 +137,24 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::Sort(page, sort) => {
+                match page {
+                    SortPage::Timeline => settings.timeline_sort = sort,
+                    SortPage::Videos => settings.videos_sort = sort,
+                    SortPage::Folders => settings.folders_sort = sort,
+                }
+                fx.save = true;
+                if self.set_sort(page, sort) {
+                    let zero = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 };
+                    let id = match page {
+                        SortPage::Timeline => TIMELINE_ID,
+                        SortPage::Videos => VIDEOS_ID,
+                        SortPage::Folders => FOLDER_ID,
+                    };
+                    return (iced::widget::operation::scroll_to(id, zero), fx);
+                }
+                Task::none()
+            }
             Msg::Layout(l) => {
                 settings.layout = l;
                 fx.save = true;
@@ -229,6 +247,9 @@ impl Library {
             }
             Msg::Select(d) => {
                 self.folder = Some(d);
+                if let Some(cat) = self.catalog.clone() {
+                    self.sort_folder(&cat);
+                }
                 let mut at = d;
                 // the chosen folder's parents open in the tree
                 while let Some(p) = self
@@ -421,7 +442,7 @@ impl Library {
                     From::Search => &self.hits.ord.order,
                     From::Favorites => &self.favorites.order,
                     From::Category => &self.category.ord.order,
-                    _ => &cat.dirs[it.dir as usize].items,
+                    _ => self.items_of(Which::Folder(it.dir)),
                 };
                 let songs: Vec<u32> = seq
                     .iter()
@@ -439,7 +460,7 @@ impl Library {
                     From::Search => &self.hits.ord.order,
                     From::Favorites => &self.favorites.order,
                     From::Category => &self.category.ord.order,
-                    From::Folder | From::Cover => &cat.dirs[it.dir as usize].items,
+                    From::Folder | From::Cover => self.items_of(Which::Folder(it.dir)),
                 };
                 let photos: Vec<u32> = seq
                     .iter()

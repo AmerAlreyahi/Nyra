@@ -40,6 +40,7 @@ fn catalog(songs: &[Spec]) -> Catalog {
             width: 0,
             height: 0,
             date: *date,
+            modified: *date,
             duration_ms: *ms,
             favorite: false,
             file: 0,

@@ -96,12 +96,23 @@ pub fn day_words(n: u32, s: &Strings) -> String {
     }
 }
 
-/// "Select day" (with part or none of the day selected) or "Deselect day" (with all of it).
-pub fn day_link<'a>(sec: u32, n: u32, len: usize, s: &'static Strings) -> Element<'a, Message> {
+/// "Select day" (with part or none of the day selected) or "Deselect day" (with all of it);
+/// "Select these" under a heading that is no day (`dated` false: docs/specs/sorting.md).
+pub fn day_link<'a>(
+    sec: u32,
+    n: u32,
+    len: usize,
+    dated: bool,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let (on, off) = match dated {
+        true => (s.sel_day, s.sel_day_off),
+        false => (s.so_select, s.so_deselect),
+    };
     let all = n as usize >= len && len > 0;
     let (label, msg) = match all {
-        true => (s.sel_day_off, sm(Msg::Day(sec, false))),
-        false => (s.sel_day, sm(Msg::Day(sec, true))),
+        true => (off, sm(Msg::Day(sec, false))),
+        false => (on, sm(Msg::Day(sec, true))),
     };
     let word = text(Role::NOTE, label).color(c().accent);
     focus::press(

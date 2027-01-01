@@ -140,6 +140,7 @@ impl Library {
             g(films_page::entries(&cat.films).len()),
         ];
         self.make_lists(&cat);
+        self.sort_folder(&cat);
         self.carry_hits(&cat);
         self.carry_category(&cat);
         self.catalog = Some(cat.clone());
@@ -155,7 +156,11 @@ impl Library {
 
     /// The Videos and Favorites pages' lists.
     fn make_lists(&mut self, cat: &Catalog) {
-        self.videos = Ordered::of(cat, self.origin, |it| it.kind == Kind::Video);
+        self.videos = Ordered::of(cat, self.origin, |it| it.kind == Kind::Video).sorted(
+            cat,
+            self.sorts.videos,
+            true,
+        );
         // (a film is a favourite like another, though the Timeline leaves it out)
         let from = self.origin.keep(cat);
         let items = cat
@@ -195,15 +200,76 @@ impl Library {
         true
     }
 
-    /// What the photo and film pages are cut down to.
+    /// What the photo and film pages are cut down to, and how they are sorted.
     pub fn cut(&self) -> Cut {
-        (self.filter, self.origin)
+        (self.filter, self.origin, self.sorts)
+    }
+
+    /// How `page` is sorted.
+    pub fn sort(&self, page: SortPage) -> Sort {
+        match page {
+            SortPage::Timeline => self.sorts.timeline,
+            SortPage::Videos => self.sorts.videos,
+            SortPage::Folders => self.sorts.folders,
+        }
+    }
+
+    /// The sorts the settings remember.
+    pub fn recall_sorts(&mut self, s: &settings::Library) {
+        self.sorts = Sorts {
+            timeline: s.timeline_sort,
+            videos: s.videos_sort,
+            folders: s.folders_sort,
+        };
+    }
+
+    /// `page` sorted by `sort`; whether that is a change.
+    pub(super) fn set_sort(&mut self, page: SortPage, sort: Sort) -> bool {
+        if self.sort(page) == sort {
+            return false;
+        }
+        match page {
+            SortPage::Timeline => self.sorts.timeline = sort,
+            SortPage::Videos => self.sorts.videos = sort,
+            SortPage::Folders => self.sorts.folders = sort,
+        }
+        let Some(cat) = self.catalog.clone() else {
+            return true;
+        };
+        match page {
+            SortPage::Timeline => self.reorder(),
+            SortPage::Videos => self.make_lists(&cat),
+            SortPage::Folders => self.sort_folder(&cat),
+        }
+        self.scroll.retain(|which, _| match page {
+            SortPage::Timeline => *which != Which::Timeline,
+            SortPage::Videos => *which != Which::Videos,
+            SortPage::Folders => !matches!(which, Which::Folder(_)),
+        });
+        true
+    }
+
+    /// The chosen folder's items in the folders' order.
+    pub(super) fn sort_folder(&mut self, cat: &Catalog) {
+        self.sorted_folder = self
+            .folder
+            .and_then(|d| Some((d, super::sort::folder(cat, d, self.sorts.folders)?)));
+    }
+
+    /// What the headings of `which` say where its days do not (empty: its days).
+    pub fn heads_of(&self, which: Which) -> &[super::sort::Head] {
+        match which {
+            Which::Timeline => &self.heads,
+            Which::Videos => &self.videos.heads,
+            _ => &[],
+        }
     }
 
     /// The Timeline's order and sections for the filter.
     pub(super) fn reorder(&mut self) {
         let Some(cat) = &self.catalog else {
             (self.order, self.sections, self.days, self.years) = Default::default();
+            self.heads = Vec::new();
             return;
         };
         let filter = self.filter;
@@ -211,8 +277,10 @@ impl Library {
             Filter::All => it.kind != Kind::Audio,
             Filter::Photos => it.kind == Kind::Image,
             Filter::Videos => it.kind == Kind::Video,
-        });
+        })
+        .sorted(cat, self.sorts.timeline, false);
         (self.order, self.sections, self.days, self.years) = (o.order, o.sections, o.days, o.years);
+        self.heads = o.heads;
     }
 
     /// The day sections and days of grid `which` (a folder has none).
@@ -278,12 +346,19 @@ impl Library {
             Which::Search => &self.hits.ord.order,
             Which::Favorites => &self.favorites.order,
             Which::Category => &self.category.ord.order,
-            Which::Folder(d) => self
-                .catalog
-                .as_ref()
-                .and_then(|c| c.dirs.get(d as usize))
-                .map_or(&[][..], |d| &d.items[..]),
+            Which::Folder(d) => match &self.sorted_folder {
+                Some((of, items)) if *of == d => items,
+                _ => self.folder_items(d),
+            },
         }
+    }
+
+    /// The items of folder `d`, newest first.
+    fn folder_items(&self, d: u32) -> &[u32] {
+        self.catalog
+            .as_ref()
+            .and_then(|c| c.dirs.get(d as usize))
+            .map_or(&[][..], |d| &d.items[..])
     }
 
     /// The sections of grid `which` cut by `by` (the zoom levels: day, month, year), cached per
@@ -300,6 +375,7 @@ impl Library {
                 sections: self.sections.clone(),
                 days: self.days.clone(),
                 years: self.years.clone(),
+                heads: self.heads.clone(),
                 ..Ordered::default()
             }
             .regrouped(by),

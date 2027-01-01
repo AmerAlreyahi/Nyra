@@ -54,7 +54,11 @@ impl State {
         let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
             let width = crate::view::library::grid_width(self.content_width(), true).floor();
             let filter = match w {
-                Which::Category => (self.library.category.filter, crate::origin::Origin::All),
+                Which::Category => (
+                    self.library.category.filter,
+                    crate::origin::Origin::All,
+                    crate::library::Sorts::default(),
+                ),
                 _ => self.library.cut(),
             };
             (w, self.library.generation, filter, mode, width as u32)

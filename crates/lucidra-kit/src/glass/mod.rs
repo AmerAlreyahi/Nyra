@@ -23,7 +23,9 @@ mod warm;
 pub use warm::warm;
 
 pub use material::Style;
-pub use snapshot::{RETAKE_GAP, SNAPSHOT_MAX, frosted, frosting, live, snapshot, veil};
+pub use snapshot::{
+    RETAKE_GAP, SNAPSHOT_MAX, frosted, frosted_clear, frosting, live, snapshot, veil,
+};
 
 use std::cell::{Cell, RefCell};
 use std::sync::Mutex;

@@ -1256,6 +1256,7 @@ fn ac_ml_4_a_folder_opens_by_height_and_the_rows_below_follow() {
         width: 100,
         height: 100,
         date: 20_400 * 86_400,
+        modified: 20_400 * 86_400,
         duration_ms: 0,
         favorite: false,
         file: 0,

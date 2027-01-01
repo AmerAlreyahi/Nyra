@@ -16,6 +16,7 @@ impl State {
         let mut viewer = Viewer::default();
         viewer.default_mode = settings.viewer.zoom_mode.into();
         let mut library = Library::default();
+        library.recall_sorts(&settings.library);
         if let Route::Category(id) = now {
             library.category.id = id;
         }

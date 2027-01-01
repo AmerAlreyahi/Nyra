@@ -153,6 +153,7 @@ pub fn catalog() -> Catalog {
             width: 0,
             height: 0,
             date: 1000,
+            modified: 1000,
             duration_ms: 180_000 + 7_000 * i as u32,
             favorite: false,
             file: 0,

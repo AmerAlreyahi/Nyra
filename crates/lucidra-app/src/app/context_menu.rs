@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::library::people::PeopleMsg;
+use lucidra_core::sorting::Sort;
 
 impl State {
     /// Closes the dialog; the focus goes back where it was.
@@ -258,6 +259,13 @@ impl State {
             (Place::Link(_), Action::ClearLinks) => self.link_msg(links::LinkMsg::Clear),
             (Place::Origin(shelf), Action::From(o)) => {
                 self.library_msg(library::Msg::Origin(shelf, o))
+            }
+            (Place::Sort(page), Action::SortBy(key)) => {
+                let sort = self.library.sort(page).chosen(key);
+                self.library_msg(library::Msg::Sort(page, sort))
+            }
+            (Place::Sort(page), Action::SortWay(key, desc)) => {
+                self.library_msg(library::Msg::Sort(page, Sort { key, desc }))
             }
             // the Viewer
             (Place::ViewerImage, Action::ActualSize) => {

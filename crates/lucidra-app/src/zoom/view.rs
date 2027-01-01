@@ -11,29 +11,39 @@ use super::shape::Grouping;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::library::Ordered;
-use crate::view::library::{civil, items, nth};
+use crate::view::library::{civil, head_words, items, nth};
 
 /// The words of a group: `December 2026` or `2026`, and `124 items`.
-pub fn group_words(ord: &Ordered, by: Grouping, sec: u32, s: &Strings) -> (String, String) {
+pub fn group_words(
+    state: &State,
+    ord: &Ordered,
+    by: Grouping,
+    sec: u32,
+    s: &Strings,
+) -> (String, String) {
+    let n = items(ord.total(sec as usize) as usize, s);
+    if let Some(h) = ord.heads.get(sec as usize) {
+        return (head_words(h, state, s), n);
+    }
     let day = ord.days.get(sec as usize).copied().unwrap_or(0);
     let (year, month, _) = civil(day);
     let head = match by {
         Grouping::Year => year.to_string(),
         _ => format!("{} {year}", nth(s.l_months, month as usize - 1)),
     };
-    (head, items(ord.total(sec as usize) as usize, s))
+    (head, n)
 }
 
 /// A month's or a year's heading row, `h` high; pressing it opens the next level at it.
 pub fn group_head<'a>(
-    _state: &'a State,
+    state: &'a State,
     ord: &Ordered,
     by: Grouping,
     sec: u32,
     h: f32,
     s: &'static Strings,
 ) -> Element<'a, Message> {
-    let (head, line) = group_words(ord, by, sec, s);
+    let (head, line) = group_words(state, ord, by, sec, s);
     let role = match by {
         Grouping::Year => Role::PAGE_TITLE,
         _ => Role::META_STRONG,

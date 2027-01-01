@@ -67,6 +67,18 @@ pub fn page<'a>(
     column![head, body].width(Fill).height(Fill).into()
 }
 
+/// The room a page's head has for its sort button, beside its title and `others` (wide). In a
+/// window too narrow for even the smallest button beside the title, the title gives its place up
+/// (the sidebar's lit row still says it): `false`.
+fn head_room(state: &State, title: &str, others: f32) -> (bool, f32) {
+    let title = text::width(title, text::size(Role::PAGE), text::font(Role::PAGE));
+    let room = state.content_width() - 2.0 * PAD_X - 16.0 - others;
+    match room - title >= super::sort::least() {
+        true => (true, room - title),
+        false => (false, room),
+    }
+}
+
 /// The empty state (`EmptyStates.dc.html`): no library folder yet; the user's standard folders
 /// offered as a checklist when they were found (`view::found`, the Onboarding board's list).
 pub fn empty<'a>(state: &'a State, title: &'a str, s: &'static Strings) -> Element<'a, Message> {

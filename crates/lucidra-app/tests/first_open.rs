@@ -174,6 +174,7 @@ fn catalog(n: usize) -> Catalog {
             width: 6000,
             height: 4000,
             date: 20_400 * 86_400 - i as i64 * 17_000,
+            modified: 20_400 * 86_400 - i as i64 * 17_000,
             duration_ms: 0,
             favorite: false,
             file: 0,

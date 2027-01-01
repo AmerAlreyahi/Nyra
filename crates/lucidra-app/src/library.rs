@@ -17,6 +17,7 @@ use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Subscription, Task};
 use lucidra_core::settings::{self, GridLayout};
+use lucidra_core::sorting::{Sort, SortPage};
 use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
@@ -30,6 +31,7 @@ pub mod music_layout;
 pub mod music_page;
 pub mod search;
 pub mod songs;
+pub mod sort;
 
 pub use music_page::{Detail, Music};
 
@@ -109,7 +111,8 @@ pub enum Which {
     Category,
 }
 
-/// Items in a date order with their day sections (the Timeline's, the Videos page's).
+/// Items in an order with its sections (the Timeline's, the Videos page's): a day each, or what
+/// the page is sorted by.
 #[derive(Debug, Clone, Default)]
 pub struct Ordered {
     pub order: Vec<u32>,
@@ -124,6 +127,9 @@ pub struct Ordered {
     pub totals: Vec<u32>,
     pub starts: Vec<u32>,
     pub covers: bool,
+    /// What the headings say where the days do not (a sort by size, by name…: `library::sort`);
+    /// empty: the days.
+    pub heads: Vec<sort::Head>,
 }
 
 impl Ordered {
@@ -141,27 +147,7 @@ impl Ordered {
 
     /// `items` (newest first), sectioned by day.
     pub fn sectioned(cat: &Catalog, items: impl IntoIterator<Item = u32>) -> Ordered {
-        let mut o = Ordered::default();
-        for i in items {
-            let it = &cat.items[i as usize];
-            let day = it.date.div_euclid(86_400);
-            if o.days.last() != Some(&day) {
-                let year = crate::view::library::civil(day).0;
-                if o.years.last().is_none_or(|y| y.0 != year) {
-                    o.years.push((year, o.days.len() as u32));
-                }
-                o.days.push(day);
-                o.sections.push(Section {
-                    start: o.order.len() as u32,
-                    len: 0,
-                });
-            }
-            if let Some(s) = o.sections.last_mut() {
-                s.len += 1;
-            }
-            o.order.push(i);
-        }
-        o
+        Ordered::by_days(items.into_iter().map(|i| (i, cat.items[i as usize].date)))
     }
 }
 
@@ -177,6 +163,8 @@ pub enum Msg {
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
+    /// A page's sort (docs/specs/sorting.md).
+    Sort(SortPage, Sort),
     /// Where what these pages show comes from (docs/specs/source-filter.md).
     Origin(Shelf, Origin),
     /// The Films page.
@@ -330,8 +318,17 @@ pub struct Thumbs {
     pinned: HashSet<Id>,
 }
 
-/// What the photo and film pages are cut down to: the Timeline's chips, and where it comes from.
-pub type Cut = (Filter, Origin);
+/// What the photo and film pages are cut down to, and their order: the Timeline's chips, where it
+/// comes from, and how each page is sorted.
+pub type Cut = (Filter, Origin, Sorts);
+
+/// The sorts of the pages that have one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Sorts {
+    pub timeline: Sort,
+    pub videos: Sort,
+    pub folders: Sort,
+}
 
 /// What a cached cut of a grid's sections was made for: grid, catalog generation, filter, cut.
 type GroupKey = (Which, u64, Cut, Grouping);
@@ -387,6 +384,12 @@ pub struct Library {
     pub days: Vec<i64>,
     /// The first section of each year, newest first (the year rail).
     pub years: Vec<(i64, u32)>,
+    /// What the headings say where the days do not ([`Ordered::heads`]).
+    pub heads: Vec<sort::Head>,
+    /// How the Timeline, the Videos page and the folders are sorted (docs/specs/sorting.md).
+    sorts: Sorts,
+    /// The chosen folder and its items, sorted (`None`: newest first, as the catalog has them).
+    sorted_folder: Option<(u32, Vec<u32>)>,
     /// Today (days since 1970-01-01, UTC; set by `update`, never read from a clock in `view`).
     pub today: i64,
     /// Scroll offset, viewport height and width per grid.
@@ -503,6 +506,9 @@ impl Default for Library {
             sections: Vec::new(),
             days: Vec::new(),
             years: Vec::new(),
+            heads: Vec::new(),
+            sorts: Sorts::default(),
+            sorted_folder: None,
             today: today(),
             scroll: HashMap::new(),
             videos: Ordered::default(),
@@ -584,6 +590,8 @@ pub const CATEGORY_ID: &str = "library-category";
 pub const RESULTS_ID: &str = "library-results";
 /// The Music page's song list.
 pub const SONGS_ID: &str = "library-songs";
+/// The grid of the folder on show.
+pub const FOLDER_ID: &str = "library-folder";
 
 /// A jump to a date: the scroll offset's glide and the last two offsets sent (what a scroll
 /// report that is not the user's can be).

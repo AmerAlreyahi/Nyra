@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 use lucidra_core::remote;
 use rusqlite::Connection;
@@ -33,6 +34,8 @@ pub struct Item {
     pub height: u32,
     /// When it was taken (wall-clock seconds from EXIF), else its modified time (UTC seconds).
     pub date: i64,
+    /// When the file was last changed (UTC seconds).
+    pub modified: i64,
     pub duration_ms: u32,
     /// Marked as a favourite (AC-FAV-1); stored on the asset, so it survives a rename or a move.
     pub favorite: bool,
@@ -126,6 +129,8 @@ pub struct Catalog {
     /// Files here that are on a server too, which shows them once: the item, the server's root (an index into
     /// [`Catalog::roots`]). In order.
     pub both: Vec<(u32, u32)>,
+    /// Filled as the catalog is read, away from the window's thread: [`Catalog::name_ranks`].
+    pub by_name: OnceLock<Vec<u32>>,
 }
 
 /// What the library weighs: bytes by kind (photos, videos, music) and by root (an index into
@@ -153,6 +158,12 @@ impl Sizes {
 }
 
 impl Catalog {
+    /// [`ranks_of`] the items' names, by index into `items`.
+    pub fn name_ranks(&self) -> &[u32] {
+        self.by_name
+            .get_or_init(|| ranks_of(self.items.iter().map(|i| &*i.name)))
+    }
+
     /// The permanent id of `item` (what favourites, albums and tags are keyed by).
     pub fn item_id(&self, item: u32) -> Id {
         self.item_ids
@@ -516,6 +527,7 @@ fn push(
         width: f.width,
         height: f.height,
         date: item_date(f.taken, mtime_s),
+        modified: mtime_s,
         duration_ms: f.duration_ms,
         favorite: f.favorite,
         file: file_key(r.get::<_, i64>(0)?, r.get_ref(1)?.as_blob()?),
@@ -572,8 +584,83 @@ fn ranks<'a>(texts: impl Iterator<Item = Option<&'a str>>) -> Vec<u32> {
         .collect()
 }
 
+/// What a name begins with, in the order Explorer and Files list them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Initial {
+    Sign,
+    Figure,
+    /// Upper case, without its accent (`É` is under `E`).
+    Letter(char),
+}
+
+impl Initial {
+    pub fn of(name: &str) -> Initial {
+        match name.chars().next() {
+            Some(c) if c.is_numeric() => Initial::Figure,
+            Some(c) if c.is_alphabetic() => {
+                let c = plain(c);
+                Initial::Letter(c.to_uppercase().next().unwrap_or(c))
+            }
+            _ => Initial::Sign,
+        }
+    }
+}
+
+/// A Latin letter without its accent, in lower case; any other character as it is.
+fn plain(c: char) -> char {
+    if c.is_ascii() {
+        return c.to_ascii_lowercase();
+    }
+    let c = c.to_lowercase().next().unwrap_or(c);
+    match c {
+        'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'č' => 'c',
+        'ď' => 'd',
+        'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e',
+        'ğ' => 'g',
+        'ì'..='ï' | 'ī' | 'ı' => 'i',
+        'ł' => 'l',
+        'ñ' | 'ń' | 'ň' => 'n',
+        'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
+        'ř' => 'r',
+        'ś' | 'ş' | 'š' | 'ș' => 's',
+        'ť' | 'ț' => 't',
+        'ù'..='ü' | 'ū' | 'ů' | 'ű' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        c => c,
+    }
+}
+
+/// Each name's place among them as file managers list them: signs, figures, then letters, in
+/// natural order (`IMG_2` before `IMG_10`), case and accents ignored; names that are the same
+/// share one.
+pub fn ranks_of<'a>(names: impl Iterator<Item = &'a OsStr>) -> Vec<u32> {
+    let mut keyed: Vec<((Initial, natural::Key, &OsStr), u32)> = names
+        .zip(0..)
+        .map(|(n, i)| {
+            let name = n.to_string_lossy();
+            let first = Initial::of(&name);
+            let key = match name.is_ascii() {
+                true => natural::key(&name),
+                false => natural::key(&name.chars().map(plain).collect::<String>()),
+            };
+            ((first, key, n), i)
+        })
+        .collect();
+    keyed.sort_unstable();
+    let mut ranks = vec![0; keyed.len()];
+    let mut rank = 0;
+    for (at, (key, i)) in keyed.iter().enumerate() {
+        rank += u32::from(at > 0 && keyed[at - 1].0 != *key);
+        ranks[*i as usize] = rank;
+    }
+    ranks
+}
+
 /// Orders the lists and counts the totals.
 fn finish(cat: &mut Catalog) {
+    cat.name_ranks();
     let items = &cat.items;
     let newest_first = |a: &u32, b: &u32| {
         let (x, y) = (&items[*a as usize], &items[*b as usize]);

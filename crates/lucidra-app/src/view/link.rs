@@ -7,7 +7,7 @@ use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, space};
-use lucidra_kit::{button, dir, field, focus, keycap, media, modal, segmented, text};
+use lucidra_kit::{button, dir, field, focus, keycap, media, modal, scale, segmented, text};
 
 use crate::app::links::{FIELD, LinkMsg, OPEN_BUTTON};
 use crate::app::{Message, State};
@@ -100,6 +100,21 @@ pub fn open_button<'a>(s: &'static Strings) -> Element<'a, Message> {
     let face = container(face).padding([0.0, 6.0]).center_y(tall);
     let b = button::button(face, button::Kind::Beside, Some(Message::OpenMenu));
     container(b).id(OPEN_BUTTON).into()
+}
+
+/// How wide [`open_button`] is.
+fn open_width(s: &'static Strings) -> f32 {
+    text::width(
+        s.m_open,
+        text::size(Role::CONTROL),
+        text::font(Role::CONTROL),
+    ) + scale::len(50.0)
+        + 2.0
+}
+
+/// The room [`beside`] takes from the head's end for the button.
+pub fn beside_width(s: &'static Strings) -> f32 {
+    open_width(s) + 12.0
 }
 
 /// The link card's width, and what is left of it for its words' lines when it only says why not.
