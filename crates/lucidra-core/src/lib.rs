@@ -2,6 +2,7 @@
 //! lucidra-core: domain types, IDs, config, paths, errors, events (PLAN.md §3).
 
 pub mod bookmarks;
+pub mod cd;
 pub mod cover_bytes;
 #[cfg(test)]
 mod cover_bytes_tests;
@@ -39,6 +40,11 @@ mod zoom_tests;
 
 /// The application's name as shown to users.
 pub const APP_NAME: &str = "Nyra";
+
+/// Whether the app itself reads what is at `path` for the player: a server's item, a song on a CD.
+pub fn is_given(path: &std::path::Path) -> bool {
+    remote::is_remote(path) || cd::is_cd(path)
+}
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

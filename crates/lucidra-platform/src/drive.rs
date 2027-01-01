@@ -71,12 +71,17 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
-mod imp {
+pub(crate) mod imp {
     use super::Mounted;
     use std::ffi::CStr;
     use std::os::unix::ffi::OsStrExt;
 
     pub fn mounted() -> Vec<Mounted> {
+        of(&[b"udf", b"cd9660"])
+    }
+
+    /// What is mounted of these kinds (an audio CD is one too: `cd/macos.rs`).
+    pub fn of(kinds: &[&[u8]]) -> Vec<Mounted> {
         // SAFETY: a null buffer asks how many there are.
         let n = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
         let Ok(n) = usize::try_from(n) else {
@@ -97,7 +102,7 @@ mod imp {
                         CStr::from_ptr(f.f_mntonname.as_ptr()),
                     )
                 };
-                if !matches!(kind.to_bytes(), b"udf" | b"cd9660") {
+                if !kinds.contains(&kind.to_bytes()) {
                     return None;
                 }
                 let root = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(at.to_bytes()));
@@ -112,7 +117,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-mod imp {
+pub(crate) mod imp {
     use super::Mounted;
     use windows_sys::Win32::Storage::FileSystem::{
         GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
@@ -125,22 +130,31 @@ mod imp {
     /// `DRIVE_CDROM`: what Windows calls every drive for discs, and an image it opened.
     const DISCS: u32 = 5;
 
-    pub fn mounted() -> Vec<Mounted> {
+    fn wide(t: &str) -> Vec<u16> {
+        t.encode_utf16().chain([0]).collect()
+    }
+
+    /// The drives for discs, by their letters.
+    pub fn letters() -> Vec<char> {
         // (an old Windows asks for a disc when an empty drive is looked into: this thread is told no)
         // SAFETY: a flag, and no place for the old one.
         unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, std::ptr::null_mut()) };
         // SAFETY: no arguments.
         let drives = unsafe { GetLogicalDrives() };
-        ('A'..='Z')
-            .enumerate()
+        (('A'..='Z').enumerate())
             .filter(|(i, _)| drives & (1 << i) != 0)
-            .filter_map(|(_, letter)| {
+            .map(|(_, letter)| letter)
+            // SAFETY: a string that ends in 0.
+            .filter(|l| unsafe { GetDriveTypeW(wide(&format!("{l}:\\")).as_ptr()) } == DISCS)
+            .collect()
+    }
+
+    pub fn mounted() -> Vec<Mounted> {
+        letters()
+            .into_iter()
+            .filter_map(|letter| {
                 let root = format!("{letter}:\\");
-                let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
-                // SAFETY: a string that ends in 0.
-                if unsafe { GetDriveTypeW(wide.as_ptr()) } != DISCS {
-                    return None;
-                }
+                let wide = wide(&root);
                 let mut label = [0u16; 261];
                 // SAFETY: a buffer with its length; what is not asked for is null. (An empty drive answers 0.)
                 let there = unsafe {
