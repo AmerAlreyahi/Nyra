@@ -1,0 +1,118 @@
+# For the branch windows-check/shaders only, never merged: Windows compiles the app's shaders ahead and
+# prints them (only Windows can), and runs every test to its end.
+name: Windows shaders and tests
+
+on:
+  push:
+    branches: [windows-check/shaders]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Windows libmpv (ADR 0002, ADR 0010): shinchiro/mpv-winbuild-cmake release tag and the SHA256
+  # of its mpv-dev-x86_64-20261204-git-97f1d50712.7z (pinned from CI run 47654146735, equal to
+  # GitHub's asset digest; packaging/windows/fetch-libmpv.ps1 checks both).
+  MPV_WIN_TAG: "20261204"
+  MPV_WIN_SHA256: "eab23d8f7ccdc68e09c12372338a23fee8e279e6f74ddccc5b449cf2919ad201"
+
+jobs:
+  shaders:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Require an OS trash (Linux, Windows)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_TRASH=1" >> "$GITHUB_ENV"
+      - name: Require an Explorer window (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_EXPLORER=1" >> "$GITHUB_ENV"
+      - name: nasm (Windows, libjpeg-turbo's SIMD)
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: 2.16.01
+      - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+          "LUCIDRA_LIBMPV=$env:RUNNER_TEMP\libmpv\libmpv-2.dll" >> $env:GITHUB_ENV
+      - name: ANGLE (Windows, pinned, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
+          "LUCIDRA_ANGLE=$env:RUNNER_TEMP\angle" >> $env:GITHUB_ENV
+      - name: Direct3D 11 draws the GPU tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "WGPU_BACKEND=gl" >> $env:GITHUB_ENV
+      - name: The shaders, compiled
+        shell: bash
+        env:
+          LUCIDRA_UPDATE_SHADERS: "1"
+        run: |
+          export LUCIDRA_SHADERS_TO="$RUNNER_TEMP/shaders.bin"
+          cargo test -p lucidra-app --test shaders_ahead
+          sha256sum "$RUNNER_TEMP/shaders.bin"
+          echo BEGIN-SHADERS; base64 -w 1000 "$RUNNER_TEMP/shaders.bin"; echo END-SHADERS
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Require an OS trash (Linux, Windows)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_TRASH=1" >> "$GITHUB_ENV"
+      - name: Require an Explorer window (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_EXPLORER=1" >> "$GITHUB_ENV"
+      - name: nasm (Windows, libjpeg-turbo's SIMD)
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: 2.16.01
+      - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+          "LUCIDRA_LIBMPV=$env:RUNNER_TEMP\libmpv\libmpv-2.dll" >> $env:GITHUB_ENV
+      - name: ANGLE (Windows, pinned, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh packaging/windows/fetch-angle.ps1 "$env:RUNNER_TEMP\angle"
+          "LUCIDRA_ANGLE=$env:RUNNER_TEMP\angle" >> $env:GITHUB_ENV
+      - name: Direct3D 11 draws the GPU tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "WGPU_BACKEND=gl" >> $env:GITHUB_ENV
+      - name: test
+        run: cargo test --workspace --no-fail-fast
+        env:
+          LUCIDRA_REQUIRE_MPV: "1"
