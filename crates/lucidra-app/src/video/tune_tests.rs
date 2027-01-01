@@ -84,6 +84,7 @@ fn sub(id: i64, selected: bool) -> Track {
         codec: None,
         channels: None,
         external: false,
+        file: None,
         selected,
     }
 }

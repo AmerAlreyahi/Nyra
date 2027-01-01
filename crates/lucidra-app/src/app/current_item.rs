@@ -319,6 +319,14 @@ impl State {
     /// The toast's Resume: what × stopped plays again from where it was.
     pub(super) fn resume(&mut self, what: current::Stopped) -> Task<Message> {
         match what {
+            current::Stopped::Nothing => Task::none(),
+            current::Stopped::Wrote(path) => Task::perform(
+                crate::jobs::blocking("lucidra-reveal", move || {
+                    lucidra_platform::reveal::show_in_folder(&path).is_ok()
+                }),
+                |ok| video::Msg::Tune(video::tune::Tune::PictureShown(ok == Some(true))),
+            )
+            .map(Message::Video),
             current::Stopped::Song => {
                 self.settings.player.stopped = false;
                 self.remember();

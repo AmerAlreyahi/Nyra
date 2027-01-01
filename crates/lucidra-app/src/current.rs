@@ -184,6 +184,9 @@ pub enum Stopped {
     /// The film, the place it was left at, and whether it was in the card (Resume puts it back
     /// there).
     Video(PathBuf, f64, bool),
+    /// Nothing stopped: a copy of a part of a film was written here (the toast's Show), or could not be.
+    Wrote(PathBuf),
+    Nothing,
 }
 
 /// The Resume toast.

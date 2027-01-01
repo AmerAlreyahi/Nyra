@@ -10,9 +10,9 @@
 //! 5 s [`TIMEOUT`] per film, a [`MAX_FRAME`] cap on a frame's bytes, and a film that does not play
 //! is [`Fail`], never a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.
 pub mod child;
-mod hang;
+pub(in crate::mpv) mod hang;
 mod idle;
-mod session;
+pub(in crate::mpv) mod session;
 #[cfg(test)]
 mod tests;
 

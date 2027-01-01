@@ -30,6 +30,12 @@ pub fn pictures_dir() -> Option<PathBuf> {
     dirs::picture_dir()
 }
 
+/// The user's Videos folder (where what is saved from a film goes).
+pub fn videos_dir() -> Option<PathBuf> {
+    // (a Linux desktop without xdg-user-dirs names none)
+    dirs::video_dir().or_else(|| Some(dirs::home_dir()?.join("Videos")))
+}
+
 /// The user's Music folder.
 pub fn music_dir() -> Option<PathBuf> {
     dirs::audio_dir()

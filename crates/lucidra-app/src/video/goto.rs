@@ -21,7 +21,7 @@ pub enum GoTo {
 }
 
 /// What can be typed: figures (Arabic ones too, as their Latin ones) and colons.
-fn figures(typed: &str) -> String {
+pub(super) fn figures(typed: &str) -> String {
     typed
         .chars()
         .filter_map(|ch| match ch {

@@ -21,7 +21,7 @@ use super::video_zoom::size_label;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::video::abloop::Action as AbAction;
-use crate::video::{Knob, Menu, Msg, SPEEDS, Tune, Video, region};
+use crate::video::{Cut, Knob, Menu, Msg, SPEEDS, Tune, Video, region};
 
 /// The menus' width (the equaliser's ten bands need more); their distance from the window's edge where they
 /// step aside for the subtitle; half a long subtitle line; a value's room at the end of its row.
@@ -46,7 +46,7 @@ fn tune(t: Tune) -> Message {
 }
 
 /// A menu row that is a control of its own: its name, then `control` at the end.
-fn control_row<'a>(name: &'a str, control: Row<'a>) -> Row<'a> {
+pub(super) fn control_row<'a>(name: &'a str, control: Row<'a>) -> Row<'a> {
     dir::row(vec![
         container(text::text(Role::MENU, name))
             .width(Fill)
@@ -344,6 +344,14 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
         Some("Shift+S".into()),
         Msg::Tune(Tune::SavePicture),
     ));
+    if v.local().is_some() {
+        rows.push(item(
+            s.cv_menu,
+            false,
+            Some("X".into()),
+            Msg::Cut(Cut::Toggle),
+        ));
+    }
     rows.push(option_list::floating_item(
         s.shortcuts_title,
         false,
@@ -525,6 +533,7 @@ pub(super) fn menu_layer<'a>(
         Menu::Subtitles => subtitles(v, state, s),
         Menu::Second => second(v, s),
         Menu::Marks => super::video_marks::page(v, s),
+        Menu::Copy => super::video_cut::sheet(v, state, s),
         Menu::SubStyle => sub_style(state, s),
         Menu::More => more(v, state, s),
         Menu::Audio => sound(v, state, s),
@@ -539,7 +548,12 @@ pub(super) fn menu_layer<'a>(
         _ => MENU_W,
     };
     // a long list scrolls under the top bar (breaker 6: 18+ subtitle tracks ran off the window)
-    let room = window.height - (EDGE + CARD_H + MENU_GAP) - TOP_ROOM;
+    // ("Save a copy" stands over the cutting bar, its last row clear)
+    let (foot, end) = match menu {
+        Menu::Copy => super::video_cut::sheet_place(window.width),
+        _ => (EDGE + CARD_H + MENU_GAP, geometry(state).1),
+    };
+    let room = window.height - foot - TOP_ROOM;
     let list = media::chrome_dark(|| chrome::menu_scrolling(width, room.max(120.0), rows()));
     let list: Element<'a, Message> = mouse_area(list)
         // (a press between its controls is not one outside it)
@@ -549,15 +563,16 @@ pub(super) fn menu_layer<'a>(
         .into();
     // at the controls' end, or (where it would lie over the subtitle in the middle) nearer the
     // window's edge: a subtitle can be read while its timing and size are set
-    let gap = geometry(state).1;
+    let gap = end;
     let clear = window.width / 2.0 - gap - width >= SUBTITLE_HALF;
     let side = match clear {
+        _ if menu == Menu::Copy => gap,
         true => gap.max(MENU_EDGE),
         false => gap.clamp(EDGE, MENU_EDGE),
     };
     let pad = dir::pad(Padding {
         right: side,
-        bottom: EDGE + CARD_H + MENU_GAP,
+        bottom: foot,
         ..Padding::ZERO
     });
     // a press outside the menu closes it (the layer under it takes no other press)

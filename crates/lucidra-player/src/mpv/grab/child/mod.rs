@@ -18,5 +18,6 @@ mod client;
 mod codec;
 mod serve;
 
+pub(in crate::mpv) use client::ENV;
 pub use client::{frame_at, frames, frames_within, helper_pids, set_executable, shutdown};
 pub use serve::serve;

@@ -64,6 +64,13 @@ fn main() -> ExitCode {
     {
         lucidra_player::mpv::grab::serve();
     }
+    // Hidden subcommand for saving a part of a film as a file: the same, in a child of its own.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--convert-helper")
+    {
+        lucidra_player::mpv::convert::serve();
+    }
     let started = Instant::now();
     // mpv needs the C numeric locale; set once, before any thread exists
     lucidra_player::mpv::use_c_numeric_locale();
@@ -201,6 +208,7 @@ fn main() -> ExitCode {
     };
     lucidra_media::image::raw_helper::shutdown();
     lucidra_player::mpv::grab::child::shutdown();
+    lucidra_player::mpv::convert::child::shutdown();
     lucidra_tag::client::shutdown();
     code
 }

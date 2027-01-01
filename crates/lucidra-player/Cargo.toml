@@ -31,6 +31,7 @@ windows = { version = "0.58", default-features = false, features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Security",
     "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
 ] }
 
 [target.'cfg(unix)'.dependencies]
@@ -48,3 +49,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 [[bin]]
 name = "lucidra-grab"
 path = "src/bin/lucidra_grab.rs"
+
+# The same for the convert helper (`nyra --convert-helper`).
+[[bin]]
+name = "lucidra-convert"
+path = "src/bin/lucidra_convert.rs"

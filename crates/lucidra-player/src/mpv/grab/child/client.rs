@@ -21,7 +21,7 @@ const GRID: u8 = 1;
 /// What the app allows a helper beyond the grab's own deadline (the child's reply, its start).
 const MARGIN: Duration = Duration::from_millis(1500);
 /// Environment the helper gets (it starts with none): where libmpv is found and where temp files go.
-const ENV: &[&str] = &[
+pub(in crate::mpv) const ENV: &[&str] = &[
     "LUCIDRA_LIBMPV",
     "LD_LIBRARY_PATH",
     "DYLD_LIBRARY_PATH",

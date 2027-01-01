@@ -278,6 +278,9 @@ pub(super) unsafe fn tracks(node: &ffi::mpv_node) -> Vec<Track> {
                 external: get(c"external")
                     .and_then(|n| ffi::node_flag(n))
                     .unwrap_or(false),
+                file: get(c"external-filename")
+                    .and_then(|n| ffi::node_str(n))
+                    .map(PathBuf::from),
                 // (the second subtitle is selected too; the app keeps that one itself)
                 selected: get(c"selected")
                     .and_then(|n| ffi::node_flag(n))
@@ -459,6 +462,8 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     dh = u32::try_from(h).unwrap_or(0);
                     core.frames.set_video(dw, dh);
                 }
+                let gamma = core.get_string(c"video-params/gamma").unwrap_or_default();
+                core.frames.set_range(&gamma.to_string_lossy());
                 sync_rotate(core);
             }
             ffi::EVENT_PLAYBACK_RESTART => {

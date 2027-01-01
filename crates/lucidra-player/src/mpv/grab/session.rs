@@ -10,7 +10,7 @@ use super::super::{Client, Error, ffi, library};
 
 /// What a grab needs of mpv's events (everything else is `Other`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Ev {
+pub(in crate::mpv) enum Ev {
     /// Nothing within the wait.
     None,
     Shutdown,
@@ -29,7 +29,7 @@ pub(super) enum Ev {
     Other,
 }
 
-pub(super) struct Session {
+pub(in crate::mpv) struct Session {
     client: Client,
     replies: u64,
     /// A film was asked for and its `END_FILE` has not come yet: it must be stopped before the
@@ -41,7 +41,12 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn new() -> Result<Session, Error> {
+    pub(in crate::mpv) fn new() -> Result<Session, Error> {
+        Self::with(&[])
+    }
+
+    /// [`Self::new`] with these options after its own (a conversion: `super::super::convert`).
+    pub(in crate::mpv) fn with(more: &[(&CStr, CString)]) -> Result<Session, Error> {
         let lib = library()?;
         // SAFETY: mpv_create has no preconditions; NULL means it failed.
         let handle = unsafe { (lib.create)() };
@@ -88,7 +93,7 @@ impl Session {
             (c"demuxer-max-back-bytes", c"0".into()),
             (c"vd-lavc-threads", c"1".into()),
         ];
-        for (name, value) in opts {
+        for (name, value) in opts.iter().chain(more) {
             // SAFETY: valid C strings; before initialisation, as the API requires.
             unsafe { (lib.set_option_string)(handle, name.as_ptr(), value.as_ptr()) };
         }
@@ -109,41 +114,41 @@ impl Session {
     }
 
     /// Queues `args` and returns the id its [`Ev::Reply`] will carry.
-    pub(super) fn ask(&mut self, args: &[&CStr]) -> u64 {
+    pub(in crate::mpv) fn ask(&mut self, args: &[&CStr]) -> u64 {
         self.replies += 1;
         self.client.command_with(self.replies, args);
         self.replies
     }
 
     /// Asks mpv to play `file` (paused); `busy` until its `END_FILE`.
-    pub(super) fn load(&mut self, file: &CStr) -> u64 {
+    pub(in crate::mpv) fn load(&mut self, file: &CStr) -> u64 {
         self.busy.set(true);
         self.ask(&[c"loadfile", file, c"replace"])
     }
 
     /// A frame file mpv is about to write.
-    pub(super) fn track(&self, file: &std::path::Path) {
+    pub(in crate::mpv) fn track(&self, file: &std::path::Path) {
         self.files.borrow_mut().push(file.to_path_buf());
     }
 
     /// `file` is written and read, or known not to come: no longer watched.
-    pub(super) fn forget(&self, file: &std::path::Path) {
+    pub(in crate::mpv) fn forget(&self, file: &std::path::Path) {
         self.files.borrow_mut().retain(|f| f != file);
     }
 
     /// Removes every frame file still watched (mpv is idle or gone: nothing writes them now).
-    pub(super) fn sweep(&self) {
+    pub(in crate::mpv) fn sweep(&self) {
         for f in self.files.borrow_mut().drain(..) {
             let _ = std::fs::remove_file(f);
         }
     }
 
-    pub(super) fn busy(&self) -> bool {
+    pub(in crate::mpv) fn busy(&self) -> bool {
         self.busy.get()
     }
 
     /// The next event, waiting at most `secs`.
-    pub(super) fn wait(&self, secs: f64) -> Ev {
+    pub(in crate::mpv) fn wait(&self, secs: f64) -> Ev {
         // SAFETY: the handle is live; the event is read before the next wait.
         let ev = unsafe { &*(self.client.lib.wait_event)(self.client.handle, secs) };
         match ev.event_id {
@@ -170,19 +175,29 @@ impl Session {
 
     /// A string option or property as mpv reports it (the tests read the options back).
     #[cfg(test)]
-    pub(super) fn string(&self, name: &CStr) -> Option<String> {
+    pub(in crate::mpv) fn string(&self, name: &CStr) -> Option<String> {
         self.client
             .get_string(name)
             .map(|s| s.to_string_lossy().into_owned())
     }
 
-    pub(super) fn duration(&self) -> Option<f64> {
+    pub(in crate::mpv) fn duration(&self) -> Option<f64> {
         self.client.get_double(c"duration").filter(|d| *d > 0.0)
+    }
+
+    pub(in crate::mpv) fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// Frees the handle here and now, and waits for it: what mpv writes is whole only then.
+    pub(in crate::mpv) fn finish(self) {
+        // SAFETY: the handle is ours; no other thread uses it.
+        unsafe { (self.client.lib.terminate_destroy)(self.client.handle) };
     }
 
     /// Frees the handle on a reaper thread (it may wait on a stuck demuxer); marked in
     /// [`super::hang`] until it is done.
-    pub(super) fn discard(self) {
+    pub(in crate::mpv) fn discard(self) {
         let token = super::hang::begin();
         // ponytail: if the OS refuses the thread the handle leaks (and stays counted, which
         // makes grabs refuse sooner); nothing better to do at that point.

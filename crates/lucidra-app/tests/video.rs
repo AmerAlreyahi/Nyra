@@ -78,6 +78,7 @@ fn tracks(dir: Direction) -> Vec<Track> {
         codec: None,
         channels: None,
         external: false,
+        file: None,
         selected,
     };
     let rtl = dir == Direction::Rtl;
@@ -340,6 +341,7 @@ fn breaker6_a_long_subtitle_menu_scrolls() {
                 codec: None,
                 channels: None,
                 external: false,
+                file: None,
                 selected: id == 1,
             });
         }
@@ -414,6 +416,54 @@ fn ac_pf_17_the_clock_as_a_field() {
     check("page-speakers", REVIEW, |s, _| {
         s.video.over.set(0, true);
         s.video.menu = Some(Menu::Speakers);
+    });
+}
+
+/// AC-CV-1, 2, 4 to 8: the cutting bar, "Save a copy" on each of its pages, the chip and the note.
+#[test]
+fn ac_cv_the_cutting_bar_and_its_page() {
+    use lucidra_app::video::cut::{Cut, End, Tab};
+    let cutting = |s: &mut State, page: Option<(Tab, usize)>| {
+        s.video.over.set(0, true);
+        let frames = std::sync::Arc::new(lucidra_player::video::Frames::default());
+        frames.set_video(3840, 2160);
+        frames.set_range("pq");
+        s.video.frames = Some(frames);
+        s.video.test_cut(2467.0, 2551.0, page, 12_000_000_000);
+        for (i, at) in s.video.strip().into_iter().enumerate() {
+            let slot = lucidra_library::seek::slot_at(f64::from(at), DURATION);
+            let scene = [Scene::Beach, Scene::Mountains][i % 2];
+            (s.video.seek).keep(slot, handle(scene, 160, 90, 31), 16.0 / 9.0);
+        }
+    };
+    check_all("cut", REVIEW, move |s, _| cutting(s, None));
+    check("cut-whole", REVIEW, move |s, _| {
+        cutting(s, None);
+        let _ = s.update(Message::Video(VMsg::Cut(Cut::Whole(true))));
+    });
+    check("cut-typing", REVIEW, move |s, _| {
+        cutting(s, None);
+        let _ = s.update(Message::Video(VMsg::Cut(Cut::Type(End::Stop))));
+    });
+    check("cut-narrow", Size::new(700.0, 520.0), move |s, _| {
+        cutting(s, None)
+    });
+    check_all("cut-save", REVIEW, move |s, _| {
+        cutting(s, Some((Tab::Video, 0)));
+    });
+    check("cut-save-smaller", REVIEW, move |s, _| {
+        cutting(s, Some((Tab::Video, 1)));
+        s.video.test_saving(42);
+    });
+    check("cut-save-sound", REVIEW, move |s, _| {
+        cutting(s, Some((Tab::Sound, 0)));
+    });
+    check("cut-save-gif", REVIEW, move |s, _| {
+        cutting(s, Some((Tab::Gif, 0)));
+    });
+    check_all("saving", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.test_saving(42);
     });
 }
 

@@ -44,6 +44,7 @@ pub mod storage;
 pub(crate) mod surface;
 pub mod video;
 mod video_bar;
+pub(crate) mod video_cut;
 mod video_marks;
 mod video_menus;
 pub mod video_zoom;

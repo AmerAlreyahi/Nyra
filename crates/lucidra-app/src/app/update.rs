@@ -536,6 +536,9 @@ impl State {
             Message::EscapeCaptured if self.video.goto.is_some() => {
                 return self.video_msg(video::Msg::GoTo(video::GoTo::Leave));
             }
+            Message::EscapeCaptured if self.video.cut_typing() => {
+                return self.video_msg(video::Msg::Cut(video::Cut::Leave));
+            }
             Message::EscapeCaptured if self.video.marks.naming.is_some() => {
                 return self.video_msg(video::Msg::Marks(video::Marks::Leave));
             }

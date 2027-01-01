@@ -186,6 +186,22 @@ impl State {
         if let Some(path) = fx.seen {
             self.library.film_seen(&path);
         }
+        // (a copy came while the library shows)
+        if let Some(wrote) = fx.wrote {
+            let s = crate::i18n::s();
+            let (label, what) = match wrote {
+                Ok((video::tune::Wrote::Sound, path)) => {
+                    (s.cv_sound_saved, current::Stopped::Wrote(path))
+                }
+                Ok((_, path)) => (s.cv_clip_saved, current::Stopped::Wrote(path)),
+                Err(words) => (words, current::Stopped::Nothing),
+            };
+            self.current.toast = Some(current::Toast {
+                label: label.to_string(),
+                what,
+                since: std::time::Instant::now(),
+            });
+        }
         Task::batch([task.map(Message::Video), self.follow_link()])
     }
 

@@ -108,6 +108,20 @@ fn ac_nv_1_nothing_before_the_first_or_after_the_last() {
     assert!(loads(&f).is_empty());
 }
 
+/// AC-CV-1: the next film never starts by itself while a part of this one is being chosen.
+#[test]
+fn ac_cv_1_no_next_film_while_cutting() {
+    let mut s = Settings::default();
+    let (mut v, f) = trio(&mut s);
+    v.frames.as_ref().unwrap().set_video(1920, 1080);
+    v.tracks = vec![super::tests::track(TrackKind::Video, 1, true)];
+    send(&mut v, Msg::Key(Key::Cut), &mut s);
+    assert!(v.cutting());
+    ends(&mut v, &mut s);
+    assert!(v.next_card.is_none() && v.ended && v.cutting());
+    assert!(loads(&f).is_empty());
+}
+
 /// AC-NV-2: at the end the card counts 5 s, then the next film starts.
 #[test]
 fn ac_nv_2_the_next_film_starts_after_the_card() {

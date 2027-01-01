@@ -67,6 +67,7 @@ impl Video {
             second: self.second,
             on_top: self.on_top,
             marks: self.marks.next(),
+            cut: self.cut.next(),
             ..Video::default()
         };
         // (a turn is the film's it was made for)
@@ -258,6 +259,7 @@ impl Video {
             },
             hidden: self.hidden,
             marks: self.marks.next(),
+            cut: self.cut.next(),
             generation,
             ..Video::default()
         };
@@ -280,10 +282,14 @@ impl Video {
             self.exit_zoom();
         } else if self.goto.is_some() {
             return self.update(Msg::GoTo(GoTo::Leave), settings);
+        } else if self.cut_typing() {
+            return self.update(Msg::Cut(Cut::Leave), settings);
         } else if self.marks.naming.is_some() {
             return self.update(Msg::Marks(Marks::Leave), settings);
         } else if self.menu.is_some() {
             self.menu = None;
+        } else if self.cutting() {
+            return self.update(Msg::Cut(Cut::Close), settings);
         } else if self.resume_shown() {
             return self.update(Msg::Resume, settings);
         } else if self.next_card.is_some() {
@@ -302,6 +308,7 @@ impl Video {
         self.zoomed()
             || self.goto.is_some()
             || self.menu.is_some()
+            || self.cutting()
             || self.resume_shown()
             || self.next_card.is_some()
             || self.fullscreen

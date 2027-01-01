@@ -79,6 +79,8 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ('f', _) => Key::Fullscreen,
                         ('h', _) => Key::Hide,
                         ('i', false) => Key::Mini,
+                        ('x', false) => Key::Cut,
+                        ('o', false) => Key::CutEnd,
                         ('t', false) => Key::OnTop,
                         ('r', shift) => Key::Turn { clockwise: !shift },
                         (n @ '0'..='9', false) => Key::Tenth(n as u8 - b'0'),

@@ -75,6 +75,7 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
     let mut start = vec![volume(state, s, !v.narrow())];
     start.extend(loop_chips(v, s));
     start.extend(top_chip(v, s));
+    start.extend(super::video_cut::saving_chip(v, s));
     let row = dir::row(vec![
         container(cluster(start))
             .width(Fill)
@@ -121,6 +122,7 @@ fn wide<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
     };
     let mut right = loop_chips(v, s);
     right.extend(top_chip(v, s));
+    right.extend(super::video_cut::saving_chip(v, s));
     right.push(end(v, state, s));
     let row = {
         let _ltr = dir::scope(false);
@@ -151,7 +153,7 @@ fn act<'a>(icon: Icon, label: &'a str, keys: &'a str, on: Option<Msg>) -> Action
     Action::new(icon, label, keys, on.map(vm))
 }
 
-fn play_glyph(v: &Video) -> Icon {
+pub(super) fn play_glyph(v: &Video) -> Icon {
     match (v.ended, v.playing()) {
         (true, _) => Icon::RotateCcw,
         (false, true) => Icon::Pause,

@@ -416,6 +416,29 @@ pub mod viewer {
     pub const EMPTY_BUTTON_RADIUS: f32 = 10.0;
 }
 
+/// The part of a film to keep (docs/specs/cut-convert.md).
+pub mod trim {
+    /// The pictures' height, how far the place on screen stands out over and under them.
+    pub const STRIP_H: f32 = 52.0;
+    pub const OVER: f32 = 3.0;
+    /// An end's handle, the line in it, how near beside it the pointer takes it, the frame.
+    pub const HANDLE: f32 = 10.0;
+    pub const GRIP: [f32; 2] = [2.0, 16.0];
+    pub const NEAR: f32 = 6.0;
+    pub const FRAME: f32 = 2.0;
+    pub const CORNER: f32 = 5.0;
+    /// What is left out: black at this alpha over the pictures.
+    pub const DIM: f32 = 0.62;
+    pub const PLACE: f32 = 3.0;
+    /// The whole film's line: its height, its middle above the foot, the pictures' stretch on it.
+    pub const LINE: f32 = 3.0;
+    pub const LINE_MID: f32 = 8.0;
+    pub const LINE_ALPHA: f32 = 0.25;
+    pub const HERE_ALPHA: f32 = 0.45;
+    pub const LEAST: f32 = 14.0;
+    pub const HEIGHT: f32 = STRIP_H + 2.0 * OVER + 16.0;
+}
+
 /// Lucidra's Player parts (`docs/design/components/{scrubber,mini_player,now_playing}.md`):
 /// the scrubber, the mini player and the audio now-playing view.
 pub mod player {

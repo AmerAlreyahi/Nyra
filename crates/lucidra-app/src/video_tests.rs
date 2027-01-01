@@ -544,7 +544,7 @@ fn ac_video_6_speed_steps_within_the_range() {
     assert_eq!(calls(&f).last().unwrap(), "speed 1.5");
 }
 
-fn track(kind: TrackKind, id: i64, selected: bool) -> Track {
+pub fn track(kind: TrackKind, id: i64, selected: bool) -> Track {
     Track {
         kind,
         id,
@@ -553,6 +553,7 @@ fn track(kind: TrackKind, id: i64, selected: bool) -> Track {
         codec: None,
         channels: None,
         external: false,
+        file: None,
         selected,
     }
 }

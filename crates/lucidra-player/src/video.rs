@@ -165,6 +165,8 @@ pub struct Track {
     pub channels: Option<i64>,
     /// A file beside the video (auto-loaded or added), not inside it.
     pub external: bool,
+    /// That file.
+    pub file: Option<PathBuf>,
     pub selected: bool,
 }
 
@@ -268,6 +270,15 @@ pub trait VideoEngine: Send + Sync {
     fn stop(&self);
     /// Where the frames arrive.
     fn frames(&self) -> Arc<Frames>;
+}
+
+/// How much light a film's picture holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Range {
+    #[default]
+    Standard,
+    Hdr10,
+    Hlg,
 }
 
 /// One rendered frame: `rgb0` rows (`R, G, B, x` bytes), `stride` bytes apart.
@@ -450,6 +461,8 @@ pub struct Frames {
     turns: AtomicU8,
     /// What the user turned the film by, on top of its flag ([`Frames::turn`]).
     extra: AtomicU8,
+    /// The film's range of light ([`Range`]), from mpv's `video-params/gamma`.
+    range: AtomicU8,
     /// A [`VideoEvent::Frame`] is out and no frame was taken since (one wake-up at a time).
     pending: AtomicBool,
     /// Published frames, ever (`--self-test-video`, the perf numbers).
@@ -477,6 +490,7 @@ impl Default for Frames {
             full: AtomicBool::default(),
             turns: AtomicU8::default(),
             extra: AtomicU8::default(),
+            range: AtomicU8::default(),
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
             gap_us: AtomicU64::default(),
@@ -584,6 +598,26 @@ impl Frames {
     /// Quarter turns clockwise the picture is shown with (0..=3).
     pub fn turns(&self) -> u8 {
         (self.turns.load(Ordering::Relaxed) + self.extra.load(Ordering::Relaxed)) % 4
+    }
+
+    /// The film's picture is in this range of light.
+    pub fn range(&self) -> Range {
+        match self.range.load(Ordering::Relaxed) {
+            1 => Range::Hdr10,
+            2 => Range::Hlg,
+            _ => Range::Standard,
+        }
+    }
+
+    /// From mpv's name of the film's transfer curve.
+    #[doc(hidden)]
+    pub fn set_range(&self, gamma: &str) {
+        let range = match gamma {
+            "pq" => 1,
+            "hlg" => 2,
+            _ => 0,
+        };
+        self.range.store(range, Ordering::Relaxed);
     }
 
     /// The size the picture is shown at: the video's, width and height swapped for a quarter turn
