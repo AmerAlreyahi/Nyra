@@ -36,8 +36,11 @@ thread.
 the UI thread, in the order the file manager shows the folder in (owner, 2027-01-01):
 
 - **Windows:** the Explorer window (or tab) open on the folder is asked for its files as it lists them,
-  whatever its sort or groups. Two windows on one folder: the one the opened file is chosen in. Files it does not
-  list come last. No window on the folder: by name.
+  whatever its sort. Two windows on one folder: the one the opened file is chosen in. Files it does not
+  list come last. No window on the folder: by name. A window shown in groups does not say their order,
+  so Nyra puts the files into the groups itself, by the property it groups by. It can for a property with
+  plain values (type, camera, rating). Windows' own ranges (dates, sizes, A to H) come out right when the
+  window sorts by the same property; else the files keep the window's sort without the groups.
 - **GNOME (Ubuntu's Files):** the sort Files keeps for the folder, else its default (Downloads: newest
   first), by size, type, date or name, up or down. Files gives no list, so Nyra sorts by the same rule:
   types and a few names with signs in them can stand elsewhere.

@@ -4,7 +4,6 @@
 //! up; `LUCIDRA_REQUIRE_EXPLORER=1` makes that a failure.
 #![cfg(windows)]
 use std::ffi::OsString;
-use std::io::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -16,10 +15,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
-    FVM_DETAILS, FVM_ICON, FVM_LIST, FVM_TILE, IFolderView2, IShellBrowser, IShellItem,
-    IShellItemArray, IShellWindows, IWebBrowser2, SID_STopLevelBrowser, SIGDN_NORMALDISPLAY,
-    SORT_ASCENDING, SORT_DESCENDING, SORTCOLUMN, SORTDIRECTION, SVGIO_ALLVIEW,
-    SVGIO_FLAG_VIEWORDER, ShellWindows,
+    FVM_DETAILS, FVM_ICON, FVM_LIST, FVM_TILE, IFolderView2, IShellBrowser, IShellWindows,
+    IWebBrowser2, SID_STopLevelBrowser, SORT_ASCENDING, SORT_DESCENDING, SORTCOLUMN, SORTDIRECTION,
+    ShellWindows,
 };
 use windows_core::{GUID, Interface};
 
@@ -90,33 +88,6 @@ fn sort(view: &IFolderView2, key: PROPERTYKEY, direction: SORTDIRECTION) {
     unsafe { view.SetSortColumns(&by) }.unwrap();
 }
 
-/// What the window answers of its groups, its items' places and its order.
-fn told(view: &IFolderView2) -> String {
-    let mut key = PROPERTYKEY::default();
-    let name = |f: IShellItem| {
-        // SAFETY: a live item; the shell's own string, read before the test ends (and leaked).
-        unsafe { f.GetDisplayName(SIGDN_NORMALDISPLAY).unwrap().to_string() }.unwrap()
-    };
-    // SAFETY: each call is on a live object, with keys and lists that outlive it.
-    unsafe {
-        let group = view.GetGroupBy(&raw mut key, None).map(|()| key.pid);
-        let places: Vec<_> = (0..view.ItemCount(SVGIO_ALLVIEW).unwrap())
-            .map(|i| {
-                let at = view.Item(i).and_then(|id| view.GetItemPosition(id));
-                let next = view.GetVisibleItem(i, false);
-                (name(view.GetItem(i).unwrap()), at.map(|p| (p.x, p.y)), next)
-            })
-            .collect();
-        let all: windows_core::Result<IShellItemArray> =
-            view.Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER);
-        let all = all.map(|all| {
-            let item = |i| name(all.GetItemAt(i).unwrap());
-            (0..all.GetCount().unwrap()).map(item).collect::<Vec<_>>()
-        });
-        format!("group {group:?}, places {places:?}, view order {all:?}")
-    }
-}
-
 #[test]
 fn ac_view_2_a_folder_is_stepped_through_as_its_explorer_window_lists_it() {
     // SAFETY: plain flags, once, on this test's own thread (which ends with it).
@@ -172,8 +143,17 @@ fn ac_view_2_a_folder_is_stepped_through_as_its_explorer_window_lists_it() {
     let grouped = [FVM_DETAILS, FVM_ICON, FVM_TILE, FVM_LIST].map(|mode| {
         // SAFETY: a live view and a mode of its own.
         unsafe { view.SetCurrentViewMode(mode.0.cast_unsigned()) }.unwrap();
-        (mode.0, wait_for(&dir, &jpg_first), told(&view))
+        (mode.0, wait_for(&dir, &jpg_first))
     });
+    // the groups turned round, the names in each as they were
+    // SAFETY: a live view and a key that outlives the call.
+    unsafe { view.SetGroupBy(&TYPE, false) }.unwrap();
+    let png_first = wait_for(&dir, &["a.png", "c.png", "b.jpg", "d.jpg"]);
+    // groups of a range of values: sorted by the same property, the window's own numbering
+    sort(&view, SIZE, SORT_DESCENDING);
+    // SAFETY: a live view and a key that outlives the call.
+    unsafe { view.SetGroupBy(&SIZE, false) }.unwrap();
+    let by_range = wait_for(&dir, &["b.jpg", "c.png", "a.png", "d.jpg"]);
 
     // SAFETY: a call without arguments on a live object.
     let _ = unsafe { browser.Quit() };
@@ -188,11 +168,9 @@ fn ac_view_2_a_folder_is_stepped_through_as_its_explorer_window_lists_it() {
         opened, smallest,
         "the window is found by the opened file too"
     );
-    for (mode, got, told) in &grouped {
-        // (past the test's capture: what each Windows says, also where the test passes)
-        let _ = writeln!(std::io::stderr(), "view mode {mode}: read {got:?}; {told}");
+    for (mode, got) in grouped {
+        assert_eq!(got, jpg_first, "view mode {mode}");
     }
-    for (mode, got, told) in grouped {
-        assert_eq!(got, jpg_first, "view mode {mode}: {told}");
-    }
+    assert_eq!(png_first, ["a.png", "c.png", "b.jpg", "d.jpg"]);
+    assert_eq!(by_range, ["b.jpg", "c.png", "a.png", "d.jpg"]);
 }

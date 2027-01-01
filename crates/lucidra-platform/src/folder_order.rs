@@ -100,24 +100,31 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use std::cmp::Ordering;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::System::Com::StructuredStorage::{
+        PROPVARIANT, PVCF_DEFAULT, PVCU_DEFAULT, PropVariantCompareEx,
+    };
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
         CoUninitialize, IServiceProvider,
     };
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-    use windows::Win32::UI::Shell::{
-        FVM_LIST, GPFIDL_DEFAULT, IFolderView, IFolderView2, ILCombine, IPersistFolder2,
-        IShellBrowser, IShellItemArray, IShellWindows, SHGetPathFromIDListEx, SID_STopLevelBrowser,
-        SIGDN_FILESYSPATH, SVGIO_ALLVIEW, SVGIO_FLAG_VIEWORDER, ShellWindows,
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyDescription, PDGR_DISCRETE, PDGR_ENUMERATED, PSGetPropertyDescription,
     };
-    use windows_core::Interface;
+    use windows::Win32::UI::Shell::{
+        GPFIDL_DEFAULT, IFolderView, IFolderView2, ILCombine, IPersistFolder2, IShellBrowser,
+        IShellItem2, IShellWindows, SHGetPathFromIDListEx, SID_STopLevelBrowser, SVGIO_ALLVIEW,
+        ShellWindows,
+    };
+    use windows_core::{BOOL, Interface};
 
     /// Explorer answers each file in some 50 µs; one that hangs is not waited for.
     const DEADLINE: Duration = Duration::from_secs(5);
@@ -192,7 +199,7 @@ mod imp {
             }
         }
         let (view, folder) = found?;
-        let grouped = grouped(&view);
+        let groups = Groups::of(&view);
         // SAFETY: plain flags on a live object.
         let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.ok()?;
         let mut files = Vec::with_capacity(usize::try_from(count).ok()?);
@@ -205,68 +212,70 @@ mod imp {
                 continue;
             };
             if let Some(path) = path(&folder, &child, &mut room) {
-                // SAFETY: a live object and a list that outlives the call.
-                let at = || unsafe { view.GetItemPosition(child.0) }.ok();
-                let at = grouped.then(at).flatten().map(|p| (p.y, p.x));
-                files.push((at, path.file_name()?.to_owned()));
+                let group = groups.as_ref().and_then(|g| g.value(i));
+                files.push((group.unwrap_or_default(), path.file_name()?.to_owned()));
             }
         }
-        // (the items are numbered by the sort alone: a window in groups is read by where it
-        // draws them, or as it lists them where it does not say)
-        if grouped
-            && !by_place(&view, &mut files)
-            && let Some(names) = view_order(&view, end)
-        {
-            return Some(names);
+        if let Some(groups) = groups {
+            files.sort_by(|(a, _), (b, _)| groups.cmp(a, b));
         }
         (!files.is_empty()).then(|| files.into_iter().map(|(_, name)| name).collect())
     }
 
-    /// Whether the window shows its files in groups.
-    fn grouped(view: &IFolderView) -> bool {
-        let mut key = PROPERTYKEY::default();
-        view.cast::<IFolderView2>().is_ok_and(|v| {
-            // SAFETY: a live object and a key that outlives the call.
-            unsafe { v.GetGroupBy(&raw mut key, None) }.is_ok()
-        }) && key != PROPERTYKEY::default()
+    /// The groups a window shows its files in, one per value of a property (the type, the
+    /// camera, the rating). Explorer numbers its files by the sort alone, never by the group, and
+    /// neither their places (`GetItemPosition`: not implemented) nor `SVGIO_FLAG_VIEWORDER` tell
+    /// (measured on Windows Server 2025, 2027-01-01): the groups are made again here.
+    struct Groups {
+        view: IFolderView2,
+        key: PROPERTYKEY,
+        ascending: bool,
     }
 
-    /// `files` from the top down, each row from its start; `false` when the window does not tell
-    /// each one's own place, or fills columns (List).
-    fn by_place(view: &IFolderView, files: &mut [(Option<(i32, i32)>, OsString)]) -> bool {
-        // SAFETY: a call without arguments on a live object.
-        let mode = unsafe { view.GetCurrentViewMode() };
-        let places: std::collections::HashSet<_> = files.iter().filter_map(|(at, _)| *at).collect();
-        let told = places.len() == files.len() && mode.is_ok_and(|m| m.cast_signed() != FVM_LIST.0);
-        if told {
-            files.sort_by_key(|(at, _)| *at);
-        }
-        told
-    }
-
-    /// The names in the order the window says it shows them.
-    fn view_order(view: &IFolderView, end: Instant) -> Option<Vec<OsString>> {
-        // SAFETY: each call is on an object the one before gave; the names are the shell's own,
-        // ended by a zero, and freed once with the COM allocator.
-        unsafe {
-            let all: IShellItemArray = view.Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER).ok()?;
-            let mut names = Vec::new();
-            for i in 0..all.GetCount().ok()? {
-                if Instant::now() > end {
+    impl Groups {
+        /// `None`: no groups, or groups of a range of values (A to H, last week, 1 to 128 MB).
+        /// Those follow the sort where both are by the same property, as Downloads is; where they
+        /// are not, the files keep the sort's order.
+        fn of(view: &IFolderView) -> Option<Groups> {
+            let view: IFolderView2 = view.cast().ok()?;
+            let (mut key, mut ascending) = (PROPERTYKEY::default(), BOOL::default());
+            let mut told = std::ptr::null_mut();
+            // SAFETY: a live object, and places that outlive each call; the description is ours
+            // to release, which its wrapper does.
+            let range = unsafe {
+                view.GetGroupBy(&raw mut key, Some(&raw mut ascending))
+                    .ok()?;
+                if key == PROPERTYKEY::default() {
                     return None;
                 }
-                // (not on a disk: no name here)
-                let Ok(name) = all
-                    .GetItemAt(i)
-                    .and_then(|f| f.GetDisplayName(SIGDN_FILESYSPATH))
-                else {
-                    continue;
-                };
-                let path = PathBuf::from(OsString::from_wide(name.as_wide()));
-                CoTaskMemFree(Some(name.0.cast_const().cast()));
-                names.push(path.file_name()?.to_owned());
+                PSGetPropertyDescription(&raw const key, &IPropertyDescription::IID, &raw mut told)
+                    .ok()?;
+                IPropertyDescription::from_raw(told)
+                    .GetGroupingRange()
+                    .ok()?
+            };
+            [PDGR_DISCRETE, PDGR_ENUMERATED]
+                .contains(&range)
+                .then_some(Groups {
+                    view,
+                    key,
+                    ascending: ascending.as_bool(),
+                })
+        }
+
+        /// What file `i` has for the property.
+        fn value(&self, i: i32) -> Option<PROPVARIANT> {
+            // SAFETY: live objects and a key that outlives the call.
+            unsafe {
+                let file: IShellItem2 = self.view.GetItem(i).ok()?;
+                file.GetProperty(&raw const self.key).ok()
             }
-            (!names.is_empty()).then_some(names)
+        }
+
+        fn cmp(&self, a: &PROPVARIANT, b: &PROPVARIANT) -> Ordering {
+            // SAFETY: two live values.
+            let by = unsafe { PropVariantCompareEx(a, b, PVCU_DEFAULT, PVCF_DEFAULT).cmp(&0) };
+            if self.ascending { by } else { by.reverse() }
         }
     }
 
