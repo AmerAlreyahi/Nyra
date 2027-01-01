@@ -78,6 +78,17 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
   with its own Undo; Ctrl/Cmd+Z puts back the last delete. The Viewer's deletes stay undoable after
   it closes. Undo all reads the OS trash once, however many files.
 
+### Changed
+- **Opening a photo from a folder steps through it in the folder's own order** (`docs/specs/image-viewer.md`): on Windows
+  the order of the open Explorer window (by date, size, type, grouped, up or down), on GNOME the order Files keeps for
+  that folder. Where no such window or order is found, by name, as before.
+- **The Undo list folds and unfolds:** its toasts slide out of the pill and back into it. Reduced motion: at once, as before.
+
+### Fixed
+- The Undo toast no longer takes the glass away from the info panel, the toolbar and the right-click menu.
+- A photo with a side over 2048 pixels (a 1:2 picture, a panorama, a long screenshot) is no longer cut up and out of place
+  when it is turned, and no dark line stands between its parts while it turns.
+
 ## [0.1.0] - 2026-12-16
 
 The first public release, on GitHub only (the Microsoft Store waits for 1.0.0). Nyra opens
