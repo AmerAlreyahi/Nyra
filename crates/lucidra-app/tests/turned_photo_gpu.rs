@@ -186,11 +186,25 @@ fn a_big_photo_is_whole_at_every_moment_of_a_turn() {
     let mut bad = Vec::new();
     for (w, h) in [(1800, 3600), (3600, 1800)] {
         for (ms, clockwise) in [(40, true), (90, true), (90, false), (160, true)] {
+            // (both at the same point of their turn, however long the click took to arrive: the
+            // moment where as much is left to turn)
+            let mut left = None;
             let mut at = |w: u32, h: u32| {
                 let mut s = viewer(w, h, picture(w, h), 0);
-                let start = Instant::now();
                 let _ = s.update(Message::Viewer(Msg::Rotate(clockwise)));
-                let _ = s.update(Message::Tick(start + Duration::from_millis(ms)));
+                let clicked = Instant::now();
+                let mut t = clicked + Duration::from_millis(ms);
+                let left = *left.get_or_insert(s.viewer.spin_at(t));
+                let (mut early, mut late) = (Duration::ZERO, Duration::from_secs(1));
+                while late - early > Duration::from_nanos(50) {
+                    let mid = (early + late) / 2;
+                    t = clicked + mid;
+                    match s.viewer.spin_at(t).abs() > left.abs() {
+                        true => early = mid,
+                        false => late = mid,
+                    }
+                }
+                let _ = s.update(Message::Tick(t));
                 assert!(s.viewer.spinning(s.now), "{ms} ms is half way");
                 s.viewer.chrome = false;
                 shot(&mut r, &s)
@@ -206,8 +220,7 @@ fn a_big_photo_is_whole_at_every_moment_of_a_turn() {
                     testing::write_png(&dir.join(name), fw, fh, px).unwrap();
                 }
             }
-            // (the two are turned a few microseconds apart: a step of the outer edge differs, and
-            // no more; a line between the pieces is some 300 pixels)
+            // (a line between the pieces is some 300 pixels)
             let seam = seams(&want, &got, fw as usize);
             if off > 0.005 || seam > 0 {
                 bad.push(format!(
