@@ -102,6 +102,26 @@ fn wrong(a: &[u8], b: &[u8]) -> f64 {
     off as f64 / a.len() as f64
 }
 
+/// The pixels well inside the picture `want` where `got` shows the page behind it: the line between
+/// two pieces that came apart.
+fn seams(want: &[u8], got: &[u8], width: usize) -> usize {
+    let (want, got) = (want.as_chunks::<4>().0, got.as_chunks::<4>().0);
+    // (the picture is brighter than this everywhere, the stage nowhere)
+    let stage = |p: &[u8; 4]| p[..3].iter().all(|c| *c < 60);
+    let inside = |i: usize| {
+        let around = [
+            i.wrapping_sub(3),
+            i + 3,
+            i.wrapping_sub(3 * width),
+            i + 3 * width,
+        ];
+        (around.iter()).all(|n| want.get(*n).is_some_and(|p| !stage(p)))
+    };
+    (0..want.len())
+        .filter(|i| stage(&got[*i]) && inside(*i))
+        .count()
+}
+
 /// Every quarter turn of a big photo is the photo turned: 1:2 (the owner's), 2:1, a side just past
 /// the piece size, both sides past it, and strips far longer than they are wide.
 #[test]
@@ -141,6 +161,57 @@ fn a_big_photo_turned_is_the_photo_turned() {
                 bad.push(format!(
                     "{w}x{h} turned {quarters}: {:.1}% off",
                     off * 100.0
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Half way through a turn, and seen in a mirror, a big photo's pieces still make one picture: the
+/// same as a smaller copy that is drawn whole.
+#[test]
+fn a_big_photo_is_whole_at_every_moment_of_a_turn() {
+    let Some(mut r) = gpu::renderer() else {
+        assert!(
+            std::env::var_os("LUCIDRA_REQUIRE_GPU").is_none(),
+            "LUCIDRA_REQUIRE_GPU: no wgpu adapter"
+        );
+        eprintln!("turned_photo_gpu: no wgpu adapter, skipped");
+        return;
+    };
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::motion::set_reduced(false);
+    let out = std::env::var_os("LUCIDRA_TURN_PNG").map(PathBuf::from);
+    let mut bad = Vec::new();
+    for (w, h) in [(1800, 3600), (3600, 1800)] {
+        for (ms, clockwise) in [(40, true), (90, true), (90, false), (160, true)] {
+            let mut at = |w: u32, h: u32| {
+                let mut s = viewer(w, h, picture(w, h), 0);
+                let start = Instant::now();
+                let _ = s.update(Message::Viewer(Msg::Rotate(clockwise)));
+                let _ = s.update(Message::Tick(start + Duration::from_millis(ms)));
+                assert!(s.viewer.spinning(s.now), "{ms} ms is half way");
+                s.viewer.chrome = false;
+                shot(&mut r, &s)
+            };
+            let (fw, fh, want) = at(w / 2, h / 2);
+            let (_, _, got) = at(w, h);
+            let off = wrong(&want, &got);
+            let empty = want[..4].repeat(want.len() / 4);
+            assert!(wrong(&want, &empty) > 0.2, "the photo is drawn");
+            if let Some(dir) = &out {
+                for (px, which) in [(&got, "pieces"), (&want, "whole")] {
+                    let name = format!("mid-{w}x{h}-{ms}-{clockwise}-{which}.png");
+                    testing::write_png(&dir.join(name), fw, fh, px).unwrap();
+                }
+            }
+            // (the two are turned a few microseconds apart: a step of the outer edge differs, and
+            // no more; a line between the pieces is some 300 pixels)
+            let seam = seams(&want, &got, fw as usize);
+            if off > 0.005 || seam > 0 {
+                bad.push(format!(
+                    "{w}x{h} at {ms} ms: {off:.4} off, {seam} in a line"
                 ));
             }
         }

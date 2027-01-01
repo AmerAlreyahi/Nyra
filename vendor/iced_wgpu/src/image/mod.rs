@@ -686,6 +686,9 @@ fn add_instances(
             let scaling_x = bounds.width / size.width as f32;
             let scaling_y = bounds.height / size.height as f32;
             let (sin, cos) = rotation.sin_cos();
+            // NYRA: snapped to whole pixels each by itself, tiles at a slant come apart (a dark line
+            // between them while a photo turns). Only a quarter turn has sides to snap.
+            let snap = snap && (sin.abs() < 1e-4 || cos.abs() < 1e-4);
 
             for fragment in fragments {
                 let allocation = &fragment.allocation;
