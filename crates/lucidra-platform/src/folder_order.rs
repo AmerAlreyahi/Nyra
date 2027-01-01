@@ -105,6 +105,7 @@ mod imp {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
+    use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
         CoUninitialize, IServiceProvider,
@@ -112,8 +113,9 @@ mod imp {
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        GPFIDL_DEFAULT, IFolderView, ILCombine, IPersistFolder2, IShellBrowser, IShellWindows,
-        SHGetPathFromIDListEx, SID_STopLevelBrowser, SVGIO_ALLVIEW, ShellWindows,
+        FVM_LIST, GPFIDL_DEFAULT, IFolderView, IFolderView2, ILCombine, IPersistFolder2,
+        IShellBrowser, IShellItemArray, IShellWindows, SHGetPathFromIDListEx, SID_STopLevelBrowser,
+        SIGDN_FILESYSPATH, SVGIO_ALLVIEW, SVGIO_FLAG_VIEWORDER, ShellWindows,
     };
     use windows_core::Interface;
 
@@ -190,18 +192,82 @@ mod imp {
             }
         }
         let (view, folder) = found?;
+        let grouped = grouped(&view);
         // SAFETY: plain flags on a live object.
         let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.ok()?;
-        let mut names = Vec::with_capacity(usize::try_from(count).ok()?);
+        let mut files = Vec::with_capacity(usize::try_from(count).ok()?);
         for i in 0..count {
             if Instant::now() > end {
                 return None;
             }
-            if let Some(path) = item(&view, &folder, i, &mut room) {
-                names.push(path.file_name()?.to_owned());
+            // SAFETY: a live object; the list is ours to free (`Id`).
+            let Ok(child) = (unsafe { view.Item(i) }).map(Id) else {
+                continue;
+            };
+            if let Some(path) = path(&folder, &child, &mut room) {
+                // SAFETY: a live object and a list that outlives the call.
+                let at = || unsafe { view.GetItemPosition(child.0) }.ok();
+                let at = grouped.then(at).flatten().map(|p| (p.y, p.x));
+                files.push((at, path.file_name()?.to_owned()));
             }
         }
-        (!names.is_empty()).then_some(names)
+        // (the items are numbered by the sort alone: a window in groups is read by where it
+        // draws them, or as it lists them where it does not say)
+        if grouped
+            && !by_place(&view, &mut files)
+            && let Some(names) = view_order(&view, end)
+        {
+            return Some(names);
+        }
+        (!files.is_empty()).then(|| files.into_iter().map(|(_, name)| name).collect())
+    }
+
+    /// Whether the window shows its files in groups.
+    fn grouped(view: &IFolderView) -> bool {
+        let mut key = PROPERTYKEY::default();
+        view.cast::<IFolderView2>().is_ok_and(|v| {
+            // SAFETY: a live object and a key that outlives the call.
+            unsafe { v.GetGroupBy(&raw mut key, None) }.is_ok()
+        }) && key != PROPERTYKEY::default()
+    }
+
+    /// `files` from the top down, each row from its start; `false` when the window does not tell
+    /// each one's own place, or fills columns (List).
+    fn by_place(view: &IFolderView, files: &mut [(Option<(i32, i32)>, OsString)]) -> bool {
+        // SAFETY: a call without arguments on a live object.
+        let mode = unsafe { view.GetCurrentViewMode() };
+        let places: std::collections::HashSet<_> = files.iter().filter_map(|(at, _)| *at).collect();
+        let told = places.len() == files.len() && mode.is_ok_and(|m| m.cast_signed() != FVM_LIST.0);
+        if told {
+            files.sort_by_key(|(at, _)| *at);
+        }
+        told
+    }
+
+    /// The names in the order the window says it shows them.
+    fn view_order(view: &IFolderView, end: Instant) -> Option<Vec<OsString>> {
+        // SAFETY: each call is on an object the one before gave; the names are the shell's own,
+        // ended by a zero, and freed once with the COM allocator.
+        unsafe {
+            let all: IShellItemArray = view.Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER).ok()?;
+            let mut names = Vec::new();
+            for i in 0..all.GetCount().ok()? {
+                if Instant::now() > end {
+                    return None;
+                }
+                // (not on a disk: no name here)
+                let Ok(name) = all
+                    .GetItemAt(i)
+                    .and_then(|f| f.GetDisplayName(SIGDN_FILESYSPATH))
+                else {
+                    continue;
+                };
+                let path = PathBuf::from(OsString::from_wide(name.as_wide()));
+                CoTaskMemFree(Some(name.0.cast_const().cast()));
+                names.push(path.file_name()?.to_owned());
+            }
+            (!names.is_empty()).then_some(names)
+        }
     }
 
     /// The view of Explorer's window `i` and the folder it is on.
@@ -220,17 +286,15 @@ mod imp {
     }
 
     fn focused(view: &IFolderView, folder: &Id, room: &mut [u16]) -> Option<PathBuf> {
-        // SAFETY: a call without arguments on a live object.
-        item(view, folder, unsafe { view.GetFocusedItem() }.ok()?, room)
+        // SAFETY: a live object; the list is ours to free (`Id`).
+        let child = unsafe { Id(view.Item(view.GetFocusedItem().ok()?).ok()?) };
+        path(folder, &child, room)
     }
 
-    /// The path of the view's item `i`.
-    fn item(view: &IFolderView, folder: &Id, i: i32, room: &mut [u16]) -> Option<PathBuf> {
-        // SAFETY: a live object; both lists are ours to free (`Id`), and a null one is no list.
-        let whole = unsafe {
-            let child = Id(view.Item(i).ok()?);
-            Id(ILCombine(Some(folder.0), Some(child.0)))
-        };
+    /// The path of the view's item `child`.
+    fn path(folder: &Id, child: &Id, room: &mut [u16]) -> Option<PathBuf> {
+        // SAFETY: two live lists; the new one is ours to free (`Id`), and a null one is no list.
+        let whole = Id(unsafe { ILCombine(Some(folder.0), Some(child.0)) });
         match whole.0.is_null() {
             true => None,
             false => whole.path(room),
