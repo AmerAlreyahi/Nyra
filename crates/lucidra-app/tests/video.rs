@@ -417,6 +417,62 @@ fn ac_pf_17_the_clock_as_a_field() {
     });
 }
 
+/// AC-BM-4 to AC-BM-7: the page with its moments, one being named, none yet, the two notes, and the flags with the
+/// preview's name.
+#[test]
+fn ac_bm_5_the_bookmarks_page_and_its_notes() {
+    use lucidra_app::video::{Marks, Msg, Noted};
+    use lucidra_core::bookmarks::Mark;
+    let mark = |at: f64, name: &str| Mark {
+        at,
+        name: name.to_owned(),
+    };
+    let some = move |s: &mut State| {
+        s.video.over.set(0, true);
+        s.video.test_marks(vec![
+            mark(754.0, "The harbour at dawn"),
+            mark(2467.0, ""),
+            mark(
+                4105.0,
+                "A name so long that it has to be cut before the end of its row",
+            ),
+        ]);
+        for (i, at) in [754.0, 4105.0].into_iter().enumerate() {
+            let slot = lucidra_library::seek::slot_at(at, DURATION);
+            let scene = [Scene::Beach, Scene::Mountains][i];
+            (s.video.seek).keep(slot, handle(scene, 160, 90, 31), 16.0 / 9.0);
+        }
+    };
+    check("page-marks", REVIEW, move |s, _| {
+        some(s);
+        s.video.menu = Some(Menu::Marks);
+        s.video.marks.over = Some(754.0);
+    });
+    check("page-marks-name", REVIEW, move |s, _| {
+        some(s);
+        let _ = s.update(Message::Video(Msg::Marks(Marks::Name(2467.0))));
+        let typed = "The storm".to_owned();
+        let _ = s.update(Message::Video(Msg::Marks(Marks::Typed(typed))));
+    });
+    check("page-marks-none", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Marks);
+    });
+    check("mark-added", REVIEW, move |s, _| {
+        some(s);
+        s.video.marks.note = Some((Noted::Added(2467.0), Instant::now()));
+    });
+    check("mark-removed", REVIEW, move |s, _| {
+        some(s);
+        let gone = mark(2467.0, "");
+        s.video.marks.note = Some((Noted::Removed(gone), Instant::now()));
+    });
+    check("mark-hovered", REVIEW, move |s, _| {
+        some(s);
+        s.video.hover = Some(754.0);
+    });
+}
+
 /// AC-PF-7, AC-PF-8, AC-PF-9: louder than the film, a picture saved, a link asked for.
 #[test]
 fn ac_pf_11_the_notes_and_the_link() {

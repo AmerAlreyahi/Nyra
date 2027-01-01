@@ -295,6 +295,7 @@ impl Video {
             Tune::PictureSaved(Some((path, small))) => {
                 let picture =
                     small.map(|p| lucidra_kit::upload::handle(p.width, p.height, p.pixels));
+                self.marks.note = None;
                 self.saved = Some(Saved {
                     path,
                     picture,

@@ -106,6 +106,8 @@ pub enum Menu {
     Output,
     Speakers,
     Second,
+    /// The moments kept in the film (docs/specs/bookmarks.md).
+    Marks,
     SubStyle,
 }
 
@@ -114,7 +116,7 @@ impl Menu {
     pub fn parent(self) -> Option<Menu> {
         match self {
             Menu::Subtitles | Menu::More => None,
-            Menu::Audio | Menu::VideoSize | Menu::Picture => Some(Menu::More),
+            Menu::Audio | Menu::VideoSize | Menu::Picture | Menu::Marks => Some(Menu::More),
             Menu::Equaliser | Menu::Output | Menu::Speakers => Some(Menu::Audio),
             Menu::Second | Menu::SubStyle => Some(Menu::Subtitles),
         }
@@ -206,6 +208,8 @@ pub enum Key {
     Hide,
     /// B: set A, set B, clear (AC-AB-1).
     AbLoop,
+    /// Shift+B: keep this moment (docs/specs/bookmarks.md).
+    Bookmark,
     /// Shift+L: toggle loop this video (AC-AB-3).
     LoopFile,
     /// Shift+S: the picture on screen as a file.
@@ -283,6 +287,7 @@ pub enum Msg {
     LoadSound,
     SoundPicked(Option<PathBuf>),
     GoTo(GoTo),
+    Marks(Marks),
     /// The window above the others, or among them again.
     OnTop,
     Fullscreen,
@@ -442,6 +447,8 @@ pub struct Video {
     pub turn: u8,
     /// The clock is a field, and this is in it.
     pub goto: Option<String>,
+    /// The moments kept in this film.
+    pub marks: Marking,
     /// The window is kept above the others while a film is open.
     pub on_top: bool,
     /// The note of a picture just saved.
@@ -545,6 +552,7 @@ impl Default for Video {
             outputs: Vec::new(),
             turn: 0,
             goto: None,
+            marks: Marking::default(),
             on_top: false,
             saved: None,
             prefs_done: false,
@@ -615,6 +623,7 @@ pub mod goto;
 mod info;
 mod keys;
 pub mod m3u;
+pub mod marks;
 mod open;
 pub mod page;
 pub mod playlist;
@@ -628,6 +637,7 @@ mod zoom_step;
 pub use self::events::on_event;
 use self::events::*;
 pub use self::goto::GoTo;
+pub use self::marks::{Marking, Marks, Noted};
 pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
 pub use self::tracks::label;
 use self::tracks::*;

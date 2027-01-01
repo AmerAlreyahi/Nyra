@@ -66,6 +66,7 @@ impl Video {
             outputs: std::mem::take(&mut self.outputs),
             second: self.second,
             on_top: self.on_top,
+            marks: self.marks.next(),
             ..Video::default()
         };
         // (a turn is the film's it was made for)
@@ -81,7 +82,10 @@ impl Video {
         let paused = self.resume.is_some();
         let task = self.load(at.unwrap_or(0.0).max(0.0), paused, settings);
         self.sync();
-        (Task::batch([task, self.window_min(true)]), fx)
+        (
+            Task::batch([task, self.load_marks(), self.window_min(true)]),
+            fx,
+        )
     }
 
     /// Loads the film into the engine, or makes the engine first.
@@ -194,6 +198,8 @@ impl Video {
 
     /// Remembers where the film was left (AC-VIDEO-9): part-way → its position; watched → none.
     pub(super) fn leave(&mut self, settings: &mut Settings, fx: &mut Effects) {
+        // (a name still being typed is kept: written by a thread of its own)
+        let _ = self.mark(Marks::Keep);
         let (Some(path), true) = (&self.path, self.shown) else {
             return;
         };
@@ -251,6 +257,7 @@ impl Video {
                 ..self.tune.clone()
             },
             hidden: self.hidden,
+            marks: self.marks.next(),
             generation,
             ..Video::default()
         };
@@ -273,6 +280,8 @@ impl Video {
             self.exit_zoom();
         } else if self.goto.is_some() {
             return self.update(Msg::GoTo(GoTo::Leave), settings);
+        } else if self.marks.naming.is_some() {
+            return self.update(Msg::Marks(Marks::Leave), settings);
         } else if self.menu.is_some() {
             self.menu = None;
         } else if self.resume_shown() {
@@ -355,7 +364,13 @@ impl Video {
         ) {
             self.last_move = Instant::now();
         }
+        // (another control was used: the name as it is typed)
+        let named = match self.marks.naming.is_some() && Self::ends_naming(&msg) {
+            true => self.mark(Marks::Keep),
+            false => Task::none(),
+        };
         let task = self.step(msg, settings, &mut fx);
+        let task = Task::batch([named, task, self.sync_marks()]);
         // a menu or the resume card went away under the pointer: its `on_exit` never comes, so
         // the hover is dropped here (the card's own area sends `on_enter` again on a move)
         if had.0 && self.menu.is_none() {

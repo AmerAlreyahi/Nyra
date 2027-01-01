@@ -359,6 +359,7 @@ fn scrubber<'a>(v: &Video, lift: f32) -> Scrubber<'a, Message> {
         .handle(true)
         .bright()
         .chapters(v.chapters.iter().map(|ch| ch.0))
+        .flags(v.marks.list.iter().map(|m| m.at as f32))
         .dragging(v.scrubbing)
         .lift(lift + p::PREVIEW_GAP)
         .on_seek(|t| vm(Msg::Seek(t)))
@@ -371,7 +372,12 @@ fn scrubber<'a>(v: &Video, lift: f32) -> Scrubber<'a, Message> {
         // (the picture of the hovered slot, else the nearest made, else the timecode alone)
         sc = sc.hover(Hover {
             at,
-            chapter: v.chapter_at(at).map(str::to_string),
+            // (on a flag: the bookmark's name)
+            chapter: match v.marks.flagged(at) {
+                Some(m) if !m.name.is_empty() => Some(m.name.clone()),
+                Some(_) => Some(crate::i18n::s().p_mark.to_string()),
+                None => v.chapter_at(at).map(str::to_string),
+            },
             thumb: v.seek_thumb(at),
         });
     }

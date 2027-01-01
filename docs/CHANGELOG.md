@@ -37,6 +37,9 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
   3g2 and songs like wma, ac3, dts, ape and dsf open now. Press the clock (or Ctrl+T) and type a time to go there; keep the
   window on top (T); add a sound file to a film; pick which speakers play (mono, one side, swapped); even out quiet voices
   and loud scenes; turn a picture that lies on its side (R).
+- **Bookmarks in a video** (`docs/specs/bookmarks.md`): Shift+B keeps the moment you are at. Each is a small flag on the
+  seek bar and a row in the player's menu, where you can name it, go to it or remove it. They stay on this computer, and
+  the video is never changed.
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

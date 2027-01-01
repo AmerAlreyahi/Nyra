@@ -116,7 +116,12 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     if alpha <= 0.0 {
         // (a menu shows the chrome; the stage alone has no glass to draw it on)
-        if menu.is_none() && sign.is_none() && !note_on_screen(state) && v.saved.is_none() {
+        if menu.is_none()
+            && sign.is_none()
+            && !note_on_screen(state)
+            && v.saved.is_none()
+            && v.marks.note.is_none()
+        {
             return stage;
         }
         let none = || Space::new().into();
@@ -126,6 +131,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 sign.unwrap_or_else(none),
                 volume_note(state, s),
                 saved_note(v, s),
+                super::video_marks::noted(v, s),
                 menu.unwrap_or_else(none)
             ]
             .width(Fill)
@@ -204,6 +210,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
     layers = layers.push(volume_note(state, s));
     layers = layers.push(saved_note(v, s));
+    layers = layers.push(super::video_marks::noted(v, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
@@ -595,6 +602,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_chapter, &["Ctrl", "←", "→"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
                     shortcut(s.p_go_to, &["Ctrl", "T"]),
+                    shortcut(s.p_mark_here, &["Shift", "B"]),
                     shortcut(s.k_p_step, &["P", "N"]),
                 ],
             );

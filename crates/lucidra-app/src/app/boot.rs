@@ -209,6 +209,8 @@ impl State {
             state.serving = crate::instance::serve(primary);
             state.primary = Some(primary.clone());
         }
+        state.video.marks.file =
+            (start.file.as_ref()).and_then(|_| lucidra_core::bookmarks::path());
         state.saver = start.file.map(|path| {
             Saver::spawn(
                 path,

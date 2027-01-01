@@ -971,13 +971,18 @@ pub fn load(path: &Path) -> (Settings, Found) {
     }
 }
 
-/// Writes `settings` to `path` atomically: a uniquely named temp file in the same folder
-/// (made if missing), flushed to disk, then renamed over `path`. On failure the temp file is
-/// removed and `path` is untouched.
+/// Writes `settings` to `path`, as [`write_private`] does.
 pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     let body = toml::to_string_pretty(settings).map_err(std::io::Error::other)?;
     let text =
         format!("# Nyra settings. A value that does not read falls back to its default.\n\n{body}");
+    write_private(path, &text)
+}
+
+/// Writes `text` to `path` atomically, for this user's eyes alone: a uniquely named temp file in the
+/// same folder (made if missing), flushed to disk, then renamed over `path`. On failure the temp file
+/// is removed and `path` is untouched.
+pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);

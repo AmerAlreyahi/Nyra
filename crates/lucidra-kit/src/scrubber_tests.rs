@@ -186,3 +186,66 @@ fn review_an_arrow_on_the_focused_bar_sends_the_release() {
     }
     assert_eq!(out, [M::Seek(30.0), M::Done(30.0)]);
 }
+
+/// AC-BM-6: a flag stands on the rail where its moment is, LTR and RTL; pointing near one, or pressing it, goes to
+/// its moment exactly, and a drag past one does not stop at it.
+#[test]
+fn ac_bm_6_flags_stand_on_the_rail_and_are_exact() {
+    use crate::testing::shot;
+    use iced::advanced::clipboard;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    for rtl in [false, true] {
+        let _d = dir::scope(rtl);
+        let plain = shot::render(Scrubber::<()>::new(100.0, 10.0).full(), 200, 40);
+        let bar = Scrubber::<()>::new(100.0, 10.0).flags([50.3]).full();
+        let with = shot::render(bar, 200, 40);
+        let changed: Vec<usize> = (0..200 * 40)
+            .filter(|i| plain[i * 4..i * 4 + 4] != with[i * 4..i * 4 + 4])
+            .map(|i| i % 200)
+            .collect();
+        assert!(!changed.is_empty(), "rtl {rtl}: a flag is drawn");
+        assert!(
+            changed.iter().all(|x| (95..=110).contains(x)),
+            "rtl {rtl}: at its moment only, {changed:?}"
+        );
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum M {
+        Hover(Option<f32>),
+        Seek(f32),
+        Done(f32),
+    }
+    let mut r = shot::renderer();
+    let view: Element<'_, M> = Scrubber::new(100.0, 10.0)
+        .flags([50.3])
+        .on_hover(M::Hover)
+        .on_seek(M::Seek)
+        .on_release(M::Done)
+        .full();
+    let mut ui = UserInterface::build(view, Size::new(200.0, 40.0), Cache::default(), &mut r);
+    let mut out = Vec::new();
+    let at = |x| mouse::Cursor::Available(Point::new(x, 20.0));
+    let moved = |x| {
+        Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::new(x, 20.0),
+        })
+    };
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let mut go = |e: Event, x: f32| {
+        out.clear();
+        let _ = ui.update(&[e], at(x), &mut r, &mut clipboard::Null, &mut out);
+        out.clone()
+    };
+    assert_eq!(go(moved(103.0), 103.0), [M::Hover(Some(50.3))]);
+    assert_eq!(go(press.clone(), 103.0), [M::Seek(50.3)]);
+    assert_eq!(go(release.clone(), 103.0), [M::Done(50.3)]);
+    assert!(!go(moved(130.0), 130.0).contains(&M::Hover(Some(50.3))));
+    go(press, 130.0);
+    let dragged = go(moved(103.0), 103.0);
+    assert!(
+        dragged.iter().all(|m| *m != M::Seek(50.3)),
+        "a drag is not caught: {dragged:?}"
+    );
+}
