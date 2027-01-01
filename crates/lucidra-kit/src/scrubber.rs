@@ -446,9 +446,10 @@ fn flag(r: &mut R, x: f32, foot: f32, fill: Color) {
     quad(r, body, fill, 0.0, None);
     let (steps, top) = (3, foot - notch);
     for i in 0..steps {
-        let (i, n) = (i as f32, steps as f32);
-        let leg = Size::new(w / 2.0 * (1.0 - (i + 0.5) / n), notch / n);
-        let y = top + i * notch / n;
+        // (each step of the notch is as wide as it is half way down it)
+        let (step, i) = (notch / steps as f32, i as f32);
+        let leg = Size::new(w / 2.0 - (i + 0.5) * step, step);
+        let y = top + i * step;
         quad(r, Rectangle::new(Point::new(left, y), leg), fill, 0.0, None);
         let right = Point::new(left + w - leg.width, y);
         quad(r, Rectangle::new(right, leg), fill, 0.0, None);
