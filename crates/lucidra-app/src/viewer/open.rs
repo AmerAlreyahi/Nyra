@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Opening and closing: the folder, the list, the cover, and `update`.
 
+use lucidra_platform::folder_order;
+
 use super::*;
 
 impl Viewer {
@@ -54,9 +56,12 @@ impl Viewer {
         self.index = 0;
         let list = Task::perform(
             crate::jobs::blocking("lucidra-viewer-job", move || {
-                folder::images_in(&dir)
-                    .map(|files| Siblings { files, index: 0 })
-                    .map_err(|e| e.to_string())
+                let mut files = folder::images_in(&dir).map_err(|e| e.to_string())?;
+                // (as its window shows it, AC-VIEW-2)
+                if let Some(order) = folder_order::of(&dir, None) {
+                    folder::arrange(&mut files, &order);
+                }
+                Ok(Siblings { files, index: 0 })
             }),
             move |r| Msg::Listed(opened, r.unwrap_or_else(|| Err("no thread".into()))),
         );
@@ -126,7 +131,10 @@ impl Viewer {
         let decode = self.want();
         let list = Task::perform(
             crate::jobs::blocking("lucidra-viewer-job", move || {
-                folder::siblings(&path).map_err(|e| e.to_string())
+                let found = folder::siblings(&path).map_err(|e| e.to_string())?;
+                // (as the window it was opened from shows it, AC-VIEW-2)
+                let order = path.parent().and_then(|d| folder_order::of(d, Some(&path)));
+                Ok(found.arranged(order.as_ref()))
             }),
             move |r| Msg::Listed(opened, r.unwrap_or_else(|| Err("no thread".into()))),
         );

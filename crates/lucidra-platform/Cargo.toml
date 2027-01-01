@@ -133,6 +133,9 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_SystemServices",
+    # the order an Explorer window lists its folder in (`folder_order.rs`): the declarations only
+    "Win32_System_Variant",
+    "Win32_UI_Shell_Common",
     # waking the graphics card at the start (`gpu.rs`): the declarations only
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D12",

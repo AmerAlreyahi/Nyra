@@ -9,6 +9,7 @@ pub mod film_file;
 pub mod folder_art;
 #[cfg(test)]
 mod folder_art_tests;
+pub mod folder_order;
 pub mod folders;
 pub mod helper;
 pub mod loader;
