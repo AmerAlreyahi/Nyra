@@ -121,6 +121,7 @@ windows-sys = { version = "0.52", default-features = false, features = [
 # only the shell and COM declarations (a few hundred lines of generated code, no new dependency
 # of its own). MIT OR Apache-2.0.
 windows = { version = "0.62", default-features = false, features = [
+    "Win32_UI_Accessibility",
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_Shell",

@@ -89,55 +89,92 @@ fn sort(view: &IFolderView2, key: PROPERTYKEY, direction: SORTDIRECTION) {
 }
 
 
+use windows::Win32::System::Variant::VT_I4;
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::Shell::{ICategorizer, ICategoryProvider, IShellFolder, CATEGORY_INFO, CATSORT_DEFAULT, SVGIO_ALLVIEW};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::Foundation::HWND;
 const DATE: PROPERTYKEY = PROPERTYKEY { fmtid: STORAGE, pid: 14 };
-fn tell(what: &str, dir: &Path, view: &IFolderView2) {
-    let from = Instant::now();
-    let mut last = String::new();
-    while from.elapsed() < Duration::from_secs(4) {
-        let (mut key, mut up) = (PROPERTYKEY::default(), windows_core::BOOL::default());
-        let asked = unsafe { view.GetGroupBy(&raw mut key, Some(&raw mut up)) };
-        let mut by = [SORTCOLUMN::default()];
-        let s = unsafe { view.GetSortColumns(&mut by) };
-        let mode = unsafe { view.GetCurrentViewMode() };
-        let now = format!("group {:?} pid {} up {} | sort {:?} pid {} dir {} | mode {:?} | {:?}",
-            asked.is_ok(), key.pid, up.as_bool(), s.is_ok(), by[0].propkey.pid, by[0].direction.0, mode.ok(), names(dir, None));
-        if now != last {
-            println!("PROBE {what} @{}ms: {now}", from.elapsed().as_millis());
-            last = now;
+fn kind(k: &PROPERTYKEY) -> &'static str { match k.pid { 12 => "size", 4 => "type", 10 => "name", 14 => "date", _ => "none" } }
+/// What is drawn, from the accessibility tree.
+fn drawn(ui: &IUIAutomation, hwnd: HWND) -> windows_core::Result<String> {
+    unsafe {
+        let root = ui.ElementFromHandle(hwnd)?;
+        let item = ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ListItemControlTypeId.0))?;
+        let group = ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_GroupControlTypeId.0))?;
+        let all = root.FindAll(TreeScope_Descendants, &ui.CreateOrCondition(&item, &group)?)?;
+        let mut out = Vec::new();
+        for i in 0..all.Length()? {
+            let e = all.GetElement(i)?;
+            let n = e.CurrentName()?.to_string();
+            if e.CurrentControlType()? == UIA_GroupControlTypeId { if n.contains('(') || n.len() < 40 { out.push(format!("[{n}]")) } } else {
+                let r = e.CurrentBoundingRectangle()?;
+                out.push(format!("{n}@{},{}", r.left, r.top));
+            }
         }
-        std::thread::sleep(Duration::from_millis(150));
+        Ok(out.join(" "))
+    }
+}
+fn groups(view: &IFolderView2, key: &PROPERTYKEY) -> windows_core::Result<String> {
+    unsafe {
+        let folder: IShellFolder = view.GetFolder()?;
+        let provider: ICategoryProvider = folder.CreateViewObject(HWND::default())?;
+        let id = provider.GetCategoryForSCID(key)?;
+        let by: ICategorizer = provider.CreateCategory(&id)?;
+        let mut out = Vec::new();
+        let mut ids = Vec::new();
+        for i in 0..view.ItemCount(SVGIO_ALLVIEW)? {
+            let child: *const ITEMIDLIST = view.Item(i)?;
+            let mut got = 0u32;
+            by.GetCategory(1, &raw const child, &raw mut got)?;
+            let mut info = CATEGORY_INFO::default();
+            let named = by.GetCategoryInfo(got, &raw mut info).is_ok();
+            let end = info.wszName.iter().position(|c| *c == 0).unwrap_or(0);
+            let cmp: Vec<i32> = ids.iter().map(|other| {
+                let r = (Interface::vtable(&by).CompareCategory)(Interface::as_raw(&by), CATSORT_DEFAULT, got, *other);
+                i32::from((r.0 & 0xffff) as i16)
+            }).collect();
+            ids.push(got);
+            out.push(format!("{got}:{named}:{}:{cmp:?}", String::from_utf16_lossy(&info.wszName[..end])));
+        }
+        Ok(out.join(" "))
     }
 }
 #[test]
 fn probe() {
+    let _ = VT_I4;
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
     let dir = std::env::temp_dir().join(format!("nyra-probe-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, size) in [("a.png", 300), ("b.jpg", 100_000), ("c.png", 20_000), ("d.jpg", 5)] {
-        std::fs::write(dir.join(name), vec![0u8; size]).unwrap();
+    for (name, size, days) in [("a.png", 300, 0), ("b.jpg", 100_000, 800), ("c.png", 20_000, 40), ("d.jpg", 5, 0), ("m.png", 200_000, 800), ("z.jpg", 50, 41)] {
+        let p = dir.join(name);
+        std::fs::write(&p, vec![0u8; size]).unwrap();
+        let t = std::time::SystemTime::now() - Duration::from_secs(days * 86400 + size as u64);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
     }
     std::process::Command::new("explorer.exe").arg(&dir).spawn().unwrap();
     let end = Instant::now() + Duration::from_secs(40);
-    let (view, _b) = loop {
+    let (view, b) = loop {
         if let Some(w) = window(&dir) { break w; }
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(300));
     };
     std::thread::sleep(Duration::from_secs(1));
-    let group = |k: &PROPERTYKEY, up: bool| println!("PROBE set group pid {} {up}: {:?}", k.pid, unsafe { view.SetGroupBy(k, up) });
-    let mode = |m: i32| println!("PROBE set mode {m}: {:?}", unsafe { view.SetCurrentViewMode(m.cast_unsigned()) });
-    tell("start", &dir, &view);
-    for m in [FVM_DETAILS.0, FVM_LIST.0, FVM_ICON.0, FVM_TILE.0] {
-        mode(m);
-        sort(&view, NAME, SORT_ASCENDING); group(&TYPE, true); tell("type up, by name", &dir, &view);
-        group(&TYPE, false); tell("type down", &dir, &view);
-        sort(&view, SIZE, SORT_DESCENDING); group(&SIZE, false); tell("sort size, group size down at once", &dir, &view);
-        group(&SIZE, false); tell("group size down again", &dir, &view);
-        group(&SIZE, true); tell("group size up", &dir, &view);
-        group(&DATE, false); tell("group date down", &dir, &view);
-        group(&PROPERTYKEY::default(), true); tell("no groups", &dir, &view);
-        group(&SIZE, false); tell("size down from no groups", &dir, &view);
-        group(&PROPERTYKEY::default(), true);
+    let hwnd = HWND(unsafe { b.HWND() }.unwrap().0 as *mut _);
+    let ui: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL) }.unwrap();
+    unsafe { view.SetCurrentViewMode(FVM_DETAILS.0.cast_unsigned()) }.unwrap();
+    let _ = (FVM_ICON, FVM_LIST, FVM_TILE, wait_for);
+    for by in [(NAME, SORT_ASCENDING), (SIZE, SORT_DESCENDING), (DATE, SORT_DESCENDING), (TYPE, SORT_ASCENDING)] {
+        sort(&view, by.0, by.1);
+        for key in [SIZE, DATE, NAME, TYPE, PROPERTYKEY::default()] {
+            for up in [true, false] {
+                unsafe { view.SetGroupBy(&key, up) }.unwrap();
+                std::thread::sleep(Duration::from_millis(900));
+                println!("PROBE sort {} {} group {} up {up}: nyra {:?}", kind(&by.0), by.1.0, kind(&key), names(&dir, None).join(" "));
+                println!("PROBE    drawn {:?}", drawn(&ui, hwnd));
+                if up && by.0 == NAME { println!("PROBE    groups {:?}", groups(&view, &key)); }
+            }
+        }
     }
-    let _ = unsafe { _b.Quit() };
+    let _ = unsafe { b.Quit() };
 }
