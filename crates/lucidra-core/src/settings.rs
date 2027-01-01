@@ -681,6 +681,9 @@ pub struct Video {
     pub even: bool,
     #[serde(deserialize_with = "lenient_true")]
     pub smooth: bool,
+    /// Where a part cut from a film goes (empty: Videos › Nyra; docs/specs/cut-convert.md).
+    #[serde(deserialize_with = "lenient")]
+    pub clips: std::path::PathBuf,
     /// Settings › Player › Remember links (docs/specs/links.md).
     #[serde(deserialize_with = "lenient_true")]
     pub keep_links: bool,
@@ -705,6 +708,7 @@ impl Default for Video {
             audio_device: String::new(),
             even: false,
             smooth: true,
+            clips: Default::default(),
             keep_links: true,
             links: Vec::new(),
         }

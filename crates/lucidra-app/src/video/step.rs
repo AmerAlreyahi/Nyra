@@ -70,7 +70,11 @@ impl Video {
         }
         let shown_h = (area.width * vh / vw).min(area.height);
         let bar = (area.height - shown_h) / 2.0;
-        let over = (SUB_LIFT - bar).max(0.0);
+        let controls = match self.cutting() {
+            true => 2.0 * 16.0 + crate::view::video_cut::HEIGHT,
+            false => SUB_LIFT,
+        };
+        let over = (controls - bar).max(0.0);
         let percent = 100.0 - over * 100.0 / shown_h.max(1.0);
         (percent.round().clamp(0.0, 100.0)) as u32
     }
@@ -98,7 +102,16 @@ impl Video {
         {
             let _ = self.go_to(GoTo::Leave);
         }
+        if self.cutting() {
+            match msg {
+                // (another menu belongs to the controls: they are back)
+                Msg::Menu(m) if m != Menu::Copy => self.cut.open = None,
+                Msg::Menu(_) | Msg::Key(_) | Msg::PlayPause => self.type_kept(),
+                _ => {}
+            }
+        }
         match msg {
+            Msg::Menu(Menu::Copy) if !self.cutting() => {}
             Msg::Started(generation, made) => {
                 if generation != self.generation {
                     return Task::none(); // a closed Player's engine: dropped here
@@ -254,6 +267,7 @@ impl Video {
             Msg::SoundPicked(_) => {}
             Msg::GoTo(to) => return self.go_to(to),
             Msg::Marks(m) => return self.mark(m),
+            Msg::Cut(m) => return self.cut(m, settings, fx),
             Msg::OnTop => return self.set_on_top(!self.on_top),
             Msg::Hide => self.toggle_chrome(),
             Msg::SubDelay(later) => {
@@ -281,6 +295,7 @@ impl Video {
             Msg::Collapse => {
                 self.menu = None;
                 self.goto = None;
+                self.cut.open = None;
                 self.hover = None;
                 let _ = self.seek_hover(None);
                 self.scrubbing = false;

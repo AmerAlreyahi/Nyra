@@ -261,6 +261,12 @@ impl Video {
 
     /// After every message: a name is kept when something else is used, and the page's pictures are made.
     pub(super) fn sync_marks(&mut self) -> Task<Msg> {
+        if self.failure.is_some() {
+            self.cut.open = None;
+        }
+        if !self.cutting() && self.menu == Some(Menu::Copy) {
+            self.menu = None;
+        }
         let open = self.menu == Some(Menu::Marks) && self.covers();
         let kept = match open {
             true => Task::none(),
@@ -271,7 +277,7 @@ impl Video {
         }
         let at = match open {
             true => self.marks.list.iter().map(|m| m.at as f32).collect(),
-            false => Vec::new(),
+            false => self.strip(),
         };
         Task::batch([kept, self.seek_page(at)])
     }

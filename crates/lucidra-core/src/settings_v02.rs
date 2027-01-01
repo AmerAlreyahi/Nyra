@@ -190,6 +190,7 @@ impl Settings {
             audio_device,
             even,
             smooth,
+            clips: _,
             keep_links,
             links: _,
         } = video;

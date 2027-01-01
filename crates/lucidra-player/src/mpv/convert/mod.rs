@@ -337,7 +337,8 @@ fn encode_options(job: &Job, film: &About) -> Result<Options, Fail> {
     let mut o: Options = vec![
         (c"o", path_c(&job.out)),
         (c"pause", c"no".into()),
-        (c"idle", c"no".into()),
+        // (waits for the one film and ends after it: with "no" it could end before the film was handed over)
+        (c"idle", c"once".into()),
         (c"keep-open", c"no".into()),
         (c"hr-seek", c"yes".into()),
         (c"vd-lavc-threads", c"0".into()),
@@ -401,7 +402,7 @@ fn encode_options(job: &Job, film: &About) -> Result<Options, Fail> {
         o.push((c"sub-delay", cstring(&format!("{:.3}", subs.delay))));
         o.push((c"sub-scale", cstring(&format!("{:.3}", subs.scale))));
     }
-    if job.turns % 4 != 0 {
+    if !job.turns.is_multiple_of(4) {
         let by = u32::from(job.turns % 4) * 90;
         o.push((c"video-rotate", cstring(&by.to_string())));
     }

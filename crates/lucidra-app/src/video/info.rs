@@ -104,6 +104,7 @@ impl Video {
             && self.menu.is_none()
             && self.goto.is_none()
             && self.marks.naming.is_none()
+            && !self.cutting()
             && self.resume.is_none()
             && !self.scrubbing
             && !self.dialog

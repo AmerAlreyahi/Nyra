@@ -26,6 +26,7 @@ use super::video_zoom::zoom_pill;
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
+use crate::video::tune::Wrote;
 use crate::video::{Failure, Msg, Tune, Video, region};
 use lucidra_kit::anim::Edge;
 
@@ -160,10 +161,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ride(alpha, Edge::Top, || container(top_bar(state, s))
             .align_top(Fill)
             .into()),
-        ride(alpha, Edge::Bottom, || bottom_of(
-            state,
-            video_bar::bar(v, state, s)
-        )),
+        ride(alpha, Edge::Bottom, || match v.cutting() {
+            true => super::video_cut::layer(v, state, s),
+            false => bottom_of(state, video_bar::bar(v, state, s)),
+        }),
         // (the zoom pill: a plain fade, hidden with the chrome, AC-VZ-3; never while the volume note
         // is on screen, its way out included: one label at a time, owner 2026-12-23)
         faded(
@@ -287,10 +288,19 @@ fn saved_note<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
             .into(),
         None => Space::new().width(4).into(),
     };
+    let what = match saved.what {
+        Wrote::Picture => s.p_picture_saved,
+        Wrote::Clip => s.cv_clip_saved,
+        Wrote::Sound => s.cv_sound_saved,
+    };
+    let place = match saved.what {
+        Wrote::Picture => format!("{} › Nyra", s.f_pictures),
+        _ => crate::video::cut::place_words(saved.path.parent().unwrap_or(&saved.path)),
+    };
     let note = media::chrome_dark(move || {
         let words = column![
-            text::text(Role::ROW_TITLE, s.p_picture_saved).color(c().text),
-            text::own(Role::META, format!("{} › Nyra", s.f_pictures)).color(c().text_sub),
+            text::text(Role::ROW_TITLE, what).color(c().text),
+            text::own(Role::META, place).color(c().text_sub),
         ]
         .spacing(2)
         .align_x(dir::start());
@@ -603,6 +613,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_ends, &["Home", "End"]),
                     shortcut(s.p_go_to, &["Ctrl", "T"]),
                     shortcut(s.p_mark_here, &["Shift", "B"]),
+                    shortcut(s.cv_menu, &["X"]),
                     shortcut(s.k_p_step, &["P", "N"]),
                 ],
             );

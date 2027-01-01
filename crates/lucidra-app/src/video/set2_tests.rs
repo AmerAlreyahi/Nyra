@@ -52,6 +52,7 @@ fn track(kind: TrackKind, id: i64, lang: &str) -> Track {
         codec: None,
         channels: None,
         external: false,
+        file: None,
         selected: false,
     }
 }

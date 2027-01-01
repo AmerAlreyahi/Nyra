@@ -173,6 +173,12 @@ impl Video {
                 }
                 return Task::none();
             }
+            Key::Mini if self.cutting() => Msg::Cut(Cut::Here(cut::End::Start)),
+            Key::CutEnd if self.cutting() => Msg::Cut(Cut::Here(cut::End::Stop)),
+            Key::CutEnd => return Task::none(),
+            Key::Cut => Msg::Cut(Cut::Toggle),
+            // (these belong to the controls the cutting bar stands in for)
+            Key::AudioMenu | Key::GoTo if self.cutting() => return Task::none(),
             Key::Mini => Msg::Collapse,
             Key::AudioMenu => {
                 self.show_chrome();

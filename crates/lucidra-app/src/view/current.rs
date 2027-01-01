@@ -371,20 +371,30 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
         }
     }
     if let Some(t) = &state.current.toast {
-        layers.push(
-            container(toast::with_action(
+        let corner = lucidra_kit::tokens::radius::WINDOW;
+        let act = match &t.what {
+            crate::current::Stopped::Nothing => None,
+            crate::current::Stopped::Wrote(_) => Some(s.act_show),
+            _ => Some(s.fp_resume),
+        };
+        let words = match act {
+            Some(act) => toast::with_action(
                 &t.label,
                 toast::Tone::Neutral,
-                lucidra_kit::tokens::radius::WINDOW,
-                s.fp_resume,
+                corner,
+                act,
                 Message::Current(Msg::Resume),
-            ))
-            .width(Fill)
-            .height(Fill)
-            .center_x(Fill)
-            .align_bottom(Fill)
-            .padding(Padding::ZERO.bottom(fp::INSET))
-            .into(),
+            ),
+            None => toast::toast(t.label.as_str(), toast::Tone::Error, corner),
+        };
+        layers.push(
+            container(words)
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(Padding::ZERO.bottom(fp::INSET))
+                .into(),
         );
     }
     // (glass over the library: the layer frosts a snapshot of the window, retaken when the page

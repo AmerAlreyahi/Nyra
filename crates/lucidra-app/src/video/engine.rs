@@ -109,8 +109,10 @@ impl Video {
                 self.show_chrome();
                 // the next film of the folder follows after the card's 5 s (AC-NV-2)
                 // (never from a file to a link by itself: that is the user's to open, AC-PF-9)
-                let next = (self.list.next())
-                    .is_some_and(|n| self.online() || !lucidra_core::film::is_link(&n.path));
+                // (nor while a part of this film is being chosen)
+                let next = !self.cutting()
+                    && (self.list.next())
+                        .is_some_and(|n| self.online() || !lucidra_core::film::is_link(&n.path));
                 self.next_card = (settings.player.autoplay_next && next).then(Instant::now);
                 if self.cpu_stale {
                     self.cpu_frame(true);
@@ -298,7 +300,7 @@ impl Video {
     /// report plus the time since at the film's speed (in tenths of a second).
     // ponytail: never more than one report's gap, so a buffering film is at most 1 s of wall
     // time ahead; observe mpv's cache state if that shows.
-    pub(super) fn position_now(&self) -> f64 {
+    pub fn position_now(&self) -> f64 {
         let since = match self.position_at {
             Some(at) if self.playing() => (at.elapsed().as_millis() / 100).min(10) as f64 / 10.0,
             _ => 0.0,

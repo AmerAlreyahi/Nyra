@@ -40,6 +40,10 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 - **Bookmarks in a video** (`docs/specs/bookmarks.md`): Shift+B keeps the moment you are at. Each is a small flag on the
   seek bar and a row in the player's menu, where you can name it, go to it or remove it. They stay on this computer, and
   the video is never changed.
+- **Cut or convert a video** (`docs/specs/cut-convert.md`): press X (or "Cut or convert…" in the player's menu), drag the
+  two ends over the film's pictures, type the times or press I and O, and save a copy: in the same quality (quick, nothing
+  is lost), smaller, as MP3 or M4A, or as a GIF. The size is shown before you save. The film plays on meanwhile, and the
+  original is never changed. Copies go to Videos › Nyra, or a folder you pick.
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

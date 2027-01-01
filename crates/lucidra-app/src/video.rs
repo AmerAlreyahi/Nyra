@@ -108,6 +108,8 @@ pub enum Menu {
     Second,
     /// The moments kept in the film (docs/specs/bookmarks.md).
     Marks,
+    /// "Save a copy", over the cutting bar.
+    Copy,
     SubStyle,
 }
 
@@ -115,7 +117,7 @@ impl Menu {
     /// The page this one was opened from (`None`: a button of the bar).
     pub fn parent(self) -> Option<Menu> {
         match self {
-            Menu::Subtitles | Menu::More => None,
+            Menu::Subtitles | Menu::More | Menu::Copy => None,
             Menu::Audio | Menu::VideoSize | Menu::Picture | Menu::Marks => Some(Menu::More),
             Menu::Equaliser | Menu::Output | Menu::Speakers => Some(Menu::Audio),
             Menu::Second | Menu::SubStyle => Some(Menu::Subtitles),
@@ -199,8 +201,11 @@ pub enum Key {
     },
     /// 0–9: that many tenths into the film.
     Tenth(u8),
-    /// I: the small floating player.
+    /// I: the small floating player (over the cutting bar: the part starts here).
     Mini,
+    /// X: the cutting bar; O in it: the part ends here.
+    Cut,
+    CutEnd,
     NextSubtitle,
     AudioMenu,
     Fullscreen,
@@ -288,6 +293,7 @@ pub enum Msg {
     SoundPicked(Option<PathBuf>),
     GoTo(GoTo),
     Marks(Marks),
+    Cut(Cut),
     /// The window above the others, or among them again.
     OnTop,
     Fullscreen,
@@ -349,6 +355,8 @@ pub struct Effects {
     pub save: bool,
     /// This film was watched to its end.
     pub seen: Option<PathBuf>,
+    /// A copy was written while the Player does not cover the window (or why not): a toast says so.
+    pub wrote: Option<Result<(tune::Wrote, PathBuf), &'static str>>,
 }
 
 pub struct Video {
@@ -449,6 +457,8 @@ pub struct Video {
     pub goto: Option<String>,
     /// The moments kept in this film.
     pub marks: Marking,
+    /// The part being cut, and the copy on its way.
+    pub cut: Cutting,
     /// The window is kept above the others while a film is open.
     pub on_top: bool,
     /// The note of a picture just saved.
@@ -553,6 +563,7 @@ impl Default for Video {
             turn: 0,
             goto: None,
             marks: Marking::default(),
+            cut: Cutting::default(),
             on_top: false,
             saved: None,
             prefs_done: false,
@@ -617,6 +628,7 @@ pub(crate) fn key(path: &Path) -> String {
 
 // One part of the video Player per file (ADR 0019); the children see this file's items and imports.
 pub mod abloop;
+pub mod cut;
 mod engine;
 mod events;
 pub mod goto;
@@ -634,6 +646,7 @@ pub mod tune;
 pub mod zoom;
 mod zoom_step;
 
+pub use self::cut::{Cut, Cutting};
 pub use self::events::on_event;
 use self::events::*;
 pub use self::goto::GoTo;

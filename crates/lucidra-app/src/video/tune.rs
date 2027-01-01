@@ -129,12 +129,32 @@ impl Tuned {
     }
 }
 
-/// A picture just saved, on its note for a moment.
+/// What was written from the film.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrote {
+    Picture,
+    Clip,
+    Sound,
+}
+
+/// A file just written from the film, on its note for a moment.
 #[derive(Debug, Clone)]
 pub struct Saved {
+    pub what: Wrote,
     pub path: PathBuf,
     pub picture: Option<Handle>,
     since: Instant,
+}
+
+impl Saved {
+    pub(super) fn new(what: Wrote, path: PathBuf, picture: Option<Handle>) -> Saved {
+        Saved {
+            what,
+            path,
+            picture,
+            since: Instant::now(),
+        }
+    }
 }
 
 /// `v` a step of `by` on, on the step's grid, within ±`max` (no drift from adding).
@@ -296,11 +316,7 @@ impl Video {
                 let picture =
                     small.map(|p| lucidra_kit::upload::handle(p.width, p.height, p.pixels));
                 self.marks.note = None;
-                self.saved = Some(Saved {
-                    path,
-                    picture,
-                    since: Instant::now(),
-                });
+                self.saved = Some(Saved::new(Wrote::Picture, path, picture));
             }
             Tune::ShowPicture => {
                 if let Some(saved) = self.saved.take() {
@@ -366,16 +382,26 @@ impl Video {
     /// Goldens: a picture was saved just now.
     #[doc(hidden)]
     pub fn test_saved(&mut self, picture: Handle) {
-        self.saved = Some(Saved {
-            path: "/home/me/Pictures/Nyra/a.png".into(),
-            picture: Some(picture),
-            since: Instant::now(),
-        });
+        let path = "/home/me/Pictures/Nyra/a.png".into();
+        self.saved = Some(Saved::new(Wrote::Picture, path, Some(picture)));
     }
 }
 
 /// "The Coast Road 0-41-07": the film's name, as every system allows it in a file's name, and the time.
 pub(super) fn picture_name(title: &str, at: f64) -> String {
+    format!("{} {}", file_name(title), clock(at))
+        .trim_start()
+        .to_string()
+}
+
+/// "0-41-07".
+pub(super) fn clock(at: f64) -> String {
+    let t = at.max(0.0) as u64;
+    format!("{}-{:02}-{:02}", t / 3600, t / 60 % 60, t % 60)
+}
+
+/// A film's name as every system allows it in a file's name.
+pub(super) fn file_name(title: &str) -> String {
     let title: String = title
         .chars()
         .map(|c| match c {
@@ -385,11 +411,7 @@ pub(super) fn picture_name(title: &str, at: f64) -> String {
         })
         .take(100)
         .collect();
-    let t = at.max(0.0) as u64;
-    let time = format!("{}-{:02}-{:02}", t / 3600, t / 60 % 60, t % 60);
-    format!("{} {time}", title.trim_matches([' ', '.']))
-        .trim_start()
-        .to_string()
+    title.trim_matches([' ', '.']).to_string()
 }
 
 /// `name`.png in Pictures › Nyra (made when missing), numbered when that is taken.
