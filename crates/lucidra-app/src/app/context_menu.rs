@@ -280,6 +280,10 @@ impl State {
             (Place::ViewerImage, Action::FullScreen) => self.viewer_msg(viewer::Msg::Fullscreen),
             (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
             (Place::ViewerImage, Action::HideControls) => self.viewer_msg(viewer::Msg::Zen),
+            (Place::VideoStage, Action::ShowInFolder) => {
+                file_job(self.video.local().map(Into::into), false)
+            }
+            (Place::VideoStage, Action::MoveToTrash) => self.trash_film(),
             (Place::VideoStage, Action::HideControls) => self.video_msg(video::Msg::Hide),
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
                 file_job(self.viewer.current().cloned(), false)

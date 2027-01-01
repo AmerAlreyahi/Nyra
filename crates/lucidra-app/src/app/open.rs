@@ -170,6 +170,9 @@ impl State {
         {
             return task;
         }
+        if matches!(msg, video::Msg::Key(video::Key::Trash)) {
+            return self.trash_film();
+        }
         self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         let before = (self.settings.player.volume, self.settings.player.muted);
         let (task, fx) = self.video.update(msg, &mut self.settings);
@@ -184,6 +187,19 @@ impl State {
             self.library.film_seen(&path);
         }
         Task::batch([task.map(Message::Video), self.follow_link()])
+    }
+
+    /// Move to Trash on the video the Player shows (its menu, Del; docs/specs/trash-rename.md
+    /// AC-TR-6): the same card, Undo and record as everywhere. A link or a server's has no file here.
+    pub(super) fn trash_film(&mut self) -> Task<Message> {
+        let Some(path) = self.video.local().map(std::path::Path::to_path_buf) else {
+            return Task::none();
+        };
+        let files = vec![self.target_of(path, 0)];
+        self.ask_trash(crate::select::Ask {
+            files,
+            viewer: false,
+        })
     }
 
     /// A message for the player; what it asks of the app (save, show an error) is done here.

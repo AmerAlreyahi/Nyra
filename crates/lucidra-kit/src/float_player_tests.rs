@@ -91,6 +91,55 @@ fn review_play_pause_has_no_visible_tooltip() {
     );
 }
 
+/// A card whose picture is not there keeps its room: the row stays at the card's foot (it jumped
+/// to the top of an empty card as the film's card left; owner 2027-01-01).
+#[test]
+fn owner_2027_01_01_a_card_without_its_picture_keeps_its_row_at_the_foot() {
+    use crate::testing::{self, Direction, ThemeId};
+    let shot = |picture: bool| {
+        let card = || {
+            let picture: Option<Element<'_, ()>> = match picture {
+                true => Some(Space::new().into()),
+                false => None,
+            };
+            float_player(
+                FloatPlayer {
+                    size: Size::Card,
+                    art: None,
+                    picture,
+                    title: "Glass Harbour",
+                    byline: "Nadia Saleh",
+                    playing: true,
+                    siblings: (true, true),
+                    scrub: crate::scrubber::Scrubber::new(1.0, 0.5),
+                    words: Words {
+                        previous: "Previous",
+                        play: "Play",
+                        pause: "Pause",
+                        next: "Next",
+                        expand: "Open player",
+                        stop: "Stop",
+                    },
+                    width: WIDTH,
+                    picture_h: PICTURE.1,
+                    close: 0.0,
+                },
+                |_| (),
+            )
+        };
+        let size = iced::Size::new(WIDTH, CARD_H);
+        testing::render_rgba(card, size, 1.0, ThemeId::Sapphire, Direction::Ltr).2
+    };
+    let (with, without) = (shot(true), shot(false));
+    // the row under the picture is the same, to the pixel
+    let row = (WIDTH as usize * 4) * (PICTURE_INSET + PICTURE.1 + 1.0) as usize;
+    assert!(with.len() == without.len() && with[row..] == without[row..]);
+    assert!(
+        with[..row] != without[..row],
+        "the black behind a picture is there only with one"
+    );
+}
+
 /// AC-FP-6: the page padding is the widget's height + 32 px (96 for the pill).
 #[test]
 fn ac_fp_6_clearance_is_the_height_plus_32() {

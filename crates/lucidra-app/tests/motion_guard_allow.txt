@@ -23,3 +23,4 @@ servers/told.rs | const LONG | four minutes of a song count as heard (AC-SUB-5):
 servers/told.rs | told.enough = | half of the song's own length (AC-SUB-5): listening time, not motion
 servers/files.rs | const AGAIN | how long a sync that waits for another connection is left alone (AC-SYNC-8): not motion
 lucidra-app/src/video/page.rs | const FRESH | how long YouTube keeps an address, not a motion
+lucidra-app/src/files/closed.rs | const TRY_AGAIN | how long a file that was just closed is left alone before its move to the trash is tried again (AC-TR-6, on the worker): not motion

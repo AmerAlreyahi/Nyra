@@ -53,9 +53,19 @@ const UNSEEN_AFTER: Duration = Duration::from_millis(250);
 
 /// The reply id of the `on_preloaded` hook (`on_load`'s is 0).
 const PRELOADED: u64 = 1;
+/// The reply id of a new size preset's last number.
+const PRESET: u64 = 1;
+/// The reply id of a changed geometry's last number (a step of a glide).
+const STEP: u64 = 2;
+/// mpv took a new preset's numbers: its output draws by all of them this much later, at the latest.
+const SETTLES: Duration = Duration::from_millis(8);
+/// How long a new preset waits for mpv at most (busy with a seek or a file).
+const PRESET_WAIT: Duration = Duration::from_millis(250);
 
 /// What the event thread and the callers share.
 struct Shared {
+    /// The size preset mpv was last told.
+    size: crate::video_view::VideoSize,
     want_position: bool,
     paused: bool,
     /// A file is loaded (between its `FILE_LOADED` and its `END_FILE`).
@@ -197,6 +207,7 @@ impl VideoMpv {
         let core = Arc::new(Core {
             client: Client { lib, handle },
             shared: Mutex::new(Shared {
+                size: Default::default(),
                 want_position: false,
                 paused: false,
                 loaded: false,
@@ -642,10 +653,21 @@ impl VideoEngine for VideoMpv {
     }
 
     fn set_view(&self, view: crate::video_view::View) {
+        // (a preset and the scale that leads to it change together, in several numbers)
+        let preset = {
+            let mut s = self.core.shared();
+            std::mem::replace(&mut s.size, view.size) != view.size
+        };
+        if preset {
+            self.core.frames.quiet(PRESET_WAIT);
+        }
         let (panscan, keepaspect, unscaled) = view.mpv_size();
         self.core.set_double(c"panscan", panscan);
         self.core.set_flag(c"keepaspect", keepaspect);
         self.core.set_flag(c"video-unscaled", unscaled);
+        let (x, y) = view.mpv_scale();
+        self.core.set_double(c"video-scale-x", x);
+        self.core.set_double(c"video-scale-y", y);
         self.core.set_double(c"video-zoom", view.mpv_zoom());
         let pan = |v: f64| {
             if v.is_finite() {
@@ -655,8 +677,9 @@ impl VideoEngine for VideoMpv {
             }
         };
         self.core.set_double(c"video-pan-x", pan(view.pan.0));
-        self.core.set_double(c"video-pan-y", pan(view.pan.1));
         self.core.frames.set_full(!view.is_default());
+        let last = if preset { PRESET } else { STEP };
+        (self.core).set_double_with(last, c"video-pan-y", pan(view.pan.1));
     }
 
     fn want_position(&self, wanted: bool) {
@@ -822,6 +845,14 @@ fn render_loop(
         // size); never before the first frame (that would publish a black one)
         let has_video = frames.video().0 > 0;
         if flags & ffi::RENDER_UPDATE_FRAME == 0 && !(resized && has_video) {
+            continue;
+        }
+        // a change of geometry is on its way to mpv: this frame could hold half of it (the current one
+        // is drawn again right after)
+        if frames.is_quiet() {
+            if flags & ffi::RENDER_UPDATE_FRAME != 0 {
+                painter.skip();
+            }
             continue;
         }
         // nobody took the last frame for a while (minimised): mpv still needs this one

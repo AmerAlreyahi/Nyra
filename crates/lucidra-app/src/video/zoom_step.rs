@@ -5,6 +5,8 @@
 use super::zoom::{self, Pose};
 use super::*;
 
+use lucidra_kit::motion::{self, Moving};
+
 /// One Alt+arrow pans this share of the stage (mpv's own step is a tenth).
 const PAN_STEP: f32 = 0.1;
 
@@ -21,7 +23,7 @@ impl Video {
 
     /// A glide runs: the frame clock is wanted.
     pub fn zoom_gliding(&self) -> bool {
-        self.covers() && self.zoom.gliding()
+        self.covers() && (self.zoom.gliding() || self.size_glide.is_some())
     }
 
     /// Device px per logical px (the surface's size over the stage's; 1 before it has drawn).
@@ -40,9 +42,22 @@ impl Video {
 
     /// The film's size on the stage before zoom, with the size preset.
     pub fn picture(&self) -> Size {
+        self.picture_as(self.size)
+    }
+
+    /// The film's size on the stage before zoom, as `size` lays it out.
+    pub(super) fn picture_as(&self, size: VideoSize) -> Size {
         // (as shown: a film flagged as turned has its width and height swapped)
         let video = self.frames.as_ref().map_or((0, 0), |f| f.display());
-        zoom::picture(self.size, video, self.viewport, self.device_scale())
+        zoom::picture(size, video, self.viewport, self.device_scale())
+    }
+
+    /// [`Video::picture`] as drawn at `now`: on its way while the size preset changes.
+    pub(super) fn picture_at(&self, now: Instant) -> Size {
+        match &self.size_glide {
+            Some(g) => Size::new(g.get(0, now), g.get(1, now)),
+            None => self.picture(),
+        }
     }
 
     /// A pointer position (window px) as px from the stage's centre.
@@ -103,10 +118,28 @@ impl Video {
         self.zoom.go(Pose::REST, Instant::now(), true);
     }
 
-    /// The pose held inside its clamp again (the stage or the size preset changed).
-    pub(super) fn reclamp(&mut self) {
+    /// The stage's size: the picture follows it at once, the pose held inside its clamp again.
+    pub(super) fn set_viewport(&mut self, size: Size) {
+        if size != self.viewport {
+            self.viewport = size;
+            self.size_glide = None;
+        }
+        self.reclamp(false);
+    }
+
+    fn reclamp(&mut self, glide: bool) {
         let pose = zoom::clamp(self.zoom.target(), self.picture(), self.viewport);
-        self.zoom.go(pose, Instant::now(), false);
+        if !glide || pose != self.zoom.target() {
+            self.zoom.go(pose, Instant::now(), glide);
+        }
+    }
+
+    /// A frame of the clock: what has arrived lets it go.
+    pub(super) fn zoom_tick(&mut self, now: Instant) {
+        self.zoom.tick(now);
+        if self.size_glide.is_some_and(|g| !g.moving(now)) {
+            self.size_glide = None;
+        }
     }
 
     pub(super) fn zoom_key(&mut self, key: ZoomKey) {
@@ -125,10 +158,26 @@ impl Video {
         }
     }
 
-    /// Sets the size preset (Fit, Fill, Stretch, 100 %): the zoom stays on top of it.
+    /// Sets the size preset (Fit, Fill, Stretch, 100 %): the picture grows or shrinks to it from the
+    /// size it has now (AC-VZ-7), and the zoom stays on top.
     pub(super) fn set_size(&mut self, size: VideoSize) {
+        let now = Instant::now();
+        let from = self.picture_at(now);
         self.size = size;
-        self.reclamp();
+        let to = self.picture();
+        let known = self.covers() && self.frames.as_ref().is_some_and(|f| f.video().0 > 0);
+        if known && !motion::reduced() && !lucidra_kit::fade::cpu() {
+            let g = self.size_glide.get_or_insert_with(|| {
+                Glide::with([from.width, from.height], motion::VIDEO_SIZE, now)
+            });
+            g.set([to.width, to.height], now);
+            if !g.moving(now) {
+                self.size_glide = None;
+            }
+        } else {
+            self.size_glide = None;
+        }
+        self.reclamp(true);
     }
 
     /// The press on a zoomed stage starts a drag; its release without one is the click.
@@ -164,9 +213,18 @@ impl Video {
     /// The view the engine should have at `now`: the preset and the zoom while the Player covers
     /// the window; the plain picture in the floating player's card (AC-VZ-4).
     pub(super) fn view_at(&self, now: Instant) -> View {
-        match self.covers() {
-            true => zoom::view(self.size, self.zoom.at(now), self.picture(), self.turns()),
-            false => View::default(),
+        if !self.covers() {
+            return View::default();
+        }
+        let pose = self.zoom.at(now);
+        match self.size_glide.is_some_and(|g| g.moving(now)) {
+            true => {
+                let pic = self.picture_at(now);
+                let pose = zoom::clamp(pose, pic, self.viewport);
+                let fit = self.picture_as(VideoSize::Fit);
+                zoom::between(pose, pic, fit, self.turns())
+            }
+            false => zoom::view(self.size, pose, self.picture(), self.turns()),
         }
     }
 

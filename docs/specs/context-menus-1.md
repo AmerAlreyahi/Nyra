@@ -19,7 +19,7 @@ Every row has the shared vocabulary's label, key and icon (flow §1.2). Groups i
 
 | Place | Rows today | Face |
 |---|---|---|
-| Video stage (expanded Player) | Pause / Play · ─ · Speed ▸ · Audio ▸ (only with audio tracks) · Subtitles ▸ · Full screen ✓ · ─ · Open file… | Player chrome glass (dark in both themes) |
+| Video stage (expanded Player) | Pause / Play · ─ · Speed ▸ · Audio ▸ (only with audio tracks) · Subtitles ▸ · Full screen ✓ · ─ · Show in folder (a file on this computer) · Open file… · ─ · Move to Trash (a file on this computer; asks first) | Player chrome glass (dark in both themes) |
 | Viewer photo | Actual size (dimmed at 100 %, fitted or set) · Fit to window (dimmed when fitted) · Full screen ✓ · ─ · Copy image (Ctrl+C; dimmed until a picture is decoded) · ─ · Show in folder · Open with… · ─ · Info ✓ | chrome glass, theme face |
 | Viewer error card | Show in folder (none for a missing file) | chrome glass |
 | Grid tile (Timeline, folder grid) | Open (video / audio: Play) · ─ · Copy (Ctrl+C) · ─ · Show in folder · Open with… (the three dimmed on an offline root) | flat card |

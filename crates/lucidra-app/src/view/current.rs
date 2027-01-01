@@ -13,7 +13,7 @@ use lucidra_kit::{glass, media, toast};
 
 use super::surface::Surface;
 use crate::app::{Message, State};
-use crate::current::{Item, Msg, PANEL_W, Tab};
+use crate::current::{Film, Item, Msg, PANEL_W, Tab};
 use crate::i18n::Strings;
 use crate::{player, video};
 
@@ -77,6 +77,17 @@ fn scrub<'a>(state: &'a State, item: Item) -> Scrubber<'a, Message> {
     }
 }
 
+/// The engine's frames in the card, rounded.
+fn surface<'a>(frames: &std::sync::Arc<lucidra_player::Frames>) -> Element<'a, Message> {
+    shader(Surface {
+        radius: fp::picture_radius(),
+        frames: frames.clone(),
+    })
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
 /// The film's live picture for the card: the engine's surface (no second engine), the newest
 /// frame as an image on the CPU renderer, or the goldens' still. Active A-B / loop chips overlay
 /// in the top-start corner from the same `Video::abloop` state (AC-AB-4).
@@ -89,13 +100,7 @@ fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             None => Space::new().into(),
         },
         // (rounded by the surface itself: a container's corners do not cut what the GPU draws)
-        (None, Some(frames)) => shader(Surface {
-            radius: fp::picture_radius(),
-            frames: frames.clone(),
-        })
-        .width(Fill)
-        .height(Fill)
-        .into(),
+        (None, Some(frames)) => surface(frames),
         _ => Space::new().into(),
     };
     if !v.abloop.has_ab() && !v.abloop.loop_file {
@@ -168,12 +173,25 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
 }
 
 /// The floating player as it was when it went (a drawn copy: no transport answers).
-fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Message> {
+fn copy<'a>(
+    state: &'a State,
+    g: &'a crate::current::Gone,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    // the film's last picture stays in its place. (One surface a window: not while the Player
+    // draws its own.)
+    let film = g.film.as_ref().filter(|_| !state.video.covers());
+    let picture = film.map(|film| match film {
+        Film::Still(h) => {
+            glass::contained_round(h.clone(), iced::Color::BLACK, fp::picture_radius())
+        }
+        Film::Live(frames) => surface(frames),
+    });
     fp::float_player(
         FloatPlayer {
             size: g.size,
             art: g.art.clone(),
-            picture: None,
+            picture,
             title: &g.title,
             byline: &g.byline,
             playing: g.playing,
@@ -182,7 +200,8 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
             words: words(s),
             width: g.width,
             picture_h: g.picture_h,
-            close: 0.0,
+            // (the ✕ that was pressed leaves with the rest)
+            close: state.fades.float_close.alpha(),
         },
         on,
     )
@@ -255,6 +274,11 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
             Item::Video => state.float_card().picture,
             Item::Song => 0.0,
         },
+        film: match (item, &state.video.still, &state.video.frames) {
+            (Item::Song, ..) => None,
+            (Item::Video, Some(h), _) => Some(Film::Still(h.clone())),
+            (Item::Video, None, frames) => frames.clone().map(Film::Live),
+        },
     }
 }
 
@@ -271,17 +295,19 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
     // the widget, or (it just went: × stopped it, a stage or the Viewer covered it) the copy of
     // how it was, fading out and taking no press (`Appear` exit, AC-ML-5)
     let exit = &state.current.exit;
-    let drawn: Option<(Element<'a, Message>, f32)> = match live {
-        Some(item) => Some((widget(state, item, s), state.current.rise_alpha())),
-        None if exit.visible(state.now) => exit.value().map(|g| {
-            (
-                lucidra_kit::context_menu::inert(copy(g, s)),
-                exit.alpha(state.now),
-            )
-        }),
-        None => None,
+    let alpha = match live {
+        Some(_) => Some(state.current.rise_alpha()),
+        None => exit.visible(state.now).then(|| exit.alpha(state.now)),
     };
-    if let Some((widget, alpha)) = drawn {
+    // (built inside the fade: its words, icons and pictures take their opacity as they are made;
+    // built before it, the title and the art stood there solid until the last frame, owner
+    // 2027-01-01)
+    let build = || match (live, exit.value()) {
+        (Some(item), _) => widget(state, item, s),
+        (None, Some(g)) => lucidra_kit::context_menu::inert(copy(state, g, s)),
+        (None, None) => Space::new().into(),
+    };
+    if let Some(alpha) = alpha {
         let end = state.settings.player.corner == Corner::End;
         let x = fp::corner_x(end);
         let right = x == iced::alignment::Horizontal::Right;
@@ -313,7 +339,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
             true => Length::Fixed(state.current.card_h.get(0, state.now).max(0.0)),
             false => Length::Shrink,
         };
-        let sized = container(lucidra_kit::fade::fade(alpha, pose, || widget))
+        let sized = container(lucidra_kit::fade::fade(alpha, pose, build))
             .height(height)
             .align_y(iced::alignment::Vertical::Bottom)
             .clip(growing);

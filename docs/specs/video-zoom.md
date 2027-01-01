@@ -62,11 +62,21 @@ Viewer: **0** Fit, **Shift+0** Fill, **1** 100 %. The free zoom applies on top o
 zoom only. The choice is kept for the session (across films), not saved. Goldens `player-size-{fit,fill,stretch,actual}-sapphire-ltr`,
 `player-size-menu-700-*`, `player-size-more-700-*`, `player-ctx-stage-size-*`.
 
+**AC-VZ-7 A new size glides.** (2027-01-01, owner: "why changing video size happens directly without smooth
+animations?") From the menu or a key, the picture goes from the size it has on screen to the new one over
+`VIDEO_SIZE` (320 ms, `Ease`), from any size to any other, also when the choice changes half way. Its width and its
+height glide each by themselves, so Stretch grows one side only. No gap opens that neither end has, no frame is black, and
+the free zoom keeps its place. Paused, the picture glides too. Reduced motion and the CPU renderer: at once. The Shape
+choices (16:9, 4:3, 21:9) still change at once.
+Proof: `ac_vz_7_*` in `zoom_tests.rs`, and in `lucidra-player/tests/video.rs` on real mpv.
+
 ## How the frame is drawn
 
 The render thread draws the film at its fitted size, never above its own pixels (ADR 0012). With a size other
 than Fit, or a zoom, mpv draws at the **stage's size** (`Frames::set_full`), so mpv fills the stage itself and
 the surface shows the buffer 1:1; at Fit and 100 % the buffer is the fitted size, exactly as before.
+While a size glides, mpv draws the stretched picture (`keepaspect` no) at the stage's size with a scale for each axis;
+at the end it goes back to its own preset, and the last picture stays until the new one is drawn.
 
 ## Differences from the brief and the designs
 

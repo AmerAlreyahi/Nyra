@@ -73,6 +73,36 @@ pub struct Gone {
     pub width: f32,
     /// A video card's picture height.
     pub picture_h: f32,
+    /// A video card's picture.
+    pub film: Option<Film>,
+}
+
+/// The picture of a film's card, kept while the card leaves: the player is closed by then.
+#[derive(Clone)]
+pub enum Film {
+    /// The player's frames: the newest stays drawn.
+    Live(std::sync::Arc<lucidra_player::Frames>),
+    /// A still (renders and tests).
+    Still(iced::widget::image::Handle),
+}
+
+impl PartialEq for Film {
+    fn eq(&self, other: &Film) -> bool {
+        match (self, other) {
+            (Film::Live(a), Film::Live(b)) => std::sync::Arc::ptr_eq(a, b),
+            (Film::Still(a), Film::Still(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for Film {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Film::Live(_) => "Live",
+            Film::Still(_) => "Still",
+        })
+    }
 }
 
 impl Gone {
@@ -95,6 +125,7 @@ pub struct Look<'a> {
     pub progress: f32,
     pub width: f32,
     pub picture_h: f32,
+    pub film: Option<Film>,
 }
 
 impl Look<'_> {
@@ -120,6 +151,7 @@ impl Look<'_> {
             && self.siblings == g.siblings
             && self.width == g.width
             && self.picture_h == g.picture_h
+            && self.film == g.film
     }
 
     pub fn own(&self) -> Gone {
@@ -133,6 +165,7 @@ impl Look<'_> {
             progress: self.progress,
             width: self.width,
             picture_h: self.picture_h,
+            film: self.film.clone(),
         }
     }
 }
@@ -293,7 +326,7 @@ impl Default for Current {
                 Instant::now(),
             ),
             exit: lucidra_kit::anim::Appear::new(
-                motion::TOAST_PACE,
+                motion::FLOAT,
                 motion::TOAST_ENTER,
                 Instant::now(),
             ),

@@ -76,8 +76,13 @@ impl VideoEngine for Fake {
         self.log(format!("sub-scale {scale}"));
     }
     fn set_view(&self, view: lucidra_player::View) {
+        // (a step of a change of size says by how much)
+        let step = match view.scale {
+            (1.0, 1.0) => String::new(),
+            (x, y) => format!(" x{x:.3} {y:.3}"),
+        };
         self.log(format!(
-            "view {:?} {:.3} {:.3} {:.3}",
+            "view {:?} {:.3} {:.3} {:.3}{step}",
             view.size, view.zoom, view.pan.0, view.pan.1
         ));
     }

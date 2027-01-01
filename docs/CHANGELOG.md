@@ -91,6 +91,10 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 - The Undo toast no longer takes the glass away from the info panel, the toolbar and the right-click menu.
 - A photo with a side over 2048 pixels (a 1:2 picture, a panorama, a long screenshot) is no longer cut up and out of place
   when it is turned, and no dark line stands between its parts while it turns.
+- The small player, for a film or for music, fades away whole when you close it; its glass went first and its words after.
+- Changing a video's size (Fit, Fill, Stretch, 100 %) glides from one size to the next.
+- A video can be moved to the trash from the Player (right-click, or Delete), with Undo; only the library could.
+- Windows: a file that another program holds says so when it cannot be moved to the trash.
 
 ## [0.1.0] - 2026-12-16
 

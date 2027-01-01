@@ -135,7 +135,7 @@ pub enum Action {
     RemoveFolder,
     /// The Viewer's photo: rename in place (F2).
     Rename,
-    /// The Viewer's photo: to the OS trash, with Undo (Del).
+    /// The Viewer's photo, the Player's video, a tile: to the OS trash, with Undo (Del).
     MoveToTrash,
     /// ♥ the photo, video or tile (AC-FAV-1): the two rows are one toggle, named by what it does now.
     AddFavorite,
@@ -379,6 +379,11 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::on(VideoSize));
             rows.push(Row::check(FullScreen, v.fullscreen));
             rows.push(Row::check(HideControls, v.away));
+            // (a link or a server's film has no file here)
+            if v.local().is_some() {
+                rows.push(Row::on(ShowInFolder));
+                rows.push(Row::on(MoveToTrash));
+            }
             rows.push(Row::on(OpenFile));
             rows.push(Row::on(OpenLink));
             rows

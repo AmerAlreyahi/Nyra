@@ -94,6 +94,7 @@ impl<Message> shader::Program<Message> for Surface {
         }
         Primitive {
             radius: self.radius,
+            alpha: lucidra_kit::fade::alpha(),
             frames: Arc::clone(&self.frames),
         }
     }
@@ -102,6 +103,8 @@ impl<Message> shader::Program<Message> for Surface {
 pub struct Primitive {
     frames: Arc<Frames>,
     radius: f32,
+    /// The fade it is drawn in (1: none).
+    alpha: f32,
 }
 
 impl std::fmt::Debug for Primitive {
@@ -143,7 +146,7 @@ pub struct Pipeline {
 const UNIFORMS: usize = 48;
 
 const SHADER: &str = r#"
-struct U { scale: vec2<f32>, srgb: f32, turns: f32, half_size: vec2<f32>, radius: f32, pad: f32, used: vec2<f32>, more: vec2<f32> };
+struct U { scale: vec2<f32>, srgb: f32, turns: f32, half_size: vec2<f32>, radius: f32, alpha: f32, used: vec2<f32>, more: vec2<f32> };
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: U;
@@ -169,17 +172,17 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
 }
 @fragment fn fs_main(v: VO) -> @location(0) vec4<f32> {
-    // rgb0: the fourth byte is undefined, so alpha is always 1
+    // rgb0: the fourth byte is undefined: the alpha is the fade's alone
     // (a texture on the card may be larger than the frame: never the texels past it)
     let uv = min(v.uv * u.used, u.used - 0.5 / vec2<f32>(textureDimensions(tex)));
     var c = textureSample(tex, samp, uv).rgb;
     // the frame is display-encoded already; an sRGB target would encode it twice
     if (u.srgb > 0.5) { c = to_linear(c); }
-    if (u.radius <= 0.0) { return vec4<f32>(c, 1.0); }
+    if (u.radius <= 0.0) { return vec4<f32>(c, 1.0) * u.alpha; }
     // a rounded rectangle's distance, one px of anti-aliasing (premultiplied)
     let q = abs(v.at) - u.half_size + vec2<f32>(u.radius);
     let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - u.radius;
-    let a = clamp(0.5 - d, 0.0, 1.0);
+    let a = clamp(0.5 - d, 0.0, 1.0) * u.alpha;
     return vec4<f32>(c * a, a);
 }
 "#;
@@ -482,9 +485,11 @@ impl shader::Primitive for Primitive {
             let mut bytes = [0u8; UNIFORMS];
             let used = pipeline.used();
             let turns = f32::from(pipeline.turns);
-            for (i, f) in [sx, sy, srgb, turns, hw, hh, radius, 0.0, used[0], used[1]]
-                .into_iter()
-                .enumerate()
+            for (i, f) in [
+                sx, sy, srgb, turns, hw, hh, radius, self.alpha, used[0], used[1],
+            ]
+            .into_iter()
+            .enumerate()
             {
                 bytes[i * 4..i * 4 + 4].copy_from_slice(&f.to_ne_bytes());
             }

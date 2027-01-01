@@ -23,6 +23,9 @@ pub enum VideoSize {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     pub size: VideoSize,
+    /// The picture's width and height times this (1: as the preset lays it out): a change of size on
+    /// its way. mpv ignores it for [`VideoSize::Stretch`].
+    pub scale: (f64, f64),
     pub zoom: f64,
     pub pan: (f64, f64),
 }
@@ -31,6 +34,7 @@ impl Default for View {
     fn default() -> Self {
         View {
             size: VideoSize::Fit,
+            scale: (1.0, 1.0),
             zoom: 1.0,
             pan: (0.0, 0.0),
         }
@@ -43,7 +47,16 @@ impl View {
     // ponytail: a zoomed or sized picture is drawn at the whole stage's size (a 4K stage colour-
     // converts 4K a frame); cap the buffer at the film's own size times the zoom when measured slow.
     pub fn is_default(&self) -> bool {
-        self.size == VideoSize::Fit && self.zoom <= 1.0 + 1e-6
+        self.size == VideoSize::Fit && self.zoom <= 1.0 + 1e-6 && self.scale == (1.0, 1.0)
+    }
+
+    /// mpv's `video-scale-x` and `video-scale-y`.
+    pub fn mpv_scale(&self) -> (f64, f64) {
+        let held = |v: f64| match v.is_finite() {
+            true => v.clamp(0.01, 100.0),
+            false => 1.0,
+        };
+        (held(self.scale.0), held(self.scale.1))
     }
 
     /// mpv's `video-zoom` (log2 of the factor).

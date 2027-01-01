@@ -65,10 +65,12 @@ fn ac_ml_1_the_tokens_are_the_table() {
             n(CHROME_IN),
             n(CHROME_OUT),
             n(DOCK),
+            n(FLOAT_CLOSE),
+            n(VIDEO_SIZE_LEN),
         ],
         [
             200, 280, 160, 300, 160, 220, 120, 180, 100, 180, 100, 300, 200, 300, 240, 340, 280,
-            260, 30, 240, 160, 280, 160, 260, 250, 180, 220, 340
+            260, 30, 240, 160, 280, 160, 260, 250, 180, 220, 340, 260, 320
         ]
     );
     assert_eq!(
@@ -104,6 +106,10 @@ fn ac_ml_1_the_tokens_are_the_table() {
             "{pace:?}: leave faster than you arrive"
         );
     }
+    // (the floating player leaves evenly: half gone at half of its time, not in two frames)
+    assert_eq!(FLOAT.open, TOAST_PACE.open);
+    assert!(FLOAT.close.len < FLOAT.open.len);
+    assert!((Curve::Pulse.ease(0.5) - 0.5).abs() < 0.1);
     assert!(
         CHROME.close.len > CHROME.open.len,
         "chrome fades out after its idle time"
@@ -419,6 +425,7 @@ fn ac_ch_1_no_pace_overshoots() {
         HOVER_PACE,
         CHROME,
         TOAST_PACE,
+        FLOAT,
         THUMB,
         CROSSFADE_PACE,
     ];

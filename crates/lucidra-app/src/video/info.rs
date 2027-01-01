@@ -40,6 +40,13 @@ impl Video {
             .is_some_and(lucidra_core::film::is_link)
     }
 
+    /// The file that plays, when it is one of this computer's: not a link, not a server's.
+    pub fn local(&self) -> Option<&Path> {
+        self.path
+            .as_deref()
+            .filter(|p| !self.online() && !lucidra_core::remote::is_remote(p))
+    }
+
     /// The narrow layout (`⋯`).
     pub fn narrow(&self) -> bool {
         self.viewport.width < NARROW

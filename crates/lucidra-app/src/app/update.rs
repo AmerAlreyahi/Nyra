@@ -848,7 +848,8 @@ impl State {
             }
             Message::Video(msg) => {
                 // a dialog over the Player keeps its keys from it
-                if self.modal != Modal::None && matches!(msg, video::Msg::Key(_)) {
+                let over = self.modal != Modal::None || self.prefs.trash.is_some();
+                if over && matches!(msg, video::Msg::Key(_)) {
                     return Task::none();
                 }
                 return self.video_msg(msg);

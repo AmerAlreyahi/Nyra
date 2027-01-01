@@ -1617,6 +1617,86 @@ fn film_playing() -> (State, std::sync::Arc<crate::video::tests::Fake>) {
     (s, fake)
 }
 
+/// AC-TR-6 (owner 2027-01-01, "why i cant remove video?"): the Player's menu and Del ask with the
+/// one delete card; the yes closes the film and moves the file, with the one Undo; Cancel leaves the
+/// film playing.
+#[test]
+fn ac_tr_6_the_players_video_goes_to_the_trash() {
+    use crate::select::Msg as Sel;
+    use context::Action;
+    let menu = |s: &mut State| {
+        let at = iced::Point::new(300.0, 200.0);
+        let _ = s.update(Message::Ctx(context::Msg::Open(
+            Place::VideoStage,
+            at,
+            false,
+        )));
+        let rows = s.ctx.take().map_or_else(Vec::new, |m| m.rows);
+        rows.iter().map(|r| r.action).collect::<Vec<_>>()
+    };
+    let (mut s, _f) = film_playing();
+    let film = s.video.path.clone().unwrap();
+    let rows = menu(&mut s);
+    assert!(rows.contains(&Action::ShowInFolder) && rows.contains(&Action::MoveToTrash));
+    for by_key in [true, false] {
+        match by_key {
+            true => drop(s.update(Message::Video(video::Msg::Key(video::Key::Trash)))),
+            false => drop(s.ctx_act(Place::VideoStage, Action::MoveToTrash)),
+        }
+        let asked = s.prefs.trash.as_ref().expect("the card asks first");
+        assert_eq!(asked.ask.files[0].path, film);
+        // the card keeps the Player's keys from it
+        let _ = s.update(Message::Video(video::Msg::Key(video::Key::PlayPause)));
+        assert!(s.video.playing(), "the film plays on behind the card");
+        let _ = s.update(Message::Escape);
+        assert!(s.prefs.trash.is_none() && s.video.shown && !s.trashing);
+    }
+    let _ = s.update(Message::Video(video::Msg::Key(video::Key::Trash)));
+    let _ = s.update(Message::Prefs(crate::prefs::Msg::TrashConfirm));
+    assert!(!s.video.shown, "closed first: Windows moves no open file");
+    assert!(s.trashing);
+    let target = s.target_of(film.clone(), 0);
+    let _ = s.update(Message::Select(Sel::Trashed(
+        vec![target],
+        vec![(film.clone(), Ok(()))],
+    )));
+    assert!(s.undo.live() && s.undo.newest(1)[0].path == film);
+
+    // "Don't ask again": straight through
+    let (mut s, _f) = film_playing();
+    s.settings.general.ask_trash = false;
+    let _ = s.update(Message::Video(video::Msg::Key(video::Key::Trash)));
+    assert!(s.prefs.trash.is_none() && s.trashing && !s.video.shown);
+
+    // a link has no file here: no rows, and Del does nothing
+    let (mut s, _f) = film_playing();
+    s.video.path = Some("https://example.com/film.mp4".into());
+    let rows = menu(&mut s);
+    assert!(!rows.contains(&Action::ShowInFolder) && !rows.contains(&Action::MoveToTrash));
+    let _ = s.update(Message::Video(video::Msg::Key(video::Key::Trash)));
+    assert!(s.prefs.trash.is_none() && s.video.shown && !s.trashing);
+}
+
+/// AC-TR-6: a tile trashed while its film plays in the floating card closes the card first; another
+/// file leaves the film alone.
+#[test]
+fn ac_tr_6_a_trashed_tile_closes_its_own_film_only() {
+    for own in [true, false] {
+        let (mut s, _f) = film_playing();
+        s.video.mini = true;
+        let path = match own {
+            true => s.video.path.clone().unwrap(),
+            false => std::path::PathBuf::from("/films/another.mkv"),
+        };
+        let files = vec![s.target_of(path, 0)];
+        let _ = s.trash_now(crate::select::Ask {
+            files,
+            viewer: false,
+        });
+        assert_eq!(s.video.shown, !own);
+    }
+}
+
 /// Owner 2026-12-12: a queue the last run left playing (× did not stop it) comes back at
 /// start as the floating pill, paused, no engine made; one × stopped stays hidden.
 #[test]

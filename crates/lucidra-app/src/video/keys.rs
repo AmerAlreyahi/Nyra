@@ -178,6 +178,8 @@ impl Video {
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
             Key::SavePicture => Msg::Tune(Tune::SavePicture),
             Key::Step { forward } => Msg::Step(forward),
+            // (the app's: `State::video_msg` takes it before it comes here)
+            Key::Trash => return Task::none(),
             Key::Zoom(z) => {
                 self.zoom_key(z);
                 return Task::none();
