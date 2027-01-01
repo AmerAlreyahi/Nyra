@@ -20,6 +20,10 @@ them. Guard: `crates/lucidra-app/tests/start_side_by_side.rs`.
 And in `src/image/cache.rs`: what a photo was sent to the card in is freed when it is there (it was kept: as much memory
 again as the largest photos shown).
 
+And in `src/image/mod.rs`: a turned image is turned whole. One with a side over 2048 px is kept in tiles, and each tile
+was turned about its own centre, in its unturned place: a turned photo came out cut up and out of place. Guard:
+`crates/lucidra-app/tests/turned_photo_gpu.rs`.
+
 Remove this folder and the patch line when iced does the same.
 
 ## iced_winit 0.14.1 (MIT, `LICENSES/MIT-iced.txt`)
