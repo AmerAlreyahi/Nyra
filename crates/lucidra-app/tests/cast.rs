@@ -2,7 +2,8 @@
 //! docs/specs/cast.md, the whole way: a real film, the app's own helper that makes it again, and a stand-in TV that
 //! speaks the protocol and fetches over the network. What arrived there is then looked at with ffprobe.
 //!
-//! Runs where libmpv loads and ffmpeg makes the film; elsewhere a visible `SKIP`, unless `LUCIDRA_REQUIRE_MPV=1`.
+//! Runs where libmpv loads and ffmpeg makes the film; elsewhere a visible `SKIP`. `LUCIDRA_REQUIRE_MPV=1`: libmpv
+//! must be there.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -22,16 +23,20 @@ impl Drop for Dir {
 }
 
 fn ready() -> bool {
-    let here = lucidra_player::mpv::library().is_ok()
-        && (Command::new("ffmpeg").arg("-version").output()).is_ok_and(|o| o.status.success());
-    if !here {
+    if let Err(e) = lucidra_player::mpv::library() {
         assert!(
             std::env::var("LUCIDRA_REQUIRE_MPV").as_deref() != Ok("1"),
-            "libmpv and ffmpeg are needed"
+            "LUCIDRA_REQUIRE_MPV=1 but libmpv did not load: {e}"
         );
-        eprintln!("SKIP: no libmpv or no ffmpeg here");
+        eprintln!("SKIP: no libmpv here: {e}");
+        return false;
     }
-    here
+    let ffmpeg =
+        (Command::new("ffmpeg").arg("-version").output()).is_ok_and(|o| o.status.success());
+    if !ffmpeg {
+        eprintln!("SKIP: no ffmpeg on PATH");
+    }
+    ffmpeg
 }
 
 /// 20 s of 320x180 with a sound, in the given codecs.
