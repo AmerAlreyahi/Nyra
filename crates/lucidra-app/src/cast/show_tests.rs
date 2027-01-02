@@ -31,7 +31,8 @@ fn makes(job: &Job, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
 }
 
 fn looks(film: &Path, _: &dyn Fn() -> bool) -> Option<About> {
-    let name = film.to_string_lossy().into_owned();
+    // (the name alone: macOS keeps what is temporary under /var/folders, which holds "old" too)
+    let name = film.file_name().unwrap().to_string_lossy().into_owned();
     let mut a = about();
     if name.contains("old") {
         a.codec = "mpeg4".into();
@@ -226,7 +227,8 @@ fn ac_cast_6_a_film_made_for_the_tv() {
     s.until("far", |s| s.place() >= 3000.0);
     let made = jobs(&film.path);
     assert_eq!((made.len(), made[1].from), (2, Some(3000.0)));
-    assert!(!folder.exists());
+    // (its maker clears up when it hears that it is over)
+    s.until("the first try goes", |_| !folder.exists());
 
     // back before its start as well, and a drag asks once it rests
     for to in [500.0, 400.0, 300.0] {
