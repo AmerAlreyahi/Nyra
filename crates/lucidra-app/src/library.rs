@@ -17,7 +17,7 @@ use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Subscription, Task};
 use lucidra_core::settings::{self, GridLayout};
-use lucidra_core::sorting::{Sort, SortPage};
+use lucidra_core::sorting::{Sort, SortKey, SortPage};
 use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};

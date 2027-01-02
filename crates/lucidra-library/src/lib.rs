@@ -25,6 +25,7 @@ pub mod mirror;
 pub mod pathbytes;
 pub mod people;
 pub mod probe;
+pub mod quality;
 pub mod remote;
 pub mod search;
 pub mod seek;
@@ -87,6 +88,9 @@ pub enum Cmd {
     Untrash(Vec<trash::Key>),
     /// Asks for every row (answered with `Event::TrashRows` carrying this number).
     ListTrash(u64),
+    /// Measure what the photos really hold (somebody sorts by Quality): the answers come in
+    /// [`Catalog::held`], a few at a time. Once asked, it goes on until every photo has one.
+    Measure,
     /// Settings › Library › Smart categories › Folders: whether root `id` is tagged (AC-TAG-12d).
     SmartRoot(i64, bool),
     /// "Delete all face data" (AC-PEOPLE-10): faces, people, names and the faces' `ml_done`.
@@ -231,6 +235,8 @@ pub struct Options {
     /// Hold reasons set from the start ([`Cmd::Hold`]'s bits): a scan the library starts by
     /// itself already waits (Saver mode is on when Nyra starts).
     pub hold: u8,
+    /// [`Cmd::Measure`] from the start (a page opens sorted by Quality).
+    pub measure: bool,
 }
 
 impl Default for Options {
@@ -245,6 +251,7 @@ impl Default for Options {
             scan_on_start: true,
             busy: db::BUSY,
             hold: 0,
+            measure: false,
         }
     }
 }
@@ -299,6 +306,8 @@ enum Msg {
     ),
     /// A server's items ([`remote`]), answered once they are in the catalog.
     Remote(remote::Write, mpsc::SyncSender<remote::Answer>),
+    /// There are new answers in [`quality`].
+    Measured,
     Shutdown,
 }
 
@@ -363,6 +372,7 @@ impl Library {
         });
         let core = Core {
             data,
+            measure: Arc::new(AtomicBool::new(options.measure)),
             options,
             events,
             tx: tx.clone(),
@@ -450,6 +460,8 @@ struct Core {
     cancel: Arc<Mutex<Arc<AtomicBool>>>,
     /// The hold the walk threads wait at ([`Cmd::Hold`]).
     hold: Arc<gate::Gate>,
+    /// [`Cmd::Measure`] was asked for.
+    measure: Arc<AtomicBool>,
 }
 
 /// The writer thread's state.
@@ -656,6 +668,7 @@ impl Core {
                         run.dirty = true;
                         self.refresh_states(&mut run);
                     }
+                    Msg::Measured => run.dirty = true,
                     Msg::Faces(w, ack) => {
                         let _ = ack.send(run.writer.tag_faces(&w).is_ok());
                     }
@@ -747,10 +760,12 @@ impl Core {
         let (tx, rx) = mpsc::channel::<()>();
         let data = self.data.clone();
         let events = self.events.clone();
+        let (measure, hold, answers) = (self.measure.clone(), self.hold.clone(), self.tx.clone());
         let _ = std::thread::Builder::new()
             .name("lucidra-db-read".into())
             .spawn(move || {
                 let mut conn = None;
+                let mut bench: Option<quality::Bench> = None;
                 while rx.recv().is_ok() {
                     while rx.try_recv().is_ok() {}
                     if conn.is_none() {
@@ -772,9 +787,26 @@ impl Core {
                     match catalog::load(c) {
                         Ok(mut cat) => {
                             mirror::on_both(&data, c, &mut cat);
+                            if measure.load(Ordering::Relaxed) {
+                                let bench = bench.get_or_insert_with(|| {
+                                    let answers = answers.clone();
+                                    quality::Bench::open(&data, hold.clone(), move || {
+                                        let _ = answers.send(Msg::Measured);
+                                    })
+                                });
+                                bench.fill(&mut cat);
+                            }
                             load_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
                             let tagged = catalog::tagged_photos(c);
-                            events(Event::Catalog(Arc::new(cat)));
+                            let cat = Arc::new(cat);
+                            events(Event::Catalog(cat.clone()));
+                            // (not before the writer has the library to itself: another Nyra may
+                            // be at it)
+                            if let Some(b) = &bench
+                                && opened.load(Ordering::Relaxed)
+                            {
+                                b.list(&cat);
+                            }
                             events(Event::TaggedPhotos(tagged));
                         }
                         Err(e) => {
@@ -893,6 +925,8 @@ impl Core {
                 run.dirty = true;
                 self.refresh_states(run);
             }
+            // (the next load says what is known and has the rest measured)
+            Cmd::Measure => run.dirty |= !self.measure.swap(true, Ordering::Relaxed),
             Cmd::Rescan(which) => {
                 let ids: Vec<i64> = match which {
                     Some(id) => vec![id],

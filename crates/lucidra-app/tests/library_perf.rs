@@ -307,6 +307,10 @@ fn ac_so_10_sorting_100k_items() {
         item.size = 50_000 + k * 97;
         item.modified = item.date - (k as i64) * 1000;
     }
+    // (the photos measured already, AC-SO-11, each with its own answer)
+    cat.held = (0..100_000u32)
+        .map(|i| i.wrapping_mul(97) % 12_000_000 + 1)
+        .collect();
     s.library.show(cat);
     let menu = iced::Rectangle::new(iced::Point::new(800.0, 90.0), iced::Size::new(170.0, 32.0));
     let rows = SortPage::Timeline.keys().len();

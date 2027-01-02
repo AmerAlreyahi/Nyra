@@ -31,6 +31,9 @@ impl Library {
                 // competes with the first frame and the catalog load
                 scan_on_start: false,
                 hold,
+                measure: [s.timeline_sort, s.folders_sort]
+                    .iter()
+                    .any(|s| s.key == SortKey::Quality),
                 ..lucidra_library::Options::default()
             },
             move |e| {
@@ -232,6 +235,10 @@ impl Library {
             SortPage::Timeline => self.sorts.timeline = sort,
             SortPage::Videos => self.sorts.videos = sort,
             SortPage::Folders => self.sorts.folders = sort,
+        }
+        // (videos go by what the library knows already: their pictures are not measured)
+        if sort.key == SortKey::Quality && page != SortPage::Videos {
+            self.send(Cmd::Measure);
         }
         let Some(cat) = self.catalog.clone() else {
             return true;

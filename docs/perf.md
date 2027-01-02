@@ -1494,3 +1494,9 @@ machine: the update a pick sends (keys, order, headings), 90 % photos and 10 % v
 | Folder | 2 ms | 2 ms |
 
 Names are ranked once for a catalog, which is the 110 ms; the view after a pick takes 0.1 to 0.2 ms.
+
+With every photo measured (AC-SO-11; a later run on a machine that took 1.3 to 1.5 times as long for the other keys) Quality
+takes 5 to 6 ms: the pixels a photo holds are read, not worked out from its name.
+
+Measuring a photo takes, one at a time as Nyra does it: a 3840 × 2560 JPEG 240 to 280 ms, a WebP of that size 500 to
+580 ms. So a thousand of them take about five minutes in the background, those most likely to be poor first, and only once.

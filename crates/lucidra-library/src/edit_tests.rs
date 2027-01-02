@@ -46,6 +46,7 @@ fn tree() -> Catalog {
     ];
     Catalog {
         by_name: Default::default(),
+        held: vec![],
         playlists: vec![],
         roots: vec![Root {
             id: 7,

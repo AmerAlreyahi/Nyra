@@ -83,9 +83,10 @@ fn lines(w: u32, h: u32) -> u32 {
 }
 
 /// An item's quality as one number that sorts, and its step. A photo's: the pixels it really
-/// holds (its dimensions, less what the compression took). A video's: its lines, then its bytes
-/// per second.
-fn quality(it: &Item) -> Option<(u64, Grade)> {
+/// holds, `measured` in the picture itself ([`Catalog::held`]); while that is not known (0), its
+/// dimensions, less what the compression took by the size of its file. A video's: its lines, then
+/// its bytes per second.
+fn quality(it: &Item, measured: u32) -> Option<(u64, Grade)> {
     if it.width == 0 || it.height == 0 {
         return None;
     }
@@ -100,11 +101,15 @@ fn quality(it: &Item) -> Option<(u64, Grade)> {
         let rate = it.size / u64::from(it.duration_ms).max(1);
         (grade, u64::from(lines) * u64::from(lines) * 16 / 9, rate)
     } else {
-        let pixels = u64::from(it.width) * u64::from(it.height);
-        let kept = full_bytes(&ext_of(it)).map_or(1.0, |full| {
-            (it.size as f64 / (pixels as f64 * full)).clamp(0.0, 1.0)
-        });
-        let held = (pixels as f64 * kept) as u64;
+        let held = if measured > 0 {
+            u64::from(measured)
+        } else {
+            let pixels = u64::from(it.width) * u64::from(it.height);
+            let kept = full_bytes(&ext_of(it)).map_or(1.0, |full| {
+                (it.size as f64 / (pixels as f64 * full)).clamp(0.0, 1.0)
+            });
+            (pixels as f64 * kept) as u64
+        };
         let grade = match held {
             12_000_000.. => Grade::VeryHigh,
             5_000_000.. => Grade::High,
@@ -115,6 +120,11 @@ fn quality(it: &Item) -> Option<(u64, Grade)> {
     };
     let key = (grade as u64) << 60 | pixels.min((1 << 32) - 1) << 28 | rate.min((1 << 28) - 1);
     Some((key, grade))
+}
+
+/// The pixels item `i` was measured to hold; 0: not measured.
+fn measured(cat: &Catalog, i: u32) -> u32 {
+    cat.held.get(i as usize).copied().unwrap_or(0)
 }
 
 /// The name's ending in lower case (empty: none).
@@ -169,7 +179,7 @@ fn arrange(cat: &Catalog, items: &[u32], sort: Sort) -> Option<Vec<u32>> {
         SortKey::Dimensions => {
             Box::new(move |_, i| known(u64::from(item(i).width) * u64::from(item(i).height)))
         }
-        SortKey::Quality => Box::new(move |_, i| quality(item(i)).map(|q| q.0)),
+        SortKey::Quality => Box::new(move |_, i| quality(item(i), measured(cat, i)).map(|q| q.0)),
         SortKey::Type => {
             let mut words: Vec<String> = items.iter().map(|&i| type_of(item(i))).collect();
             let all = words.clone();
@@ -228,7 +238,7 @@ impl Ordered {
             }));
         }
         let mut kind: Option<(String, Arc<str>)> = None;
-        let mut head = |it: &Item| match sort.key {
+        let mut head = |i: u32, it: &Item| match sort.key {
             SortKey::Name => letter(it),
             SortKey::Length if it.duration_ms == 0 => Head::Unknown,
             SortKey::Length => Head::Length(band(&LENGTHS, u64::from(it.duration_ms))),
@@ -237,7 +247,7 @@ impl Ordered {
                 0 => Head::Unknown,
                 n => Head::Pixels(band(&PIXELS, n)),
             },
-            SortKey::Quality => match quality(it) {
+            SortKey::Quality => match quality(it, measured(cat, i)) {
                 None => Head::Unknown,
                 Some(_) if videos => Head::Lines(lines(it.width, it.height)),
                 Some((_, grade)) => Head::Grade(grade),
@@ -259,7 +269,7 @@ impl Ordered {
         };
         let mut out = Ordered::default();
         for i in order {
-            let h = head(&cat.items[i as usize]);
+            let h = head(i, &cat.items[i as usize]);
             if out.heads.last() != Some(&h) {
                 out.heads.push(h);
                 out.sections.push(Section {

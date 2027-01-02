@@ -129,6 +129,10 @@ pub struct Catalog {
     /// Files here that are on a server too, which shows them once: the item, the server's root (an index into
     /// [`Catalog::roots`]). In order.
     pub both: Vec<(u32, u32)>,
+    /// The pixels each item really holds, by index into `items` (docs/specs/sorting.md,
+    /// AC-SO-11): 0 is not measured (yet), or nothing to measure it by. Empty: nobody asked
+    /// ([`crate::Cmd::Measure`]).
+    pub held: Vec<u32>,
     /// Filled as the catalog is read, away from the window's thread: [`Catalog::name_ranks`].
     pub by_name: OnceLock<Vec<u32>>,
 }

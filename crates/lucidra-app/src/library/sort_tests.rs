@@ -267,7 +267,7 @@ fn ac_so_4_by_quality() {
     let photo = |ext: &str, size: u64| {
         let name: &'static str = Box::leak(format!("a.{ext}").into_boxed_str());
         let cat = catalog(&[(name, size, (4000, 3000), 0, 20_000, 20_000)]);
-        quality(&cat.items[0]).unwrap()
+        quality(&cat.items[0], 0).unwrap()
     };
     assert_eq!(photo("png", MB).1, Grade::VeryHigh);
     assert_eq!(photo("jpg", 3 * MB).1, Grade::VeryHigh);
@@ -275,6 +275,51 @@ fn ac_so_4_by_quality() {
     assert_eq!(photo("jpg", MB / 4).1, Grade::Low);
     assert!(photo("jpg", MB).0 < photo("jpg", 2 * MB).0);
     assert!(photo("jpg", MB).0 < photo("heic", MB).0);
+}
+
+/// AC-SO-11: a 4K picture of half a megabyte (enlarged, or pressed too hard) goes by what was
+/// measured in it: under a good 720p one, which its dimensions and its bytes alone put it over.
+#[test]
+fn ac_so_11_a_poor_4k_picture_comes_after_a_good_small_one() {
+    const PICTURES: [File; 4] = [
+        ("poor 4K.jpg", MB / 2, (3840, 2160), 0, 20_003, 20_003),
+        ("good 720p.jpg", MB / 2, (1280, 720), 0, 20_002, 20_002),
+        ("good 4K.jpg", 3 * MB, (3840, 2160), 0, 20_001, 20_001),
+        ("plain sky.jpg", MB, (3840, 2160), 0, 20_000, 20_000),
+    ];
+    let mut cat = catalog(&PICTURES);
+    let order = |cat: &Catalog| -> Vec<String> {
+        let sort = Sort {
+            key: SortKey::Quality,
+            desc: true,
+        };
+        let all = Ordered::of(cat, crate::origin::Origin::All, |_| true).sorted(cat, sort, false);
+        let name = |i: &u32| cat.items[*i as usize].name.to_string_lossy().into_owned();
+        all.order.iter().map(name).collect()
+    };
+    let before = [
+        "good 4K.jpg",
+        "plain sky.jpg",
+        "poor 4K.jpg",
+        "good 720p.jpg",
+    ];
+    assert_eq!(order(&cat), before);
+    // (0: the sky has nothing in it to measure, and keeps its place)
+    cat.held = (cat.items.iter())
+        .map(|it| match &*it.name.to_string_lossy() {
+            "poor 4K.jpg" => 3840 * 2160 / 16,
+            "good 720p.jpg" => 1280 * 720,
+            "good 4K.jpg" => 3840 * 2160,
+            _ => 0,
+        })
+        .collect();
+    let after = [
+        "good 4K.jpg",
+        "plain sky.jpg",
+        "good 720p.jpg",
+        "poor 4K.jpg",
+    ];
+    assert_eq!(order(&cat), after);
 }
 
 #[test]
