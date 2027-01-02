@@ -48,7 +48,11 @@ pub fn as_is(film: &Film, about: &About, model: &str) -> Option<&'static str> {
         c if c.contains("mp4") => "video/mp4",
         // (FFmpeg has one word for both)
         "mkv" | "matroska" | "webm" | "matroska,webm" => {
-            match film.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("webm")) {
+            match film
+                .path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("webm"))
+            {
                 true => "video/webm",
                 false => "video/x-matroska",
             }
@@ -90,12 +94,8 @@ fn sound(film: &Film, a: &About) -> bool {
     let sure = |s: &&lucidra_player::mpv::convert::Sound| {
         s.id == chosen && (a.sounds.len() == 1 || (s.first && s.id == a.sounds[0].id))
     };
-    (a.sounds.iter().find(sure)).is_some_and(|s| {
-        matches!(
-            s.codec.as_str(),
-            "aac" | "mp3" | "opus" | "vorbis" | "flac"
-        )
-    })
+    (a.sounds.iter().find(sure))
+        .is_some_and(|s| matches!(s.codec.as_str(), "aac" | "mp3" | "opus" | "vorbis" | "flac"))
 }
 
 #[cfg(test)]
@@ -168,8 +168,14 @@ pub(crate) mod tests {
         assert!(as_it_is(&codec("hevc"), "Chromecast HD"));
         assert!(as_it_is(&large, "Google TV Streamer"));
         assert!(as_it_is(&large, "Chromecast Ultra"));
-        assert_eq!(both(&|a| (a.width, a.height) = (3840, 2160)), (false, false));
-        assert_eq!(both(&|a| (a.width, a.height) = (1080, 1920)), (false, false));
+        assert_eq!(
+            both(&|a| (a.width, a.height) = (3840, 2160)),
+            (false, false)
+        );
+        assert_eq!(
+            both(&|a| (a.width, a.height) = (1080, 1920)),
+            (false, false)
+        );
         assert_eq!(both(&|a| a.pixels = "yuv420p10le".into()), (false, false));
         assert_eq!(both(&|a| a.turned = true), (false, false));
         assert_eq!(both(&|a| a.stretched = true), (false, false));

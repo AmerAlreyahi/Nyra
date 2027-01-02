@@ -57,7 +57,14 @@ fn write(mut cues: Vec<Cue>, delay: f64) -> Option<String> {
         if to <= from {
             continue;
         }
-        let _ = write!(out, "\n{} --> {}{}\n{}\n", clock(from), clock(to), c.place, c.text);
+        let _ = write!(
+            out,
+            "\n{} --> {}{}\n{}\n",
+            clock(from),
+            clock(to),
+            c.place,
+            c.text
+        );
     }
     Some(out)
 }
@@ -146,7 +153,10 @@ fn events(text: &str) -> Vec<Cue> {
                 _ => {}
             }
         }
-        let plain = plain.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
+        let plain = plain
+            .replace("\\N", "\n")
+            .replace("\\n", "\n")
+            .replace("\\h", " ");
         let words: Vec<String> = (plain.lines())
             .filter(|l| !l.trim().is_empty())
             .map(clean)
@@ -233,7 +243,10 @@ mod tests {
         assert!(!read("d.srt", SRT.as_bytes(), -4.0).unwrap().contains("Tea"));
         let own = "WEBVTT\n\nNOTE hello\n\n00:05.000 --> 00:06.000 line:10%\nمرحبا\n";
         let made = read("e.vtt", own.as_bytes(), 0.0).unwrap();
-        assert!(made.contains("00:00:05.000 --> 00:00:06.000 line:10%\nمرحبا"), "{made}");
+        assert!(
+            made.contains("00:00:05.000 --> 00:00:06.000 line:10%\nمرحبا"),
+            "{made}"
+        );
     }
 
     #[test]

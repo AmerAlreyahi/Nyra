@@ -39,6 +39,7 @@ static A: Counting = Counting;
 
 fn off(modal: Modal) -> Targets {
     Targets {
+        cast: false,
         undo: false,
         viewer: (false, false),
         video: (false, false),

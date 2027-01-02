@@ -31,6 +31,8 @@ pub struct Targets {
     pub close: bool,
     /// The Undo toast's list is open (more than one file, so it is a stack).
     pub undo: bool,
+    /// The film plays on a TV.
+    pub cast: bool,
 }
 
 impl Targets {
@@ -58,6 +60,7 @@ impl Targets {
                 && (state.current.over.has(crate::current::region::CLOSE)
                     || lucidra_kit::float_player::holds_close()),
             undo: state.undo.open && state.undo.len() > 1,
+            cast: v.cast.active(),
         }
     }
 }
@@ -164,6 +167,8 @@ pub struct Fades {
     /// The Undo stack folding and unfolding (`EXPAND`): its toasts slide out of the pill and back
     /// (`undo::view`).
     pub undo: Fader,
+    /// The Player's stage while the film plays on a TV (`PANEL`, opacity only).
+    pub cast: Fader,
     /// A viewer or player opening over the library (`HERO`).
     pub hero: Fader,
     /// The song stage collapsing to the pill: it leaves as a drawn copy over the library
@@ -207,6 +212,7 @@ impl Fades {
             zoom: Fader::new(motion::CHROME, targets.zoom, now),
             float_close: Fader::new(motion::CHROME, targets.close, now),
             undo: Fader::new(motion::EXPAND, targets.undo, now),
+            cast: Fader::new(motion::PANEL, targets.cast, now),
             hero: Fader::new(motion::HERO, false, now),
             stage_out: Fader::new(motion::HERO, false, now),
             menu: Fader::new(motion::WIDGET, false, now),
@@ -242,6 +248,7 @@ impl Fades {
         let _ = self.zoom.set(now_t.zoom, now);
         let _ = self.float_close.set(now_t.close, now);
         let _ = self.undo.set(now_t.undo, now);
+        let _ = self.cast.set(now_t.cast, now);
         // a viewer or player coming up grows in; leaving is at once (the library is there)
         let media = |t: Targets| t.viewer.0 || t.video.0 || t.song.0;
         match (media(before), media(now_t)) {
@@ -426,6 +433,7 @@ impl Fades {
             &mut self.zoom,
             &mut self.float_close,
             &mut self.undo,
+            &mut self.cast,
             &mut self.hero,
             &mut self.stage_out,
             &mut self.menu,
@@ -474,6 +482,7 @@ impl Fades {
             self.info,
             self.zoom,
             self.float_close,
+            self.cast,
             self.hero,
             self.stage_out,
             self.menu,

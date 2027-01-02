@@ -391,6 +391,8 @@ impl State {
                 .shown
                 .then(|| self.viewer.edits.line())
                 .flatten(),
+            tv: self.video.tv_note(),
+            cast: (self.video.cast.active()).then(|| self.video.cast.back().cloned()),
         };
         self.notes.follow(asked, now);
     }

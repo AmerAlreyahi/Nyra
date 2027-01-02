@@ -70,6 +70,7 @@ impl Video {
             on_top: self.on_top,
             marks: self.marks.next(),
             cut: self.cut.next(),
+            cast: self.cast.next(),
             saved: recording,
             ..Video::default()
         };
@@ -99,6 +100,11 @@ impl Video {
         self.stalled = None;
         self.prefs_done = false;
         self.failure = None;
+        // (the TV has files of this computer, and no more: anything else plays here)
+        match self.castable() {
+            true => self.cast.again(),
+            false => self.cast_end(),
+        }
         if let Some(task) = self.look_for(start, paused, settings) {
             return task;
         }
@@ -252,6 +258,7 @@ impl Video {
             self.set_on_top(false),
             self.window_min(false),
         ]);
+        self.cast_end();
         if let Some(e) = &self.engine {
             e.stop();
         }
@@ -382,6 +389,7 @@ impl Video {
                 | Msg::Found(..)
                 | Msg::Listed(..)
                 | Msg::Engine(_)
+                | Msg::Cast(Cast::Found(_) | Cast::Told(..))
                 | Msg::Beat(_)
                 | Msg::Moved(_)
                 | Msg::Viewport(_)

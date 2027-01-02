@@ -89,10 +89,7 @@ impl Stage {
     fn film(&self, name: &str) -> Film {
         let path = self.dir.join(name);
         std::fs::write(&path, vec![7u8; 100_000]).unwrap();
-        Film {
-            path,
-            ..film("")
-        }
+        Film { path, ..film("") }
     }
 
     fn order(&self, order: Order) {
@@ -142,10 +139,10 @@ impl Stage {
     }
 }
 
-/// AC-CAST-4, 5: a film the TV takes is handed over as it is, from the place it had here, its subtitle file as text;
+/// AC-CAST-3, 5: a film the TV takes is handed over as it is, from the place it had here, its subtitle file as text;
 /// pause, a seek, the speed and the volume go there, and the place comes back.
 #[test]
-fn ac_cast_4_a_film_on_the_tv() {
+fn ac_cast_3_a_film_on_the_tv() {
     let mut s = Stage::new("whole");
     let mut film = s.film("sea.mp4");
     let words = s.dir.join("sea.srt");
@@ -164,8 +161,16 @@ fn ac_cast_4_a_film_on_the_tv() {
     assert_eq!(load["media"]["contentType"], "video/mp4");
     assert_eq!(load["currentTime"], 20.0);
     let fetched = s.tv.state.lock().unwrap().fetched.clone();
-    assert!(fetched.iter().any(|(k, b)| k == "video/mp4" && b.len() == 65536));
-    assert!(fetched.iter().any(|(k, b)| k.starts_with("text/vtt") && b.starts_with(b"WEBVTT")));
+    assert!(
+        fetched
+            .iter()
+            .any(|(k, b)| k == "video/mp4" && b.len() == 65536)
+    );
+    assert!(
+        fetched
+            .iter()
+            .any(|(k, b)| k.starts_with("text/vtt") && b.starts_with(b"WEBVTT"))
+    );
     assert!(jobs(&film.path).is_empty());
 
     s.order(Order::Pause(true));
@@ -188,10 +193,10 @@ fn ac_cast_4_a_film_on_the_tv() {
     assert!(!s.heard.iter().any(|t| matches!(t, Told::Over(_))));
 }
 
-/// AC-CAST-5: a film the TV can't take is made for it from the place it had; a seek past what is made starts there
+/// AC-CAST-6: a film the TV can't take is made for it from the place it had; a seek past what is made starts there
 /// again, one within goes to the TV alone. What was made is gone at the end.
 #[test]
-fn ac_cast_5_a_film_made_for_the_tv() {
+fn ac_cast_6_a_film_made_for_the_tv() {
     let mut s = Stage::new("made");
     let film = Film {
         length: 3600.0,
@@ -264,9 +269,9 @@ fn ac_cast_5_another_choice_sends_it_again() {
     assert_eq!(kind, "video/x-matroska");
 }
 
-/// AC-CAST-5: a TV that refuses the file gets it made; one that refuses that as well says so.
+/// AC-CAST-7: a TV that refuses the file gets it made; one that refuses that as well says so.
 #[test]
-fn ac_cast_5_refused_films_are_made() {
+fn ac_cast_7_refused_films_are_made() {
     let mut s = Stage::new("refused");
     let film = s.film("sea.mkv");
     s.set(|t| t.refuses.push("video/x-matroska".into()));
@@ -279,9 +284,9 @@ fn ac_cast_5_refused_films_are_made() {
     s.until_told(Told::Over(Over::Refused));
 }
 
-/// AC-CAST-6: the end is told once; a looping film and a looping part start again there.
+/// AC-CAST-10: the end is told once; a looping film and a looping part start again there.
 #[test]
-fn ac_cast_6_the_end_and_the_loops() {
+fn ac_cast_10_the_end_and_the_loops() {
     let mut s = Stage::new("end");
     s.set(|t| t.length = 8.0);
     let film = Film {
@@ -308,9 +313,9 @@ fn ac_cast_6_the_end_and_the_loops() {
     s.until("once more", |s| s.loads() == 3);
 }
 
-/// AC-CAST-7: what somebody does at the TV is followed: pause, a jump, another app, the plug.
+/// AC-CAST-8: what somebody does at the TV is followed: pause, a jump, another app, the plug.
 #[test]
-fn ac_cast_7_the_tv_has_its_own_remote() {
+fn ac_cast_8_the_tv_has_its_own_remote() {
     let mut s = Stage::new("remote");
     let film = s.film("sea.mp4");
     s.play(&film, 0.0);

@@ -39,7 +39,10 @@ const SHORT: f64 = 15.0;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Order {
     /// Another film opens here: it plays from there, once it is known ([`Order::Film`]).
-    Opening { at: f64, paused: bool },
+    Opening {
+        at: f64,
+        paused: bool,
+    },
     /// What is to play, and how.
     Film(Film),
     Pause(bool),

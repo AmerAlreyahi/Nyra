@@ -1310,3 +1310,64 @@ fn design_a_words_and_the_loading_sign_without_the_controls() {
         s.now = Instant::now();
     });
 }
+
+/// The film on the living room's TV, with a picture of it behind.
+fn casting(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video
+        .test_casting("Living room TV", &handle(Scene::Beach, 160, 90, 31));
+}
+
+/// AC-CAST-1, 2, 3, 6, 8, 11: the stage and the lit button, the row in the menu, the page with and without TVs, the
+/// notes, a small window.
+#[test]
+fn ac_cast_11_a_film_on_a_tv() {
+    use lucidra_app::cast::Over;
+    use lucidra_app::video::cast::Note;
+    let narrow = Size::new(700.0, 520.0);
+    let found = [
+        ("Living room TV", "Chromecast with Google TV"),
+        ("Bedroom", "Chromecast"),
+        ("Kitchen display", "Nest Hub"),
+    ];
+    check_all("cast", REVIEW, |s, _| casting(s));
+    check("cast-wide", REVIEW, |s, _| {
+        s.settings.player.bar = lucidra_core::settings_v02::BarStyle::Wide;
+        casting(s);
+    });
+    check("cast-narrow", narrow, |s, _| casting(s));
+    check("cast-menu", REVIEW, |s, _| {
+        casting(s);
+        s.video.menu = Some(Menu::More);
+    });
+    check("cast-note", REVIEW, |s, _| {
+        casting(s);
+        s.video.cast.note = Some(Note::Converting);
+    });
+    check("cast-gone", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.cast.note = Some(Note::Over(Over::Gone, 2467.0));
+    });
+    check("cast-gone-narrow", narrow, |s, _| {
+        s.video.chrome = false;
+        s.video.cast.note = Some(Note::Over(Over::Unreachable, 2467.0));
+    });
+    check("cast-small", REVIEW, |s, _| {
+        casting(s);
+        s.video.mini = true;
+    });
+    check("cast-page", REVIEW, move |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Cast);
+        s.video.test_found(&found);
+    });
+    for (name, tvs) in [("cast-looking", None), ("cast-none", Some(&[][..]))] {
+        check(name, REVIEW, move |s, _| {
+            s.video.over.set(0, true);
+            s.video.menu = Some(Menu::Cast);
+            if let Some(tvs) = tvs {
+                s.video.test_found(tvs);
+            }
+        });
+    }
+}

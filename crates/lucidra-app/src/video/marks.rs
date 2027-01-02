@@ -277,7 +277,8 @@ impl Video {
         }
         let at = match open {
             true => self.marks.list.iter().map(|m| m.at as f32).collect(),
-            false => self.strip(),
+            false if self.cutting() => self.strip(),
+            false => self.cast_moment().into_iter().collect(),
         };
         Task::batch([kept, self.seek_page(at)])
     }

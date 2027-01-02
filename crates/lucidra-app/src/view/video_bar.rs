@@ -9,7 +9,6 @@
 //! The transport never mirrors (spec §6.2: the timeline is left to right in every language).
 use iced::widget::{Space, column, container, mouse_area, stack, text_input};
 use iced::{Border, Center, Element, Fill, Padding, mouse};
-use lucidra_core::settings::Player;
 use lucidra_core::settings_v02::BarStyle;
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::icon::Icon;
@@ -283,24 +282,26 @@ fn time_field<'a>(typed: &str, longest: &str) -> Element<'a, Message> {
 /// The mute button, and the slider beside it when `slide`: 100 % in its middle, marked, and as loud
 /// again beyond it (AC-PF-7).
 pub(super) fn volume<'a>(state: &State, s: &'static Strings, slide: bool) -> Element<'a, Message> {
-    let pl = &state.settings.player;
-    let glyph = match (pl.muted, pl.film_volume()) {
+    let v = &state.video;
+    let (percent, muted) = v.volume(&state.settings.player);
+    let glyph = match (muted, percent) {
         (true, _) | (_, 0) => Icon::VolumeX,
         _ => Icon::Volume2,
     };
-    let mut items = vec![ft::large(act(glyph, s.w_mute, "M", Some(Msg::Mute)))];
-    if slide {
-        let now = if pl.muted { 0 } else { pl.film_volume() };
+    // (some TVs leave their volume to their own remote)
+    let mute = v.volume_moves().then_some(Msg::Mute);
+    let mut items = vec![ft::large(act(glyph, s.w_mute, "M", mute))];
+    if slide && v.volume_moves() {
+        let now = if muted { 0 } else { percent };
+        let top = v.volume_top();
         let mark = container(Space::new().width(2).height(12))
             .style(|_| container::Style::default().background(c().text_sub));
-        let line = slider::bright(0..=Player::FILM_VOLUME, now, VOLUME_W, |x| {
-            vm(Msg::Volume(near_full(x)))
-        });
-        items.push(
-            stack![line, container(mark).center_x(VOLUME_W).center_y(Fill)]
-                .width(VOLUME_W)
-                .into(),
-        );
+        let line = slider::bright(0..=top, now, VOLUME_W, |x| vm(Msg::Volume(near_full(x))));
+        let line = match top > 100 {
+            true => stack![line, container(mark).center_x(VOLUME_W).center_y(Fill)],
+            false => stack![line],
+        };
+        items.push(line.width(VOLUME_W).into());
     }
     cluster(items)
 }
@@ -348,6 +349,7 @@ fn end<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Mess
     {
         items.insert(0, record);
     }
+    items.splice(0..0, super::video_cast::button(v, s));
     if !v.narrow() && v.disc.menu {
         let menu = act(Icon::Disc, s.d_menu, "G", Some(Msg::Disc(Act::Menu)));
         items.insert(0, ft::large(menu.on(v.disc.in_menu)));

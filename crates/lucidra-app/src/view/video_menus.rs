@@ -26,7 +26,7 @@ use crate::video::{Cut, Knob, Menu, Msg, Rec, SPEEDS, Tune, Video, region};
 
 /// The menus' width (the equaliser's ten bands need more); their distance from the window's edge where they
 /// step aside for the subtitle; half a long subtitle line; a value's room at the end of its row.
-const MENU_W: f32 = 320.0;
+pub(super) const MENU_W: f32 = 320.0;
 const EQUALISER_W: f32 = 420.0;
 const MENU_EDGE: f32 = 24.0;
 const SUBTITLE_HALF: f32 = 260.0;
@@ -212,6 +212,11 @@ fn subtitles<'a>(v: &'a Video, state: &State, s: &'static Strings) -> Vec<Row<'a
     }
     rows.push(item(s.p_load_file, false, None, Msg::LoadSubtitle));
     rows.push(option_list::floating_separator());
+    // (a TV shows one, its own way)
+    if v.cast.active() {
+        rows.push(step_row(s.p_delay, seconds(v.sub_delay), Msg::SubDelay));
+        return rows;
+    }
     if tracks(v, TrackKind::Subtitle).nth(1).is_some() {
         let now = v.second_label().unwrap_or(s.off);
         rows.push(page_row(s.p_second_sub, now, Menu::Second));
@@ -318,16 +323,20 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
         track.map_or("", |(_, l)| l),
         Menu::Audio,
     ));
-    let look = match v.look().plain() {
-        true => s.p_normal,
-        false => s.p_changed,
-    };
-    rows.push(page_row(s.p_picture, look, Menu::Picture));
-    let size = match v.look().shape {
-        Shape::Auto => size_label(v.size, s).to_string(),
-        shape => format!("{} · {}", size_label(v.size, s), shape.ratio()),
-    };
-    rows.push(page_row(s.p_video_size, &size, Menu::VideoSize));
+    // (a TV shows the film its own way: what is set here would change nothing there)
+    let here = !v.cast.active();
+    if here {
+        let look = match v.look().plain() {
+            true => s.p_normal,
+            false => s.p_changed,
+        };
+        rows.push(page_row(s.p_picture, look, Menu::Picture));
+        let size = match v.look().shape {
+            Shape::Auto => size_label(v.size, s).to_string(),
+            shape => format!("{} · {}", size_label(v.size, s), shape.ratio()),
+        };
+        rows.push(page_row(s.p_video_size, &size, Menu::VideoSize));
+    }
     if v.markable() {
         let kept = match v.marks.list.len() {
             0 => String::new(),
@@ -350,12 +359,18 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
     ));
     rows.push(item(s.p_on_top, v.on_top, Some("T".into()), Msg::OnTop));
     rows.push(option_list::floating_separator());
-    rows.push(item(
-        s.p_save_picture,
-        false,
-        Some("Shift+S".into()),
-        Msg::Tune(Tune::SavePicture),
-    ));
+    if v.castable() {
+        let tv = v.cast.tv().map_or(s.off, |tv| &tv.name);
+        rows.push(page_row(s.tv_cast, tv, Menu::Cast));
+    }
+    if here {
+        rows.push(item(
+            s.p_save_picture,
+            false,
+            Some("Shift+S".into()),
+            Msg::Tune(Tune::SavePicture),
+        ));
+    }
     // (the narrow bar has no room for its button)
     if v.recordable() && v.narrow() {
         let words = match v.rec.now() {
@@ -369,7 +384,7 @@ fn more<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>>
             Msg::Rec(Rec::Toggle),
         ));
     }
-    if v.local().is_some() {
+    if here && v.local().is_some() {
         rows.push(item(
             s.cv_menu,
             false,
@@ -397,6 +412,10 @@ fn sound<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Vec<Row<'a>
     rows.push(option_list::floating_separator());
     let later = |on| Msg::Tune(Tune::SoundDelay(on));
     rows.push(step_row(s.p_delay, seconds(v.sound_delay()), later));
+    // (the rest shapes the sound of this computer)
+    if v.cast.active() {
+        return rows;
+    }
     let eq = state.settings.video.equaliser;
     let now = match eq.on {
         true => preset_name(eq.preset, s),
@@ -586,6 +605,7 @@ pub(super) fn menu_layer<'a>(
         Menu::Second => second(v, s),
         Menu::Marks => super::video_marks::page(v, s),
         Menu::Copy => super::video_cut::sheet(v, state, s),
+        Menu::Cast => super::video_cast::page(v, s),
         Menu::SubStyle => sub_style(state, s),
         Menu::More => more(v, state, s),
         Menu::Disc => disc(v, s),

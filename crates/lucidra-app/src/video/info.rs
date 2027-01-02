@@ -121,6 +121,7 @@ impl Video {
             && self.marks.naming.is_none()
             && !self.cutting()
             && self.resume.is_none()
+            && !self.cast.active()
             && !self.scrubbing
             && !self.dialog
     }
@@ -191,7 +192,14 @@ impl Video {
 
     /// The engine's events and the beat, while they can happen.
     pub fn subscription(&self) -> Option<Subscription<Msg>> {
-        (self.engine.is_some() || self.starting)
-            .then(|| Subscription::run_with(self.generation, events).map(Msg::Engine))
+        let engine = (self.engine.is_some() || self.starting)
+            .then(|| Subscription::run_with(self.generation, events).map(Msg::Engine))?;
+        // (the TVs are looked for while their page is on screen, and no longer)
+        let page = self.covers() && self.menu == Some(Menu::Cast);
+        let search = page.then(|| Subscription::run(cast::search));
+        let told = self.cast.subscription();
+        Some(Subscription::batch(
+            [Some(engine), search, told].into_iter().flatten(),
+        ))
     }
 }

@@ -107,20 +107,22 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     let menu = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s);
     // the loading sign, over the picture whether the controls show or not
-    let sign: Option<Element<'a, Message>> = v.loading(state.now).then(|| {
-        media::chrome_dark(|| {
-            let turn = lucidra_kit::motion::spin(state.now.duration_since(v.wait_from()));
-            let still = state.settings.appearance.reduce_motion;
-            container(lucidra_kit::loading_ring::loading_ring(turn, still))
-                .center(Fill)
-                .into()
-        })
-    });
+    // (the stage of a TV has its own)
+    let casting = super::video_cast::alpha(state) > 0.0;
+    let sign: Option<Element<'a, Message>> = (v.loading(state.now) && !casting)
+        .then(|| media::chrome_dark(|| container(waits(state)).center(Fill).into()));
+    let stage = match casting {
+        true => stack![stage, super::video_cast::ground(state)].into(),
+        false => stage,
+    };
     if alpha <= 0.0 {
         // (a menu shows the chrome; the stage alone has no glass to draw it on)
         if menu.is_none()
             && sign.is_none()
             && !note_on_screen(state)
+            && !casting
+            && v.tv_note().is_none()
+            && !state.notes.tv.visible(state.now)
             && v.saved.is_none()
             && v.marks.note.is_none()
             && v.rec.now().is_none()
@@ -136,6 +138,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 super::video_record::pill(state, 1.0),
                 saved_note(v, s),
                 super::video_marks::noted(v, s),
+                super::video_cast::noted(state, s),
                 menu.unwrap_or_else(none)
             ]
             .width(Fill)
@@ -183,6 +186,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(sign) = sign {
         layers = layers.push(sign);
     }
+    if casting {
+        layers = layers.push(super::video_cast::stage(state, s));
+    }
     // the Up next / Info panel floats over the picture at the end side (AC-FP-8)
     if state.settings.player.panel || state.fades.panel.visible() {
         layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
@@ -216,8 +222,16 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     layers = layers.push(volume_note(state, s));
     layers = layers.push(saved_note(v, s));
     layers = layers.push(super::video_marks::noted(v, s));
+    layers = layers.push(super::video_cast::noted(state, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
+}
+
+/// The sign of a film that waits for its data.
+pub(super) fn waits<'a>(state: &State) -> Element<'a, Message> {
+    let turn = lucidra_kit::motion::spin(state.now.duration_since(state.video.wait_from()));
+    let still = state.settings.appearance.reduce_motion;
+    lucidra_kit::loading_ring::loading_ring(turn, still)
 }
 
 /// The Up next card where it belongs: the bottom end, `MENU_GAP` above the bar, in the bar's

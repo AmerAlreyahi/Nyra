@@ -4,7 +4,8 @@
 //! fades out as a kept copy (`Appear`), following what the state asks for after every update.
 use std::time::Instant;
 
-use lucidra_kit::anim::Appear;
+use iced::widget::image::Handle;
+use lucidra_kit::anim::{Appear, Crossfade};
 use lucidra_kit::motion::{self, Moving};
 
 use crate::viewer::Wrap;
@@ -20,10 +21,10 @@ pub struct Volume {
 
 impl Volume {
     pub fn of(state: &crate::app::State) -> Volume {
-        let p = &state.settings.player;
+        let (percent, muted) = state.video.volume(&state.settings.player);
         Volume {
-            silent: p.muted || p.film_volume() == 0,
-            percent: p.film_volume(),
+            silent: muted || percent == 0,
+            percent,
             said: state.video.said.clone(),
         }
     }
@@ -67,6 +68,10 @@ pub struct Asked {
     pub video_card: Option<Card>,
     /// The Viewer's "Moved to trash · Undo" (or a failure) over the toolbar.
     pub files: Option<crate::viewer::files::Line>,
+    /// What the TV that plays the film has to say.
+    pub tv: Option<crate::video::cast::Note>,
+    /// The picture behind "Playing on", while there is a TV.
+    pub cast: Option<Option<Handle>>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +89,8 @@ pub struct Notes {
     pub video_card: Appear<Card>,
     /// The Viewer's Undo toast (`Appear`, the toast's rise).
     pub files: Appear<crate::viewer::files::Line>,
+    pub tv: Appear<crate::video::cast::Note>,
+    pub cast: Crossfade<Option<Handle>>,
 }
 
 fn follow<T: PartialEq + Clone>(a: &mut Appear<T>, asked: Option<T>, now: Instant) {
@@ -120,6 +127,8 @@ impl Notes {
             video_menu: Appear::new(motion::WIDGET, motion::MENU_ENTER, now),
             video_card: Appear::new(motion::DIALOG, motion::DIALOG_ENTER, now),
             files: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
+            tv: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
+            cast: Crossfade::new(None, now),
         }
     }
 
@@ -134,6 +143,11 @@ impl Notes {
         follow(&mut self.video_menu, asked.video_menu, now);
         follow(&mut self.video_card, asked.video_card, now);
         follow(&mut self.files, asked.files, now);
+        follow(&mut self.tv, asked.tv, now);
+        // (it stays as it was while the stage leaves)
+        if let Some(picture) = asked.cast {
+            self.cast.show(picture, now);
+        }
     }
 
     /// A frame: leaving copies that are gone are let go.
@@ -146,6 +160,8 @@ impl Notes {
         self.video_menu.prune(now);
         self.video_card.prune(now);
         self.files.prune(now);
+        self.tv.prune(now);
+        self.cast.prune(now);
     }
 }
 
@@ -159,6 +175,8 @@ impl Moving for Notes {
             || self.video_menu.moving(now)
             || self.video_card.moving(now)
             || self.files.moving(now)
+            || self.tv.moving(now)
+            || self.cast.moving(now)
     }
 }
 

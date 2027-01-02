@@ -208,6 +208,8 @@ fn main() -> ExitCode {
     };
     lucidra_media::image::raw_helper::shutdown();
     lucidra_player::mpv::grab::child::shutdown();
+    // (the TV first: what makes its film would be let go under it)
+    lucidra_app::cast::show::shutdown();
     lucidra_player::mpv::convert::child::shutdown();
     lucidra_tag::client::shutdown();
     code

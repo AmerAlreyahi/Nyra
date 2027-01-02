@@ -40,6 +40,7 @@ fn gpu() {
 
 fn off() -> Targets {
     Targets {
+        cast: false,
         undo: false,
         viewer: (false, false),
         video: (false, false),

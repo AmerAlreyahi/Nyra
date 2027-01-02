@@ -10,5 +10,5 @@ pub mod words;
 pub use plan::Film;
 pub use show::{Order, Over, Show, Told};
 
-/// The TV's own player says where it is through this.
-pub static EVENTS: crate::jobs::Slot<Told> = crate::jobs::Slot::new();
+/// What a TV tells the Player, by the cast it belongs to.
+pub static EVENTS: crate::jobs::Slot<(u64, Told)> = crate::jobs::Slot::new();
