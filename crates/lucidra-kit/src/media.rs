@@ -71,8 +71,14 @@ pub fn stage<'a, M: 'a>(stage: Stage, content: impl Into<Element<'a, M>>) -> Ele
 /// A photo or video frame filling its space, cropped to it (`ContentFit::Cover` draws past the
 /// widget's bounds: see `clip`).
 pub fn cover<'a, M: 'a>(handle: iced::widget::image::Handle) -> Element<'a, M> {
+    cover_round(handle, 0.0)
+}
+
+/// [`cover`] with corners of `radius`.
+pub fn cover_round<'a, M: 'a>(handle: iced::widget::image::Handle, radius: f32) -> Element<'a, M> {
     clip(
         super::fade::picture(handle)
+            .border_radius(radius)
             .width(Fill)
             .height(Fill)
             .content_fit(iced::ContentFit::Cover),

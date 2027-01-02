@@ -482,13 +482,30 @@ pub fn contained<'a, M: 'a>(handle: Handle, stage: Color) -> Element<'a, M> {
 pub fn contained_round<'a, M: 'a>(handle: Handle, stage: Color, radius: f32) -> Element<'a, M> {
     wrap::wrap(
         super::media::contain_round(handle.clone(), radius),
-        Contained { handle, stage },
+        Contained {
+            handle,
+            stage,
+            cover: false,
+        },
+    )
+}
+
+/// A small picture that fills its space (`media::cover_round`) and is what lies behind the chrome.
+pub fn covered<'a, M: 'a>(handle: Handle, stage: Color, radius: f32) -> Element<'a, M> {
+    wrap::wrap(
+        super::media::cover_round(handle.clone(), radius),
+        Contained {
+            handle,
+            stage,
+            cover: true,
+        },
     )
 }
 
 struct Contained {
     handle: Handle,
     stage: Color,
+    cover: bool,
 }
 
 impl<M> wrap::Hook<M> for Contained {
@@ -511,7 +528,11 @@ impl<M> wrap::Hook<M> for Contained {
         };
         let b = layout.bounds();
         let (fw, fh) = (*width.max(&1) as f32, *height.max(&1) as f32);
-        let z = (b.width / fw).min(b.height / fh);
+        let (across, down) = (b.width / fw, b.height / fh);
+        let z = match self.cover {
+            true => across.max(down),
+            false => across.min(down),
+        };
         let (w, h) = (fw * z, fh * z);
         behind(Backdrop {
             source: Source::Image(self.handle.clone()),

@@ -47,6 +47,7 @@ impl Video {
             self.sub_sent = subs;
         }
         self.sync_tune();
+        self.sync_cast();
         let Some(e) = &self.engine else {
             return;
         };
@@ -134,6 +135,9 @@ impl Video {
                     }
                 }
             }
+            // (it plays on a TV: that one's place counts)
+            Msg::Engine(e) if self.not_here(&e) => {}
+            Msg::Cast(m) => return self.cast(m, settings, fx),
             Msg::Engine(VideoEvent::PictureSaved(r)) => return self.picture_saved(r),
             Msg::Engine(VideoEvent::Recorded(r)) => return self.recorded(r),
             Msg::Engine(VideoEvent::Duration(d)) => {
@@ -169,6 +173,8 @@ impl Video {
                 }
             }
             Msg::SeekThumb(made) => return self.seek_made(made),
+            Msg::Volume(v) if self.cast_volume(Some(v)) => {}
+            Msg::Mute if self.cast_volume(None) => {}
             Msg::Volume(v) => {
                 let v = v.min(Player::FILM_VOLUME);
                 settings.player.volume = v;
@@ -193,6 +199,8 @@ impl Video {
                     true => None,
                     false => Some(m),
                 };
+                // (each time it opens they are looked for again)
+                self.cast.found = None;
                 if self.menu == Some(Menu::Audio)
                     && let Some(e) = &self.engine
                 {
@@ -204,7 +212,7 @@ impl Video {
             }
             Msg::CloseMenu => self.menu = None,
             Msg::Speed(s) => {
-                let s = s.clamp(SPEED_MIN, SPEED_MAX);
+                let s = self.playable_speed(s);
                 self.speed = s;
                 self.menu = None;
                 if let Some(e) = &self.engine {
@@ -427,7 +435,7 @@ impl Video {
                 } else if notches != 0.0 {
                     // the wheel is the volume (AC-UXF-5): a notch is one volume step
                     let by = notches as i32 * i32::from(VOLUME_STEP);
-                    let to = tune::louder(settings.player.film_volume(), by);
+                    let to = tune::louder(self.volume(&settings.player).0, by);
                     self.volume_note = Some(Instant::now()); // (replaces the zoom pill)
                     self.said = None;
                     return self.step(Msg::Volume(to), settings, fx);

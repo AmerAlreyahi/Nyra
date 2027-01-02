@@ -300,7 +300,7 @@ impl Video {
                     e.set_speed(to);
                 }
             }
-            Tune::SavePicture if self.playable() => {
+            Tune::SavePicture if self.playable() && !self.cast.active() => {
                 self.menu = None;
                 let name = picture_name(&self.title(), self.position_now());
                 return Task::perform(

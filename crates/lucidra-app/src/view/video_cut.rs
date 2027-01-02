@@ -414,7 +414,8 @@ fn one<'a>(v: &Video, i: usize, choice: Choice, on: bool, s: &'static Strings) -
             (s.cv_same, sub)
         }
         Kind::Video { .. } if i == 1 => (s.cv_smaller, format!("{lines}, MP4")),
-        Kind::Video { .. } => (s.cv_smallest, format!("{lines}, MP4")),
+        // (a TV's is not among the choices)
+        Kind::Video { .. } | Kind::Tv { .. } => (s.cv_smallest, format!("{lines}, MP4")),
         Kind::Mp3 => ("MP3", s.cv_everywhere.into()),
         Kind::M4a => ("M4A", s.cv_small_file.into()),
         Kind::Gif { width, fps } => (

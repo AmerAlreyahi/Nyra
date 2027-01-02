@@ -93,6 +93,9 @@ fn surface<'a>(frames: &std::sync::Arc<lucidra_player::Frames>) -> Element<'a, M
 /// in the top-start corner from the same `Video::abloop` state (AC-AB-4).
 fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
+    if v.cast.active() {
+        return super::video_cast::small(v);
+    }
     let base: Element<'a, Message> = match (&v.still, &v.frames) {
         (Some(h), _) => glass::contained_round(h.clone(), iced::Color::BLACK, fp::picture_radius()),
         (None, Some(_)) if super::surface::cpu_renderer() => match &v.cpu_frame {

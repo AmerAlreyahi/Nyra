@@ -14,6 +14,7 @@ fn off() -> Targets {
         zoom: false,
         close: false,
         undo: false,
+        cast: false,
     }
 }
 

@@ -146,6 +146,7 @@ impl State {
                     modal: Modal::None,
                     zoom: false,
                     close: false,
+                    cast: false,
                     undo: false,
                 },
                 Instant::now(),

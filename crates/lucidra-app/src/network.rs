@@ -32,7 +32,7 @@ pub struct Feature {
 /// ponytail: map tiles (board
 /// `SettingsModal-Privacy`) join with their feature, each as one entry here (its `set` message
 /// included: the page draws the switch from it).
-pub const FEATURES: [Feature; 6] = [
+pub const FEATURES: [Feature; 7] = [
     Feature {
         name: |s| s.net_update_name,
         what: |s| s.net_update_what,
@@ -81,6 +81,15 @@ pub const FEATURES: [Feature; 6] = [
         name: |s| s.net_cd_name,
         what: |s| s.net_cd_what,
         whither: |s| s.net_cd_whither,
+        on: |_| false,
+        set: None,
+        default_on: false,
+    },
+    // a film on a TV (docs/specs/cast.md AC-CAST-12): the page looks while it is open, pressing a TV is the consent
+    Feature {
+        name: |s| s.net_tv_name,
+        what: |s| s.net_tv_what,
+        whither: |s| s.net_tv_whither,
         on: |_| false,
         set: None,
         default_on: false,

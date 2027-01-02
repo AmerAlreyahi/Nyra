@@ -3,6 +3,7 @@
 //! blocks and belongs on a worker thread.
 pub mod account;
 pub mod address;
+pub mod cast;
 pub mod cd_names;
 pub mod cert;
 #[cfg(any(test, feature = "testing"))]

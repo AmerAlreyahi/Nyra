@@ -25,3 +25,11 @@ servers/files.rs | const AGAIN | how long a sync that waits for another connecti
 lucidra-app/src/video/page.rs | const FRESH | how long YouTube keeps an address, not a motion
 lucidra-app/src/files/closed.rs | const TRY_AGAIN | how long a file that was just closed is left alone before its move to the trash is tried again (AC-TR-6, on the worker): not motion
 lucidra-app/src/video/open.rs | wait_freed( | how long quitting waits for a recording's last part to be written to disk, not UI
+lucidra-app/src/cast/show.rs | const TICK | how often the cast's own thread looks at the TV and the film's maker, not UI
+lucidra-app/src/cast/show.rs | const SETTLE | how long several choices of a track are waited for before the film is sent again (AC-CAST-5), not UI
+lucidra-app/src/cast/show.rs | const REST | how long a drag rests before the TV is asked to go there, not UI
+lucidra-app/src/cast/show.rs | const OLD_ | how long what the TV says is still about the time before an order, not UI
+lucidra-app/src/cast/show.rs | const OPENS | how long a TV may take to open a film (network, not UI)
+lucidra-app/src/cast/show.rs | const FETCHES | how long a TV may take to fetch the film's start (network, not UI)
+lucidra-app/src/cast/show.rs | let end = | how long quitting waits for the TV to hear that it is over (network, not UI)
+lucidra-app/src/cast/show.rs | from_millis(10) | the wait inside that one

@@ -155,11 +155,11 @@ impl Video {
             Key::Faster => Msg::Speed(round_speed(self.speed + SPEED_STEP)),
             Key::NormalSpeed => Msg::Speed(1.0),
             Key::VolumeUp => Msg::Volume(tune::louder(
-                settings.player.film_volume(),
+                self.volume(&settings.player).0,
                 i32::from(VOLUME_STEP),
             )),
             Key::VolumeDown => Msg::Volume(tune::louder(
-                settings.player.film_volume(),
+                self.volume(&settings.player).0,
                 -i32::from(VOLUME_STEP),
             )),
             Key::Mute => Msg::Mute,

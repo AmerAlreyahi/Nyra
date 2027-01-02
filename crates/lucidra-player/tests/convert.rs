@@ -7,9 +7,11 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use lucidra_player::mpv::convert::child::{save, set_executable};
+use lucidra_player::mpv::convert::child::{look, make as make_pieces, save, set_executable};
+use lucidra_player::mpv::convert::pieces::{LIST, Rate, WANTED};
 use lucidra_player::mpv::convert::{Fail, Job, Kind, Subs};
 use support::{Dir, serial};
 
@@ -267,4 +269,153 @@ fn ac_cv_8_a_stopped_or_broken_save_leaves_nothing() {
     );
     assert_eq!(out, Err(Fail::Disk));
     assert!(make(job(&film, 0.0, 1.0, Kind::Mp3), &dir).is_ok());
+}
+
+/// AC-CAST-5: what a TV has to know of a film.
+#[test]
+fn ac_cast_5_a_film_is_looked_at() {
+    let _one = serial();
+    if !ready() {
+        return;
+    }
+    let dir = Dir::new("convert-look");
+    let film = film(
+        &dir,
+        &["-disposition:a:1", "default", "-disposition:a:0", "0"],
+    );
+    let about = look(&film, &|| false).expect("it plays");
+    assert_eq!(about.container, "mkv");
+    assert_eq!(
+        (about.codec.as_str(), about.pixels.as_str()),
+        ("h264", "yuv420p")
+    );
+    assert_eq!((about.width, about.height, about.fps), (640, 360, 25.0));
+    assert!((about.length - 30.0).abs() < 0.2 && !about.turned && !about.hdr && !about.stretched);
+    let sounds: Vec<_> = (about.sounds.iter())
+        .map(|s| (s.id, s.codec.as_str(), s.first))
+        .collect();
+    assert_eq!(sounds, [(1, "aac", false), (2, "aac", true)]);
+    assert_eq!(look(&dir.0.join("gone.mkv"), &|| false), None);
+}
+
+/// AC-CAST-6: a film is made for a TV in even pieces from the place asked for, each whole, with the subtitles in it.
+#[test]
+fn ac_cast_6_a_film_in_pieces() {
+    let _one = serial();
+    if !ready() {
+        return;
+    }
+    let dir = Dir::new("convert-pieces");
+    let film = film(&dir, &[]);
+    let rate = Rate::of(25.0);
+    let make = |name: &str, from: f64, subs: bool| {
+        // (a name no option list may trip over)
+        let folder = dir.0.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut j = job(&film, from, 0.0, Kind::Tv { rate });
+        (j.to, j.out) = (None, folder.join(LIST));
+        j.subs = subs.then(|| Subs {
+            track: None,
+            file: Some(dir.0.join("film.srt")),
+            delay: 0.0,
+            scale: 1.0,
+        });
+        assert_eq!(make_pieces(&j, &|| false), Ok(()));
+        folder
+    };
+    let folder = make("a, 'b'=c", 1.0, true);
+    // (29 s: seven whole ones and the rest)
+    for n in 0..8 {
+        let piece = folder.join(format!("s{n}.ts"));
+        // (ffprobe names a piece's streams twice: once in its programme)
+        let streams = about(&piece, "stream=codec_name,width,height,pix_fmt");
+        let mut streams: Vec<_> = streams.lines().collect();
+        streams.dedup();
+        assert_eq!(streams, ["h264,640,360,yuv420p", "aac"], "{n}");
+        let frames = frames(&piece);
+        match n {
+            7 => assert!((20..=30).contains(&frames), "{frames}"),
+            _ => assert_eq!(frames, 100, "{n}"),
+        }
+    }
+    assert!(!folder.join("s8.ts").exists());
+    let plain = make("plain", 1.0, false);
+    assert!(
+        std::fs::read(plain.join("s0.ts")).unwrap() != std::fs::read(folder.join("s0.ts")).unwrap(),
+        "the subtitles are in the picture"
+    );
+}
+
+/// AC-CAST-6: the maker waits when it is far ahead, and a cancel ends it at once.
+#[test]
+fn ac_cast_6_the_maker_stays_near_the_tv() {
+    let _one = serial();
+    if !ready() {
+        return;
+    }
+    let dir = Dir::new("convert-ahead");
+    let film = dir.0.join("long.mkv");
+    let ok = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        // (400 pieces, each enough work that no machine is through them before the maker looks up)
+        .arg("testsrc2=size=320x180:rate=10:duration=1600")
+        .args(["-c:v", "libx264", "-preset", "ultrafast"])
+        .arg(&film)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok);
+    let folder = dir.0.join("pieces");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut j = job(
+        &film,
+        0.0,
+        0.0,
+        Kind::Tv {
+            rate: Rate::of(10.0),
+        },
+    );
+    (j.to, j.out, j.sound) = (None, folder.join(LIST), None);
+    let made = |n: u32| folder.join(format!("s{n}.ts")).exists();
+    let (stop, done) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            assert_eq!(
+                make_pieces(&j, &|| stop.load(Ordering::Relaxed)),
+                Err(Fail::Cancelled)
+            );
+            done.store(true, Ordering::Relaxed);
+        });
+        let until = |what: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(20);
+            while !what() {
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let far = || (0..400).take_while(|n| made(*n)).count() as u32;
+        until(&|| made(30));
+        // (it stands still, however much was on its way)
+        std::thread::sleep(Duration::from_millis(800));
+        let there = far();
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(far(), there, "it goes on");
+        assert!(there < 300 && !done.load(Ordering::Relaxed), "{there}");
+        std::fs::write(folder.join(WANTED), there.to_string()).unwrap();
+        until(&|| made(there + 20));
+        stop.store(true, Ordering::Relaxed);
+        until(&|| done.load(Ordering::Relaxed));
+    });
+}
+
+fn frames(file: &Path) -> u32 {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v", "-count_packets"])
+        .args(["-show_entries", "stream=nb_read_packets", "-of", "csv=p=0"])
+        .arg(file)
+        .output()
+        .expect("ffprobe");
+    let out = String::from_utf8_lossy(&out.stdout);
+    (out.split_whitespace().next().unwrap().trim_matches(','))
+        .parse()
+        .unwrap()
 }

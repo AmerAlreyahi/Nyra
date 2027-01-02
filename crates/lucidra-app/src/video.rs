@@ -112,6 +112,8 @@ pub enum Menu {
     Marks,
     /// The titles of the disc that plays (docs/specs/discs.md).
     Disc,
+    /// The TVs the film can play on (docs/specs/cast.md): they are looked for while it is open.
+    Cast,
     /// "Save a copy", over the cutting bar.
     Copy,
     SubStyle,
@@ -122,9 +124,12 @@ impl Menu {
     pub fn parent(self) -> Option<Menu> {
         match self {
             Menu::Subtitles | Menu::More | Menu::Copy => None,
-            Menu::Audio | Menu::VideoSize | Menu::Picture | Menu::Marks | Menu::Disc => {
-                Some(Menu::More)
-            }
+            Menu::Audio
+            | Menu::VideoSize
+            | Menu::Picture
+            | Menu::Marks
+            | Menu::Disc
+            | Menu::Cast => Some(Menu::More),
             Menu::Equaliser | Menu::Output | Menu::Speakers => Some(Menu::Audio),
             Menu::Second | Menu::SubStyle => Some(Menu::Subtitles),
         }
@@ -362,6 +367,7 @@ pub enum Msg {
     /// Recording a live link.
     Rec(Rec),
     Disc(disc::Act),
+    Cast(Cast),
 }
 
 /// What an update asks of the app beyond its task.
@@ -479,6 +485,8 @@ pub struct Video {
     pub rec: Recorder,
     /// The DVD or Blu-ray that plays.
     pub disc: disc::Playing,
+    /// The TV it plays on.
+    pub cast: Casting,
     /// The window is kept above the others while a film is open.
     pub on_top: bool,
     /// The note of a picture just saved.
@@ -586,6 +594,7 @@ impl Default for Video {
             cut: Cutting::default(),
             rec: Recorder::default(),
             disc: disc::Playing::default(),
+            cast: Casting::default(),
             on_top: false,
             saved: None,
             prefs_done: false,
@@ -650,6 +659,7 @@ pub(crate) fn key(path: &Path) -> String {
 
 // One part of the video Player per file (ADR 0019); the children see this file's items and imports.
 pub mod abloop;
+pub mod cast;
 pub mod cut;
 pub mod disc;
 mod engine;
@@ -670,6 +680,7 @@ pub mod tune;
 pub mod zoom;
 mod zoom_step;
 
+pub use self::cast::{Cast, Casting};
 pub use self::cut::{Cut, Cutting};
 pub use self::events::on_event;
 use self::events::*;

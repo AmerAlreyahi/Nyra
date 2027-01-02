@@ -356,6 +356,8 @@ impl Video {
         let d = self.duration.unwrap_or(0.0);
         match msg {
             Cut::Toggle if self.cutting() => self.cut.open = None,
+            // (its picture is not here to cut by)
+            Cut::Toggle if self.cast.active() => {}
             Cut::Toggle => return self.cut_open(),
             Cut::Close => self.cut.open = None,
             Cut::Whole(whole) => {
