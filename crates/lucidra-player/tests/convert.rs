@@ -357,7 +357,8 @@ fn ac_cast_6_the_maker_stays_near_the_tv() {
     let film = dir.0.join("long.mkv");
     let ok = Command::new("ffmpeg")
         .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-        .arg("color=size=64x36:rate=10:duration=400")
+        // (400 pieces, each enough work that no machine is through them before the maker looks up)
+        .arg("testsrc2=size=320x180:rate=10:duration=1600")
         .args(["-c:v", "libx264", "-preset", "ultrafast"])
         .arg(&film)
         .status()
@@ -391,13 +392,16 @@ fn ac_cast_6_the_maker_stays_near_the_tv() {
                 std::thread::sleep(Duration::from_millis(50));
             }
         };
+        let far = || (0..400).take_while(|n| made(*n)).count() as u32;
         until(&|| made(30));
+        // (it stands still, however much was on its way)
         std::thread::sleep(Duration::from_millis(800));
-        let far = (30..100).take_while(|n| made(*n)).count();
-        assert!(far < 20, "{far} more were made");
-        assert!(!done.load(Ordering::Relaxed));
-        std::fs::write(folder.join(WANTED), "40").unwrap();
-        until(&|| made(60));
+        let there = far();
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(far(), there, "it goes on");
+        assert!(there < 300 && !done.load(Ordering::Relaxed), "{there}");
+        std::fs::write(folder.join(WANTED), there.to_string()).unwrap();
+        until(&|| made(there + 20));
         stop.store(true, Ordering::Relaxed);
         until(&|| done.load(Ordering::Relaxed));
     });
