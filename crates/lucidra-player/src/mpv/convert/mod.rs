@@ -6,6 +6,7 @@
 //! `nyra --convert-helper`) and the tests call [`run`]. The app calls [`child::save`], the same contract through that
 //! process, so a long conversion neither blocks the app nor takes it down.
 pub mod child;
+pub mod pieces;
 mod probe;
 
 use std::ffi::{CStr, CString};
@@ -14,9 +15,10 @@ use std::time::{Duration, Instant};
 
 use super::grab::session::{Ev, Session};
 use super::{cstring, library, path_c};
-use probe::{About, probe};
+use probe::probe;
 
 pub use child::serve;
+pub use probe::{About, Sound};
 
 /// No step forward for this long: the film or the disk does not answer any more.
 const STALL: Duration = Duration::from_secs(90);
@@ -41,6 +43,10 @@ pub enum Kind {
         width: u32,
         fps: u32,
     },
+    /// H.264 and AAC in pieces for a TV, made while it plays there ([`pieces`]); `out` is the list in their folder.
+    Tv {
+        rate: pieces::Rate,
+    },
 }
 
 impl Kind {
@@ -51,6 +57,7 @@ impl Kind {
             Kind::Mp3 => "mp3",
             Kind::M4a => "m4a",
             Kind::Gif { .. } => "gif",
+            Kind::Tv { .. } => "m3u8",
         }
     }
 
@@ -110,6 +117,19 @@ const H264: &[(&str, &str)] = &[
     ("libopenh264", "b={b}"),
 ];
 
+/// The same for a TV: fast before small, and never more than a home's wireless network carries.
+const TV: &[(&str, &str)] = &[
+    (
+        "libx264",
+        "preset=veryfast,crf=20,profile=high,level=4.1,maxrate=12000000,bufsize=16000000",
+    ),
+    ("h264_videotoolbox", "b=8000000,realtime=1"),
+    ("h264_mf", "b=8000000"),
+    ("libopenh264", "b=8000000"),
+];
+/// The largest picture every TV takes.
+const TV_SIDE: u32 = 1080;
+
 /// About how many bits a second a picture of `side` px takes (the estimate shown, and what an encoder that can't
 /// aim at a quality is told).
 pub fn bit_rate(side: u32) -> f64 {
@@ -133,6 +153,9 @@ pub fn run(
     }
     if !std::fs::metadata(&job.film).is_ok_and(|m| m.is_file() && m.len() > 0) {
         return Err(Fail::NotAFile);
+    }
+    if matches!(job.kind, Kind::Tv { .. }) {
+        return encode(job, cancelled, progress);
     }
     // (made here first: a folder that can't be written to says so, and never over a file that is there)
     if let Err(e) = std::fs::File::create_new(&job.out) {
@@ -390,6 +413,30 @@ fn encode_options(job: &Job, film: &About) -> Result<Options, Fail> {
             o.push((c"vf", cstring(&picture(job, film))));
             sound(&mut o, c"aac", SOUND_RATE);
         }
+        Kind::Tv { rate } => {
+            let (codec, opts) = TV
+                .iter()
+                .find(|(name, _)| film.encodes(name))
+                .ok_or(Fail::NoEncoder)?;
+            need(film, "aac")?;
+            o.push((c"of", c"hls".into()));
+            // (cut at every key picture: the pieces are as long as the app says they are)
+            let piece = rate.piece() - 0.5;
+            o.push((
+                c"ofopts",
+                cstring(&format!(
+                    "hls_time={piece:.3},hls_list_size=0,hls_flags=temp_file"
+                )),
+            ));
+            o.push((c"ovc", cstring(codec)));
+            let g = rate.frames();
+            o.push((
+                c"ovcopts",
+                cstring(&format!("{opts},g={g},keyint_min={g},sc_threshold=0")),
+            ));
+            o.push((c"vf", cstring(&picture(job, film))));
+            sound(&mut o, c"aac", SOUND_RATE);
+        }
         Kind::Gif { .. } => {
             need(film, "gif")?;
             o.push((c"of", c"gif".into()));
@@ -445,6 +492,18 @@ fn picture(job: &Job, film: &About) -> String {
                 "scale=w='trunc(iw*sar*{by}/2)*2':h='trunc(ih*{by}/2)*2',setsar=1,format=yuv420p"
             ));
         }
+        // (inside 1920 x 1080 whichever way it stands: that is the TV's picture)
+        Kind::Tv { rate } => {
+            let by = format!(
+                "min(1\\,min({}/(iw*sar)\\,{TV_SIDE}/ih))",
+                TV_SIDE * 16 / 9
+            );
+            graph.push(format!(
+                "fps={}/{},scale=w='trunc(iw*sar*{by}/2)*2':h='trunc(ih*{by}/2)*2',setsar=1,\
+                 format=yuv420p",
+                rate.n, rate.d
+            ));
+        }
         _ => {}
     }
     steps.push(format!("lavfi=[{}]", graph.join(",")));
@@ -485,9 +544,18 @@ fn encode_with(
         let from = job.from.unwrap_or(0.0);
         let to = job.to.unwrap_or(film.length).min(film.length);
         let mut moved = (Instant::now(), 0.0);
+        let mut ahead = matches!(job.kind, Kind::Tv { .. }).then(pieces::Ahead::default);
         loop {
             if cancelled() {
                 return Err(Fail::Cancelled);
+            }
+            if let (Some(ahead), Some(folder)) = (&mut ahead, job.out.parent()) {
+                if let Some(wait) = ahead.change(folder) {
+                    s.client().set_flag(c"pause", wait);
+                }
+                if ahead.waits() {
+                    moved.0 = Instant::now();
+                }
             }
             match s.wait(SLICE) {
                 Ev::EndFile { error: true } => return Err(Fail::Failed),

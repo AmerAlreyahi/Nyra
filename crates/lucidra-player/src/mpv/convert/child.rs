@@ -2,8 +2,10 @@
 //! Conversions in a helper process of their own (`nyra --convert-helper`), as the frame grabs are (ADR 0018): the
 //! film keeps playing, a crash in an encoder costs the job and nothing else, and a cancel always works.
 //!
-//! [`save`] is the app's side and [`serve`] the child's. One job at a time. A request is `[id u64][job]`, the
-//! share done comes back as part frames (one f64 each), then `[id][STATUS_OK][result u8]`.
+//! [`save`] is the app's side and [`serve`] the child's. One job at a time. A request is `[id u64][0][job]`, the
+//! share done comes back as part frames (one f64 each), then `[id][STATUS_OK][result u8]`. A film made for a TV
+//! ([`make`]) has a helper of its own, so a copy being saved goes on beside it; [`look`] (`[id][1][path]`) asks that
+//! one what a film is made of.
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,10 +17,11 @@ use lucidra_core::helper::guard::random_u64;
 use lucidra_core::helper::server as shared;
 use lucidra_core::helper::wire::{self, Decoder, Encoder, STATUS_OK, part_frame, write_frame};
 
-use super::{Fail, Job, Kind, Subs, run};
+use super::pieces::Rate;
+use super::{About, Fail, Job, Kind, Sound, Subs, probe, run};
 
 /// Bumped whenever the frames change.
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
 /// A 4K film made smaller keeps dozens of large pictures in memory.
 const MEM_LIMIT: u64 = 16 << 30;
 const IDLE_EXIT: Duration = Duration::from_secs(5);
@@ -27,6 +30,8 @@ const MAX_FRAME: usize = 1 << 17;
 const LONGEST: Duration = Duration::from_secs(24 * 3600);
 
 static HUB: Hub = Hub::new();
+/// The one for a TV.
+static TV: Hub = Hub::new();
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static EXEC: Mutex<Option<(PathBuf, Vec<String>)>> = Mutex::new(None);
 /// The unfinished file of the running job: removed when the app closes under it.
@@ -67,6 +72,7 @@ pub fn set_executable(exe: PathBuf, args: Vec<String>) {
 /// Stops the running job, and removes what it had written (the app at exit).
 pub fn shutdown() {
     HUB.stop();
+    TV.stop();
     if let Some(part) = lock(&PART).take() {
         let _ = std::fs::remove_file(part);
     }
@@ -86,7 +92,7 @@ pub fn save(
     // (a name of its own until it is whole: half a film never looks like one)
     job.out = folder.join(format!(".nyra-{:016x}.{end}", random_u64()));
     *lock(&PART) = Some(job.out.clone());
-    let made = ask(&job, cancelled, progress).and_then(|()| {
+    let made = ask(&HUB, &job, cancelled, progress).and_then(|()| {
         let place = free(folder, name, end).ok_or(Fail::Disk)?;
         std::fs::rename(&job.out, &place).map_err(|_| Fail::Disk)?;
         Ok(place)
@@ -108,7 +114,37 @@ fn free(folder: &Path, name: &str, end: &str) -> Option<PathBuf> {
         .find(|p| !p.exists())
 }
 
-fn ask(job: &Job, cancelled: &dyn Fn() -> bool, progress: &mut dyn FnMut(f64)) -> Result<(), Fail> {
+/// Makes a film for a TV in the folder of `job.out`, which must be there; the caller removes it. Blocking until the
+/// film's end, or `cancelled`.
+pub fn make(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<(), Fail> {
+    ask(&TV, job, cancelled, &mut |_| {})
+}
+
+/// What `film` is made of; `None` when it does not play. Blocking.
+pub fn look(film: &Path, cancelled: &dyn Fn() -> bool) -> Option<About> {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let mut e = Encoder::new();
+    e.u64(id);
+    e.u8(1);
+    e.path(film);
+    let req = Request {
+        id,
+        priority: 0,
+        payload: &e.buf,
+        timeout: Duration::from_secs(60),
+        cancelled,
+        retire: None,
+    };
+    let frame = TV.call(&SPEC, &req, None).ok()?;
+    seen(id, &frame)
+}
+
+fn ask(
+    hub: &Hub,
+    job: &Job,
+    cancelled: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(f64),
+) -> Result<(), Fail> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let payload = request(id, job);
     let req = Request {
@@ -125,7 +161,7 @@ fn ask(job: &Job, cancelled: &dyn Fn() -> bool, progress: &mut dyn FnMut(f64)) -
         }
         true
     };
-    match HUB.call(&SPEC, &req, Some(&mut part)) {
+    match hub.call(&SPEC, &req, Some(&mut part)) {
         Ok(frame) => outcome(id, &frame).unwrap_or(Err(Fail::Failed)),
         Err(Failure::Cancelled | Failure::Stopped) => Err(Fail::Cancelled),
         Err(Failure::Timeout | Failure::Dead | Failure::Unavailable(_)) => Err(Fail::Failed),
@@ -147,6 +183,9 @@ pub fn serve() -> ! {
         on_exit: || {},
     };
     shared::serve(&spec, |buf, w| {
+        if let Some((id, film)) = parse_look(buf) {
+            return told(id, probe(&film));
+        }
         let Some((id, job)) = parse(buf) else {
             return reply(0, Err(Fail::Failed));
         };
@@ -206,6 +245,7 @@ fn there<T>(dec: &mut Decoder, get: impl FnOnce(&mut Decoder) -> Option<T>) -> O
 fn request(id: u64, job: &Job) -> Vec<u8> {
     let mut e = Encoder::new();
     e.u64(id);
+    e.u8(0);
     e.path(&job.film);
     e.path(&job.out);
     e.opt_f64(job.from);
@@ -216,6 +256,7 @@ fn request(id: u64, job: &Job) -> Vec<u8> {
         Kind::Mp3 => (2, 0, 0),
         Kind::M4a => (3, 0, 0),
         Kind::Gif { width, fps } => (4, width, fps),
+        Kind::Tv { rate } => (5, rate.n, rate.d),
     };
     e.u8(kind);
     e.u32(a);
@@ -238,6 +279,7 @@ fn parse(buf: &[u8]) -> Option<(u64, Job)> {
     let d = &mut Decoder::new(buf);
     let time = |t: Option<f64>| t.is_none_or(|t| t.is_finite() && t >= 0.0);
     let id = d.u64()?;
+    (d.u8()? == 0).then_some(())?;
     let film = d.path()?;
     let out = d.path()?;
     let from = d.opt_f64()?;
@@ -249,6 +291,9 @@ fn parse(buf: &[u8]) -> Option<(u64, Job)> {
         2 => Kind::Mp3,
         3 => Kind::M4a,
         4 if (16..=4096).contains(&a) && (1..=60).contains(&b) => Kind::Gif { width: a, fps: b },
+        5 if b > 0 && (1.0..=60.0).contains(&(f64::from(a) / f64::from(b))) => Kind::Tv {
+            rate: Rate { n: a, d: b },
+        },
         _ => return None,
     };
     let job = Job {
@@ -272,6 +317,70 @@ fn parse(buf: &[u8]) -> Option<(u64, Job)> {
     };
     let order = from.zip(to).is_none_or(|(a, b)| a < b);
     (time(from) && time(to) && order).then_some((id, job))
+}
+
+fn parse_look(buf: &[u8]) -> Option<(u64, PathBuf)> {
+    let d = &mut Decoder::new(buf);
+    let id = d.u64()?;
+    (d.u8()? == 1).then_some(())?;
+    Some((id, d.path()?))
+}
+
+fn told(id: u64, about: Option<About>) -> Vec<u8> {
+    let mut e = Encoder::new();
+    e.u64(id);
+    e.u8(STATUS_OK);
+    maybe(&mut e, about, |e, a| {
+        e.f64(a.length);
+        e.u64(a.width as u64);
+        e.u64(a.height as u64);
+        e.f64(a.fps);
+        for flag in [a.hdr, a.turned, a.stretched] {
+            e.u8(flag.into());
+        }
+        for text in [&a.container, &a.codec, &a.pixels] {
+            e.opt_str(Some(text));
+        }
+        e.u32(a.sounds.len() as u32);
+        for s in &a.sounds {
+            e.u64(s.id as u64);
+            e.opt_str(Some(&s.codec));
+            e.u8(s.first.into());
+        }
+    });
+    e.buf
+}
+
+fn seen(id: u64, frame: &[u8]) -> Option<About> {
+    let d = &mut Decoder::new(frame);
+    (d.u64()? == id && d.u8()? == STATUS_OK).then_some(())?;
+    there(d, |d| {
+        let (length, width, height, fps) = (d.f64()?, d.u64()? as i64, d.u64()? as i64, d.f64()?);
+        let (hdr, turned, stretched) = (d.u8()? == 1, d.u8()? == 1, d.u8()? == 1);
+        let text = |d: &mut Decoder| d.opt_str()?;
+        Some(About {
+            length,
+            width,
+            height,
+            hdr,
+            encoders: String::new(),
+            container: text(d)?,
+            codec: text(d)?,
+            pixels: text(d)?,
+            fps,
+            turned,
+            stretched,
+            sounds: (0..d.u32()?.min(256))
+                .map(|_| {
+                    Some(Sound {
+                        id: d.u64()? as i64,
+                        codec: text(d)?,
+                        first: d.u8()? == 1,
+                    })
+                })
+                .collect::<Option<_>>()?,
+        })
+    })?
 }
 
 fn reply(id: u64, result: Result<(), Fail>) -> Vec<u8> {
@@ -341,6 +450,9 @@ mod tests {
                 width: 480,
                 fps: 12,
             },
+            Kind::Tv {
+                rate: Rate { n: 24000, d: 1001 },
+            },
         ] {
             let sent = request(7, &job(kind));
             assert_eq!(parse(&sent), Some((7, job(kind))));
@@ -368,5 +480,35 @@ mod tests {
             assert_eq!(outcome(3, &reply(3, r)), Some(r));
         }
         assert_eq!(outcome(4, &reply(3, Ok(()))), None);
+    }
+
+    #[test]
+    fn ac_cast_5_what_a_film_is_made_of_crosses_whole() {
+        let about = About {
+            length: 61.5,
+            width: 1920,
+            height: 1080,
+            hdr: false,
+            encoders: String::new(),
+            container: "matroska,webm".into(),
+            codec: "h264".into(),
+            pixels: "yuv420p".into(),
+            fps: 23.976,
+            turned: true,
+            stretched: false,
+            sounds: vec![Sound {
+                id: 2,
+                codec: "aac".into(),
+                first: true,
+            }],
+        };
+        let frame = told(9, Some(about.clone()));
+        assert_eq!(seen(9, &frame), Some(about));
+        assert_eq!(seen(8, &frame), None);
+        assert_eq!(seen(9, &told(9, None)), None);
+        for cut in 0..frame.len() {
+            assert_eq!(seen(9, &frame[..cut]), None, "{cut}");
+        }
+        assert_eq!(parse(&frame), None);
     }
 }
