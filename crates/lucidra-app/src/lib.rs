@@ -4,6 +4,7 @@
 //! The binary (`main.rs`) only parses its flags and runs [`run`].
 pub mod activity;
 pub mod app;
+pub mod cds;
 pub mod context;
 pub mod covers;
 pub mod current;

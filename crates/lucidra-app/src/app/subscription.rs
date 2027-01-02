@@ -30,6 +30,9 @@ impl State {
         if self.watches_drives() {
             subs.push(Subscription::run(drive::watch));
         }
+        if self.watches_cds() {
+            subs.push(Subscription::run(cd::watch));
+        }
         // (a server's sync says how far it is; nothing without a server)
         if !self.settings.servers.is_empty() {
             subs.push(Subscription::run(crate::servers::steps));
@@ -188,6 +191,7 @@ impl State {
                 .as_ref()
                 .is_some_and(|r| lucidra_kit::motion::Moving::moving(r, self.now))
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.cds.card, self.now)
             || self.look_fade.moving(self.now)
             || self.look_fade.pending().is_some()
             || self.mark.is_some() && self.mark_fade.moving(self.now)

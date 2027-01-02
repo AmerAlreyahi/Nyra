@@ -64,6 +64,9 @@ pub const DOWN: &str = "server down: ";
 
 /// The song at `path` (the song engine asks, on its own thread).
 pub fn song(path: &Path) -> Result<Arc<dyn Pieces>, String> {
+    if lucidra_core::cd::is_cd(path) {
+        return crate::cds::song(path);
+    }
     let at = remote::parse(path).ok_or("server: no such item")?;
     let server = open::server(&at.source).ok_or(format!("{DOWN}not connected"))?;
     let server = server.music().ok_or("server: no songs there")?;
@@ -76,8 +79,11 @@ pub fn song(path: &Path) -> Result<Arc<dyn Pieces>, String> {
     Ok(Arc::new(Whole(song)))
 }
 
-/// What the player shows of the server's song at `path`; `None`: it is a file here.
+/// What the player shows of the server's or a CD's song at `path`; `None`: it is a file here.
 pub fn tags(path: &Path) -> Option<Tags> {
+    if lucidra_core::cd::is_cd(path) {
+        return Some(crate::cds::tags(path));
+    }
     if !remote::is_remote(path) {
         return None;
     }
@@ -95,8 +101,11 @@ pub fn tags(path: &Path) -> Option<Tags> {
     }))
 }
 
-/// A cover's bytes: a file's, or the server's.
+/// A cover's bytes: a file's, the server's, or a CD's.
 pub fn cover(art: &Art) -> Option<Vec<u8>> {
+    if lucidra_core::cd::is_cd(art.source()) {
+        return Some(crate::cds::COVER.to_vec());
+    }
     let Some(at) = remote::parse(art.source()) else {
         return lucidra_player::tags::cover(art);
     };

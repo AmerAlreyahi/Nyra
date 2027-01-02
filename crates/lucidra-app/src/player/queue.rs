@@ -4,10 +4,13 @@
 use super::*;
 
 /// `t` as Recently played keeps it, played at `at` (s since 1970, UTC). `None`: its path is
-/// not UTF-8 text.
+/// not UTF-8 text, or on a CD (not there without its disc).
 // ponytail: a non-UTF-8 Linux file name is not remembered (as the queue's); store bytes once the
 // music library's catalog keeps what was played.
 pub(super) fn played(t: &Track, at: i64) -> Option<settings::Played> {
+    if lucidra_core::cd::is_cd(&t.path) {
+        return None;
+    }
     let art = t.tags.as_ref().and_then(|g| g.art.as_ref());
     Some(settings::Played {
         path: t.path.to_str()?.to_string(),

@@ -50,6 +50,9 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 - **DVD and Blu-ray discs** (`docs/specs/discs.md`): a disc in the drive shows at the top of Videos with a Play button. The
   film starts at once; the disc's titles are in the player's menu, and its own menu is a press of G away. Disc folders and
   `.iso` images open too. Protected discs play only where your computer can already unlock them.
+- **Audio CDs** (`docs/specs/audio-cds.md`): a CD in the drive shows at the top of Music with a Play button, and its songs on
+  a page of their own. They play in the music player like any other. Names printed on the disc are used; for the rest,
+  "Find song names" asks MusicBrainz, after telling you what it sends.
 - **More in the player's two menus** (`docs/specs/player-features.md`): brightness, contrast, colour and
   gamma; clean-up of old interlaced video; 16:9, 4:3 and 21:9; fine speed steps; a ten-band equaliser
   with ready-made curves; sound delay; which speakers or headphones to play on; two subtitles at once

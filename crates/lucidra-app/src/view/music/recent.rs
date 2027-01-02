@@ -25,6 +25,9 @@ pub fn recent<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message>
 /// Recently played under a page head (its heading and rows, or the empty state).
 fn body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let list = state.recent_shown();
+    if list.is_empty() && state.library.cds > 0 {
+        return crate::view::cd::fixed(state, s);
+    }
     if list.is_empty() {
         return empty_state::placed(empty_state::empty_state(EmptyState {
             glyph: Icon::Music,
@@ -57,6 +60,7 @@ fn body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         left: PAD_X - 12.0,
     });
     column![
+        crate::view::cd::fixed(state, s),
         super::songs::heading(s.recently_played),
         // (the kit's scroll area: its bar on the end side, left in RTL)
         lucidra_kit::scroll::scroll(rows).width(Fill).height(Fill)

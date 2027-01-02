@@ -121,6 +121,10 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
     );
     let (geo, pitch) = (plan.geo, plan.geo.pitch());
     let mut col = column![].width(Fill);
+    let above = crate::view::drive::height(lib.cds);
+    if above > 0.0 {
+        col = col.push(container(crate::view::cd::cards(state, s, width)).height(above));
+    }
     if !recent.is_empty() {
         let played = recent.iter().enumerate().take(geo.cols).map(|(i, r)| {
             tile(
@@ -155,7 +159,7 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
     col = col.push(head(s.mu_all_albums));
     let n = vis.albums.len();
     let bottom = state.clearance().max(24.0);
-    let win = plan.grid(lib.covers_scroll.0, size.height, n);
+    let win = plan.grid(lib.covers_scroll.0 - above, size.height, n);
     col = col.push(Space::new().height(win.built.start as f32 * pitch));
     for r in win.built.clone() {
         let row = geo

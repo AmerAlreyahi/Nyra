@@ -74,8 +74,15 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
     let geo = Geo::of((size.width - 2.0 * PAD_X).max(1.0), ARTIST);
     let (n, pitch) = (vis.artists.len(), geo.pitch());
     let bottom = state.clearance().max(24.0);
-    let win = songs::rows(pitch, lib.covers_scroll.0 - HEAD, size.height, geo.rows(n));
+    let above = crate::view::drive::height(lib.cds);
+    let win = songs::rows(
+        pitch,
+        lib.covers_scroll.0 - above - HEAD,
+        size.height,
+        geo.rows(n),
+    );
     let mut col = column![
+        container(crate::view::cd::cards(state, s, size.width - 2.0 * PAD_X)).height(above),
         head(s.mu_artists),
         Space::new().height(win.built.start as f32 * pitch)
     ]

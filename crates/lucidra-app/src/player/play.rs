@@ -198,8 +198,12 @@ impl Player {
                 // (a server that is not there: none of its songs is tried one by one)
                 let source = lucidra_core::remote::source_of(&path)
                     .filter(|_| message.starts_with(crate::servers::DOWN));
+                // (nor of a CD that is out, or whose second song in a row can't be read: a drive tries each for long)
+                let disc = self.lost_disc(&path, &message);
                 let gone = |p: &Path| {
-                    p == path || source.is_some() && lucidra_core::remote::source_of(p) == source
+                    p == path
+                        || source.is_some() && lucidra_core::remote::source_of(p) == source
+                        || disc.is_some() && lucidra_core::cd::parse(p).map(|(id, _)| id) == disc
                 };
                 for i in 0..self.queue.len() {
                     if let Some(t) = self.queue.get_mut(i)
@@ -218,10 +222,14 @@ impl Player {
                 }
                 self.stop_engine();
                 self.failure = Some(match source {
+                    _ if lucidra_core::cd::is_cd(&path) => Failure::Disc {
+                        gone: message.starts_with(crate::cds::GONE),
+                    },
                     Some(_) => Failure::Server(message),
                     None => Failure::Unplayable(message),
                 });
-                fx.go_music = true;
+                // (a disc's card stands over any page)
+                fx.go_music = !matches!(self.failure, Some(Failure::Disc { .. }));
             }
             // (a resume that raced the idle timeout: keep the engine)
             Event::IdleTimeout if self.playing() || self.pending.is_some() => {}
@@ -234,5 +242,15 @@ impl Player {
             }
         }
         Task::none()
+    }
+
+    /// The CD whose songs are all lost with the one at `path`, which failed with `why`.
+    fn lost_disc<'a>(&self, path: &'a Path, why: &str) -> Option<&'a str> {
+        let (id, n) = lucidra_core::cd::parse(path)?;
+        let failed = |t: &Track| {
+            t.failed && lucidra_core::cd::parse(&t.path).is_some_and(|(d, m)| d == id && m + 1 == n)
+        };
+        let twice = || self.queue.items().iter().any(failed);
+        (why.starts_with(crate::cds::GONE) || twice()).then_some(id)
     }
 }

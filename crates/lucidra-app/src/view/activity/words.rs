@@ -88,6 +88,7 @@ pub fn title(n: &Notice, s: &Strings) -> String {
         What::ServerLeft => s.srv_left.to_string(),
         What::ReadOnly => s.srv_read_only.to_string(),
         What::HeartFailed => s.srv_heart_failed.to_string(),
+        What::DriveKeeps => s.cd_stuck.to_string(),
         What::UpdateReady { version } => fmt(s.act_ready, &[version]),
         What::Updated { version } => fmt(s.upd_done, &[version]),
         What::UpdateFailed => s.act_update_failed.to_string(),

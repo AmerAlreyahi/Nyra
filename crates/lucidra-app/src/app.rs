@@ -116,6 +116,8 @@ pub enum Modal {
     EmptyTrash,
     /// "Open a link" (its field in `State::link`).
     OpenLink,
+    /// "Find song names online?" for the audio CD whose page shows.
+    FindNames,
 }
 
 #[derive(Debug, Clone)]
@@ -278,6 +280,8 @@ pub enum Message {
     Link(links::LinkMsg),
     /// The discs in the drives (`app/drive.rs`).
     Drive(drive::DriveMsg),
+    /// The audio CDs in them (`app/cd.rs`).
+    Cd(cd::CdMsg),
     /// The user's own servers (docs/specs/immich.md).
     Servers(crate::servers::Msg),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
@@ -475,6 +479,7 @@ pub struct State {
     /// The links the user opened (docs/specs/links.md): their pictures, what plays.
     pub links: opened::Links,
     pub drives: drive::Drives,
+    pub cds: cd::Cds,
     wanted: Option<Wanted>,
     /// The OS's scale factor of the window's monitor (1 until it is known).
     pub os_scale: f32,
@@ -583,6 +588,7 @@ pub struct State {
 // other's `pub(super)` items through the `use` lines below.
 mod background;
 mod boot;
+pub mod cd;
 mod context_menu;
 mod current_item;
 pub mod drive;

@@ -17,6 +17,7 @@ pub(crate) fn film_list_near() -> usize {
 }
 mod categories;
 mod category;
+pub(crate) mod cd;
 pub(crate) mod drive;
 mod drop;
 mod favorites;
@@ -220,6 +221,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::FindNames => stack![
+            modal::over_fading(
+                clear(),
+                || modal::card(cd::find_names(s), REMOVE_W),
+                Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         Modal::ClearCache => stack![
             modal::over_fading(
                 clear(),
@@ -306,6 +319,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let failure = context::failure(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
     let target = (state.drop_over).view(state.now, None, |held| drop::target(state, held, s));
+    // a CD that can't be read
+    let disc = cd::trouble(state, s);
     // the tour's notes (always a slot, empty at rest)
     let tour = onboarding::tour_layer(state, s);
     let none = || Space::new().into();
@@ -333,6 +348,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         trash.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
+        disc.unwrap_or_else(none),
         tour.unwrap_or_else(none),
     ]
     .into();

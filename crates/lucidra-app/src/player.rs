@@ -129,6 +129,8 @@ pub enum Failure {
     Start(String),
     /// The songs are on a server that is not there (what it was asked and said).
     Server(String),
+    /// An audio CD is not in the drive any more (`gone`), or the drive can't read it.
+    Disc { gone: bool },
     /// No track in the queue could be played (the last message).
     Unplayable(String),
 }
