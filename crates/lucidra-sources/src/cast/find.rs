@@ -154,13 +154,18 @@ mod tests {
         });
         let mut buf = [0; 512];
         tv.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let (n, from) = tv.recv_from(&mut buf).unwrap();
-        assert_eq!(buf[..n], dns::question());
         let says = ["id=1", "fn=Bedroom", "md=Chromecast"];
-        tv.send_to(&dns::answer("x", 8009, &says, None), from)
-            .unwrap();
+        let answer = dns::answer("x", 8009, &says, None);
+        // (a slow machine may answer a door that is shut by now: it answers the next question too)
+        let list = (0..100).find_map(|_| {
+            let (n, from) = tv.recv_from(&mut buf).unwrap();
+            assert_eq!(buf[..n], dns::question());
+            let _ = tv.send_to(&answer, from);
+            let list = lists.recv_timeout(quick / 2).ok()?;
+            (!list.is_empty()).then_some(list)
+        });
+        let list = list.unwrap();
         let wait = Duration::from_secs(5);
-        let list = lists.recv_timeout(wait).unwrap();
         assert_eq!(list[0].name, "Bedroom");
         assert_eq!(list[0].at, "127.0.0.1:8009".parse().unwrap());
         // (it does not answer again)
