@@ -24,6 +24,7 @@
 //!   0015).
 pub mod autostart;
 pub mod awake;
+pub mod cd;
 pub mod clipboard;
 pub mod console;
 pub mod disk;

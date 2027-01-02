@@ -60,6 +60,7 @@ impl State {
             library_paths: None,
             links: Default::default(),
             drives: Default::default(),
+            cds: cd::Cds::new(Instant::now()),
             wanted: None,
             os_scale: 1.0,
             screen: None,

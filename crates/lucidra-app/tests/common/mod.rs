@@ -5,6 +5,7 @@
 use lucidra_kit::motion;
 
 pub mod act;
+pub mod cd;
 pub mod floating;
 pub mod goldens;
 pub mod mock_library;

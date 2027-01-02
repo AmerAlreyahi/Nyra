@@ -22,7 +22,9 @@ impl Player {
             self.saved_at.clear();
             self.saved_at.resize(n, None);
             for (i, t) in self.queue.items().iter().enumerate().skip(start).take(max) {
-                if let Some(text) = t.path.to_str() {
+                // (a CD's songs are not there without their disc)
+                let stays = !lucidra_core::cd::is_cd(&t.path);
+                if let Some(text) = t.path.to_str().filter(|_| stays) {
                     self.saved_at[i] = Some(p.queue.len() as u32);
                     p.queue.push(text.to_string());
                 }

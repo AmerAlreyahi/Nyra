@@ -120,6 +120,7 @@ impl State {
         self.route() == Route::Music
             && self.settings.library.music_view == MusicView::Songs
             && self.library.detail.is_none()
+            && self.cds.open.is_none()
             && !self.viewer.shown
             && !self.expanded()
             && self.modal == Modal::None
@@ -141,6 +142,7 @@ impl State {
         self.route() == Route::Music
             && (self.settings.library.music_view != MusicView::Songs
                 || self.library.detail.is_some())
+            && self.cds.open.is_none()
             && !self.viewer.shown
             && !self.expanded()
             && self.modal == Modal::None
@@ -290,6 +292,10 @@ impl State {
                 Some(year) => self.zoom(crate::zoom::Msg::Into(year)),
                 None => Task::none(),
             };
+        }
+        // (Ctrl+1, 2 and 3 over a disc's page)
+        if let library::Msg::MusicPage(library::Music::View(_)) = msg {
+            self.cds.open = None;
         }
         // (naming a person: the field takes the keyboard at once)
         if let library::Msg::People(library::people::PeopleMsg::StartName(_)) = msg {

@@ -436,7 +436,9 @@ impl Library {
         };
         let vis = self.visible();
         let cover = |a: u32| m.cover(&cat, a);
-        let (y, h) = (self.covers_scroll.0, self.covers_scroll.1.max(window_h));
+        // (the cards of the CDs that are in stand above either view's own head)
+        let y = self.covers_scroll.0 - crate::view::drive::height(self.cds);
+        let h = self.covers_scroll.1.max(window_h);
         // (on screen first, then the screen above and below it)
         let (mut on, mut near): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
         let tile;

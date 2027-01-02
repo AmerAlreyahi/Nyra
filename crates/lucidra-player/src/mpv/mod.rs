@@ -528,6 +528,10 @@ fn path_c(path: &Path) -> CString {
             hex(&at.item)
         ));
     }
+    // (nor is a song on an audio CD)
+    if let Some((disc, song)) = lucidra_core::cd::parse(path) {
+        return cstring(&format!("nyra-item://cd/{disc}/{song}"));
+    }
     // mpv opens the file later on its own thread; resolve a relative path against the caller's
     // working directory now, so a later directory change cannot break it (CI run 47661723831).
     let abs = std::path::absolute(path);
@@ -556,11 +560,11 @@ fn c_path(c: &CStr) -> PathBuf {
 }
 
 impl Mpv {
-    /// Leaves the file asked for with `reply` to the event thread: a server's song, whose address is still to
+    /// Leaves the file asked for with `reply` to the event thread: a server's song or a CD's, still to
     /// be found, or what was asked for after one.
     fn later(&self, path: &Path, reply: u64) -> bool {
         let mut s = self.core.shared();
-        if !lucidra_core::remote::is_remote(path) && s.waiting.is_empty() && !s.owed {
+        if !lucidra_core::is_given(path) && s.waiting.is_empty() && !s.owed {
             return false;
         }
         s.waiting.push(reply);
@@ -622,7 +626,7 @@ fn send_waiting(core: &Core, on_event: &dyn Fn(Event)) {
     // (`None`: another was asked for meanwhile)
     let at = asked
         .as_ref()
-        .map(|(a, _)| match lucidra_core::remote::is_remote(&a.file) {
+        .map(|(a, _)| match lucidra_core::is_given(&a.file) {
             false => Ok(a.path.clone()),
             true => (core.server.ok_or("no server".into()))
                 .and_then(|find| find(&a.file))
@@ -643,7 +647,7 @@ fn send_waiting(core: &Core, on_event: &dyn Fn(Event)) {
     };
     match at {
         // (sent with the lock held: what is asked for next comes after it)
-        Ok(at) if lucidra_core::remote::is_remote(&a.file) => {
+        Ok(at) if lucidra_core::is_given(&a.file) => {
             let only = sound_alone();
             let mut args = vec![c"loadfile", &*at, how];
             // (an argument more since mpv 0.38: where in the list, -1 for its end)

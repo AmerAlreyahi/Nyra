@@ -62,6 +62,8 @@ pub enum What {
     ReadOnly,
     /// The server did not take a favourite.
     HeartFailed,
+    /// A drive did not let go of its disc.
+    DriveKeeps,
     /// "Nyra 0.2.0 is ready · Restart now · Later": once per version (R2); stays until answered.
     UpdateReady {
         version: String,

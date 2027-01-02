@@ -34,8 +34,16 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
     let title = Route::Music.title(s);
     let songs = lib.catalog.as_ref().map_or(0, |c| c.songs.len());
+    let end = match songs {
+        0 => super::link::open_button(s),
+        _ => super::link::beside(switch::pill(state, s), s),
+    };
+    // (an audio CD's page stands in the library's place, whether there is one or not)
+    if let Some(disc) = state.cds.shown() {
+        return super::library::page(title, Some(end), super::cd::page(state, disc, s));
+    }
     if songs == 0 {
-        if state.recent_shown().is_empty() {
+        if state.recent_shown().is_empty() && lib.cds == 0 {
             if lib.loading() {
                 return super::library::waiting(title);
             }
@@ -71,11 +79,7 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let body = column![filters::bar(state, s), body]
         .width(Fill)
         .height(Fill);
-    let page = super::library::page(
-        title,
-        Some(super::link::beside(switch::pill(state, s), s)),
-        body.into(),
-    );
+    let page = super::library::page(title, Some(end), body.into());
     filters::with_panels(state, s, page)
 }
 

@@ -49,6 +49,7 @@ impl State {
             task = Task::batch([task, self.resume_held(!looks)]);
         }
         self.follow_recent();
+        task = Task::batch([task, self.follow_disc()]);
         task = Task::batch([task, self.follow_links_page()]);
         if self.route() == Route::Films {
             self.library.follow_going(&self.settings.video.resume);
@@ -510,6 +511,7 @@ impl State {
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
                 Modal::RemoveFolder(..)
                 | Modal::ClearCache
+                | Modal::FindNames
                 | Modal::Welcome
                 | Modal::WhatsNew
                 | Modal::ConfirmXmp(_)
@@ -556,6 +558,10 @@ impl State {
                 self.library.people.merging = None;
             }
             Message::Escape if self.current.drag.is_some() => self.current.drag = None,
+            // (the disc's failure card stands over the page)
+            Message::Escape if self.modal == Modal::None && self.cds.card.on() => {
+                return self.cd_msg(cd::CdMsg::Dismiss);
+            }
             Message::Escape if self.modal == Modal::None && self.video.covers() => {
                 if !self.video.escape_inside() && self.settings.player.panel {
                     self.settings.player.panel = false;
@@ -953,6 +959,7 @@ impl State {
             Message::Open => return pick_media(),
             Message::Link(m) => return self.link_msg(m),
             Message::Drive(m) => return self.drive_msg(m),
+            Message::Cd(m) => return self.cd_msg(m),
             Message::Servers(m) => return self.servers_msg(m),
             Message::Sample(m) => return self.sample_msg(m),
             Message::OpenMenu => {
@@ -1047,6 +1054,7 @@ impl State {
                     self.reflow = None;
                 }
                 self.drop_over.prune(now);
+                self.cds.card.prune(now);
                 self.look_fade.prune(now);
                 if self.look_fade.expire(now) {
                     self.look_fade.settle(self.live_look());

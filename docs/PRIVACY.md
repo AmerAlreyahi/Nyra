@@ -11,6 +11,7 @@ Nyra is local-first. These are commitments, enforced in review:
   - *Smart categories model* (32 MB, once): from Nyra's own GitHub release, checked against a fixed SHA-256. It starts
     only when you press a button that names its size, and nothing about your photos is sent.
   - *Faces model* (39 MB, once), only if you turn on face grouping and agree to the download; checked the same way.
+  - *Names of a CD's songs*, only when you press Find: the number and lengths of its songs go to musicbrainz.org.
   - Anything you start yourself, such as opening a link or a stream URL. Future network features (your own Immich,
     Navidrome/OpenSubsonic or Jellyfin server, map tiles, extensions that declare network access) are off until you
     turn them on.

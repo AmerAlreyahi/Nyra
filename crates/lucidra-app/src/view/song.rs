@@ -153,9 +153,17 @@ pub fn words(state: &State, s: &'static Strings) -> Option<Words> {
     let pl = &state.player;
     let t = shown(pl)?;
     let art = crate::covers::stage_of(pl, t);
-    let mut parts = vec![(t.artist().unwrap_or(s.unknown_artist).to_string(), false)];
-    if let Some(album) = t.album() {
+    let cd = lucidra_core::cd::is_cd(&t.path);
+    let mut parts = Vec::new();
+    // (a CD without names has neither: only what it is)
+    if !cd || t.artist().is_some() {
+        parts.push((t.artist().unwrap_or(s.unknown_artist).to_string(), false));
+    }
+    if let Some(album) = t.album().filter(|a| !cd || *a != s.cd_kind) {
         parts.push((album.to_string(), true));
+    }
+    if cd {
+        parts.push((s.cd_kind.to_string(), false));
     }
     if let Some(y) = &t.year {
         parts.push((y.clone(), false));

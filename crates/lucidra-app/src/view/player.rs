@@ -170,6 +170,8 @@ pub(super) fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> El
         Failure::Start(why) => (s.err_start_hint, why.as_str()),
         Failure::Server(why) => (s.srv_unreachable, why.as_str()),
         Failure::Unplayable(why) => (s.err_unplayable_hint, why.as_str()),
+        // (said by a card over the page: `view::cd::trouble`)
+        Failure::Disc { .. } => return iced::widget::Space::new().into(),
     };
     let headline = match f {
         Failure::Unplayable(_) | Failure::Server(_) => s.err_unplayable,

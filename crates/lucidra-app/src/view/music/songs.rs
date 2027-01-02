@@ -31,6 +31,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         _ => s.mu_all_songs,
     };
     column![
+        crate::view::cd::fixed(state, s),
         heading(title),
         header(state.settings.library.songs_sort, s),
         responsive(move |size| list(state, s, size))

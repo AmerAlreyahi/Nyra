@@ -32,7 +32,7 @@ pub struct Feature {
 /// ponytail: map tiles (board
 /// `SettingsModal-Privacy`) join with their feature, each as one entry here (its `set` message
 /// included: the page draws the switch from it).
-pub const FEATURES: [Feature; 5] = [
+pub const FEATURES: [Feature; 6] = [
     Feature {
         name: |s| s.net_update_name,
         what: |s| s.net_update_what,
@@ -72,6 +72,15 @@ pub const FEATURES: [Feature; 5] = [
         name: |s| s.net_faces_name,
         what: |s| s.net_faces_what,
         whither: |s| s.net_faces_whither,
+        on: |_| false,
+        set: None,
+        default_on: false,
+    },
+    // an audio CD's song names (docs/specs/audio-cds.md AC-CD-6): the dialog's Find is the consent
+    Feature {
+        name: |s| s.net_cd_name,
+        what: |s| s.net_cd_what,
+        whither: |s| s.net_cd_whither,
         on: |_| false,
         set: None,
         default_on: false,

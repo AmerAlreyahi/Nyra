@@ -402,6 +402,8 @@ pub struct Library {
     pub links: usize,
     /// How many discs the page has above them (`view::drive`).
     pub discs: usize,
+    /// How many audio CDs the Music page has above its songs.
+    pub cds: usize,
     pub all_links: bool,
     /// The Favorites page's: the favourite photos and videos, newest first, by day.
     pub favorites: Ordered,
@@ -517,6 +519,7 @@ impl Default for Library {
             films: Default::default(),
             links: 0,
             discs: 0,
+            cds: 0,
             all_links: false,
             favorites: Ordered::default(),
             categories: Default::default(),

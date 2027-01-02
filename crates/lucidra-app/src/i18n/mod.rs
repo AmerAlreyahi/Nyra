@@ -151,6 +151,7 @@ strings! {
     p_marks, p_mark, p_mark_here, p_mark_added, p_mark_removed, p_mark_name, p_marks_none, p_marks_link, p_marks_failed,
     cv_menu, cv_part, cv_whole, cv_start, cv_end, cv_copy, cv_same, cv_smaller, cv_smallest, cv_small, cv_about, cv_early, cv_subs, cv_everywhere, cv_small_file, cv_gif_line, cv_no_sound, cv_gif_long, cv_change, cv_saving, cv_stop, cv_clip_saved, cv_sound_saved, cv_failed, cv_disk, cv_busy, cv_local, cv_seconds, cv_min_s, cv_start_here, cv_end_here,
     rl_record, rl_stop, rl_saved, rl_cut, rl_up_to, rl_failed,
+    cd_kind, cd_track, cd_song, cd_eject, cd_find, cd_finding, cd_ask_title, cd_ask_body, cd_ask_go, cd_not_now, cd_unknown, cd_away, cd_bad, cd_bad_d, cd_gone, cd_gone_d, cd_stuck, net_cd_name, net_cd_what, net_cd_whither,
     d_disc, d_menu, d_open_menu, d_titles, d_title_of, d_film, d_chapters, d_bd_locked, d_bd_locked_d, d_dvd_locked, d_dvd_locked_d, d_mac, d_mac_d, d_none, d_none_d, d_drive, d_n_titles,
     p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
     // OS media keys and now-playing panel (docs/specs/media-keys.md)
